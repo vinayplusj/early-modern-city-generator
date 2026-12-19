@@ -18,6 +18,9 @@ import { buildBlockedEdgeSet } from "../routing/blocked_edges.js";
 import { buildRoutingCostInputs } from "../roads/routing_cost_inputs.js";
 import { applyDeterministicEdgeFlags } from "../mesh/voronoi_planar_graph/water_flags.js";
 import { isFinitePoint } from "../../geom/primitives.js";
+import {
+  assertWaterReferences,
+} from "../mesh/city_mesh/invariants.js";
 
 /**
  * Convert a nodePath into a deterministic list of edge ids by selecting, for each
@@ -150,8 +153,11 @@ export function runPrimaryRoadsStage({
   }
 
   // ---------------- Snap endpoints (stable order; splitEdges mutates graph) ----------------
-  const snapCfg = { graph, maxSnapDist: 40, splitEdges: true };
-  
+  const snapCfg = {
+    graph,
+    maxSnapDist: 40,
+    splitEdges: false,
+  };  
   const gateForRoad = (isFinitePoint(primaryGateWarped))
     ? primaryGateWarped
     : (Array.isArray(gatesWarped) && isFinitePoint(gatesWarped[0]) ? gatesWarped[0] : null);
@@ -193,6 +199,15 @@ export function runPrimaryRoadsStage({
     anchors,
     params: ctx.params,
   });
+  
+  // Road endpoint snapping must preserve
+  // all validated CityMesh water references.
+
+  assertWaterReferences(
+    ctx.state.routingMesh.cityMesh,
+    graph,
+    waterModel
+  );
   
   // Blocked edges are a function of graph flags and hard-avoid params. Compute after flags are up to date.
   const blocked = buildBlockedEdgeSet(graph, ctx.params);
