@@ -238,7 +238,7 @@ export function makeStyleTokens({ baseR, exportScale = 1 }) {
         },
         // optional future: contour lines as separate layer, not part of biome fill
       },
-    }
+    },
 
     // Exterior road continuations (Milestone 5): lower alpha than interior roads
     exteriorRoads: {
