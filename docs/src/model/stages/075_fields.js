@@ -330,7 +330,25 @@ export function runFieldsStage(env) {
   stageMeta.sourceErrors.water = waterRes.error;
   if (waterRes.ids) assertStrictAscendingIntIds(waterRes.ids, "water");
   stageMeta.sources.waterDerivedFromEdges = !!(waterVertexIdsDerived && waterVertexIdsDerived.length);
+  // Milestone 4.8C.
+  // Water field sources must exactly match
+  // the validated final CityMesh water edges.
 
+  const expectedWater =
+    routingMesh.waterAudit.sourceVertexIds;
+
+  const actualWater =
+    waterRes.ids ?? [];
+
+  assert(
+    expectedWater.length === actualWater.length &&
+
+    expectedWater.every(
+      (id, i) => actualWater[i] === id
+    ),
+
+    "Water field sources differ from the final mesh"
+  );
   const requiredFields = inferRequiredFields(ctx);
   stageMeta.requiredFields = requiredFields;
   assertRequiredFieldAvailability({ requiredFields, wallRes, waterRes, stageMeta });
