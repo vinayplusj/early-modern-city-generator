@@ -3,18 +3,81 @@
 import { polylineLengthSq } from "./util.js";
 import { resamplePolylineUniform } from "./resample.js";
 import { makeLengthOnlyWeightFn, snapPolylineToNodes, routeNodesAsPolyline } from "./routing.js";
-import { applyWaterFlagsToEdges } from "./flags.js";
-import { isFiniteNumber } from "../util/numbers.js";
+import { assert } from "../util/assert.js";
 import { clampInt } from "../util/ids.js";
 import { snapPointToGraph as snapPointToGraphDefault } from "../mesh/voronoi_planar_graph/snap.js";
 import { dijkstra as dijkstraDefault, pathNodesToPolyline as pathNodesToPolylineDefault } from "../routing/shortest_path.js";
-import { isFinitePoint } from "../../geom/primitives.js";
+import {
+  dist,
+  isFinitePoint,
+} from "../../geom/primitives.js";
+function bindCoast(
+  cityMesh,
+  boundaryBinding,
+  coastGeometry
+) {
+  const curve = coastGeometry?.curve;
 
-/**
- * Behaviour-preserving split of the original buildWaterOnMesh.
- */
+  assert(
+    coastGeometry?.source ===
+      "outerBoundary_seaward_segment" &&
+    curve?.length >= 2,
+    "Missing boundary coast"
+  );
+
+  const {
+    polygon,
+    halfEdgeIds,
+  } = boundaryBinding;
+
+  const start = polygon.findIndex(
+    p => dist(p, curve[0]) <= 1e-9
+  );
+
+  assert(
+    start >= 0,
+    "Coast start missing from boundary"
+  );
+
+  const points = [polygon[start]];
+  const ids = [];
+
+  let next = 1;
+
+  for (
+    let i = 0;
+    i < polygon.length && next < curve.length;
+    i++
+  ) {
+    const j = (start + i) % polygon.length;
+
+    const h =
+      cityMesh.halfEdges[halfEdgeIds[j]];
+
+    const q =
+      polygon[(j + 1) % polygon.length];
+
+    ids.push(h.edgeId);
+    points.push(q);
+
+    if (dist(q, curve[next]) <= 1e-9) {
+      next++;
+    }
+  }
+
+  assert(
+    next === curve.length,
+    "Incomplete coast on mesh boundary"
+  );
+
+  return { points, ids };
+}
+
 export function buildWaterOnMesh({
   graph,
+  cityMesh,
+  boundaryBinding,
+  coastGeometry,
   waterModel,
 
   // Optional overrides (kept for compatibility)
@@ -42,83 +105,111 @@ export function buildWaterOnMesh({
 
   const p = (params && typeof params === "object") ? params : {};
 
-  const waterSnapDist = isFiniteNumber(p.waterSnapDist) ? p.waterSnapDist : 60;
-  const waterSplitEdges = (p.waterSplitEdges !== false);
-  const coastTargetPoints = Number.isInteger(p.coastTargetPoints) ? clampInt(p.coastTargetPoints, 8, 400) : 48;
-  const riverTargetPoints = Number.isInteger(p.riverTargetPoints) ? clampInt(p.riverTargetPoints, 8, 600) : 64;
-  const mutateGraphFlags = (p.mutateGraphFlags !== false);
+  const wm = waterModel;
 
-  const wm = waterModel && typeof waterModel === "object" ? waterModel : { kind: "none" };
-  const kind = (typeof wm.kind === "string") ? wm.kind : "none";
-  const coastIn = Array.isArray(wm.shoreline)
-    ? wm.shoreline
-    : (Array.isArray(wm.coast) ? wm.coast : null);
-  
-  const riverIn = Array.isArray(wm.river)
-    ? wm.river
-    : (Array.isArray(wm.river?.polyline) ? wm.river.polyline : null);
+  assert(
+    ["none", "river", "coast"].includes(wm?.kind),
+    "Invalid water kind"
+  );
 
   const out = {
     ...wm,
-    kind,
-    shorelineOnMesh: null,
+
     riverOnMesh: null,
-    shorelineEdgeIds: [],
+    shorelineOnMesh: null,
+
     riverEdgeIds: [],
+    shorelineEdgeIds: [],
   };
 
-  const hasCoast = Array.isArray(coastIn) && coastIn.length >= 2 && polylineLengthSq(coastIn) > 1e-6;
-  const hasRiver = Array.isArray(riverIn) && riverIn.length >= 2 && polylineLengthSq(riverIn) > 1e-6;
+  // Coast follows the exterior CityMesh boundary.
+  if (wm.kind === "coast") {
+    const coast = bindCoast(
+      cityMesh,
+      boundaryBinding,
+      coastGeometry
+    );
 
-  if (!hasCoast && !hasRiver) return out;
+    out.shorelineOnMesh = coast.points;
+    out.shorelineEdgeIds = coast.ids;
+  }
 
-  const snapCfg = {
-    graph,
-    maxSnapDist: waterSnapDist,
-    splitEdges: waterSplitEdges,
-  };
+  // River follows existing CityMesh edges.
+  if (wm.kind === "river") {
+    const line = Array.isArray(wm.river)
+      ? wm.river
+      : wm.river?.polyline;
 
-  const weightLen = makeLengthOnlyWeightFn(graph);
+    assert(
+      Array.isArray(line) &&
+      line.every(isFinitePoint) &&
+      polylineLengthSq(line) > 1e-6,
+      "Invalid river input"
+    );
 
-  if (hasCoast) {
-    const coastSampled = resamplePolylineUniform(coastIn, coastTargetPoints);
-    const coastNodes = snapPolylineToNodes({ graph, polyline: coastSampled, snapPointToGraph, snapCfg });
+    const count =
+      Number.isInteger(p.riverTargetPoints)
+        ? clampInt(p.riverTargetPoints, 8, 600)
+        : 64;
 
-    const coastRouted = routeNodesAsPolyline({
+    const snappedNodes = snapPolylineToNodes({
       graph,
-      snappedNodes: coastNodes,
+      snapPointToGraph,
+
+      polyline: resamplePolylineUniform(
+        line,
+        count
+      ),
+
+      snapCfg: {
+        graph,
+        splitEdges: false,
+      },
+    });
+
+    const path = routeNodesAsPolyline({
+      graph,
+      snappedNodes,
       dijkstra,
       pathNodesToPolyline,
-      weightFn: weightLen,
+
+      weightFn: makeLengthOnlyWeightFn(graph),
+
       blockedEdgeIds: null,
     });
 
-    if (Array.isArray(coastRouted.polyline) && coastRouted.polyline.length >= 2) {
-      out.shorelineOnMesh = coastRouted.polyline;
-      out.shorelineEdgeIds = coastRouted.usedEdgeIds;
-      if (mutateGraphFlags) applyWaterFlagsToEdges(graph, out.shorelineEdgeIds, "isWater");
-    }
+    out.riverOnMesh = path.polyline;
+    out.riverEdgeIds = path.usedEdgeIds;
   }
 
-  if (hasRiver) {
-    const riverSampled = resamplePolylineUniform(riverIn, riverTargetPoints);
-    const riverNodes = snapPolylineToNodes({ graph, polyline: riverSampled, snapPointToGraph, snapCfg });
+  // Deterministic membership lists.
+  const unique = ids =>
+    [...new Set(ids)].sort((a, b) => a - b);
 
-    const riverRouted = routeNodesAsPolyline({
-      graph,
-      snappedNodes: riverNodes,
-      dijkstra,
-      pathNodesToPolyline,
-      weightFn: weightLen,
-      blockedEdgeIds: null,
-    });
+  const old = wm.mesh ?? {};
 
-    if (Array.isArray(riverRouted.polyline) && riverRouted.polyline.length >= 2) {
-      out.riverOnMesh = riverRouted.polyline;
-      out.riverEdgeIds = riverRouted.usedEdgeIds;
-      if (mutateGraphFlags) applyWaterFlagsToEdges(graph, out.riverEdgeIds, "isWater");
-    }
-  }
+  out.mesh = {
+    ...old,
+
+    riverEdgeIds: unique(out.riverEdgeIds),
+
+    coastEdgeIds: unique(out.shorelineEdgeIds),
+
+    waterEdgeIds: unique([
+      ...out.riverEdgeIds,
+      ...out.shorelineEdgeIds,
+    ]),
+
+    // Preserve future crossing declarations.
+    bridgeEdgeIds: old.bridgeEdgeIds ?? [],
+
+    fordEdgeIds: old.fordEdgeIds ?? [],
+
+    allowWaterCrossingEdgeIds:
+      old.allowWaterCrossingEdgeIds ??
+      p.roadAllowWaterCrossingEdgeIds ??
+      [],
+  };
 
   return out;
 }
