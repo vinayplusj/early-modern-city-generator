@@ -7,7 +7,8 @@
 // - These helpers do NOT mutate wards.
 // - Sorting of ids is deterministic (numeric ascending).
 
-import { clampPolylineInsidePolyAlongRays } from "../../geom/radial_ray_clamp.js";
+import { clipPolyConvex } from "../../geom/clip_convex.js";
+import { loopSelfIntersectionCount } from "../../geom/loop_metrics.js";
 import { isPoint } from "../../geom/primitives.js";
 import {
   centroid,
@@ -285,19 +286,153 @@ function normaliseWardBoundary(poly) {
   return ring;
 }
 
-export function tryClipToFootprint(cellPoly, footprintPoly, params) {
-  if (!Array.isArray(cellPoly) || cellPoly.length < 3) return null;
-  if (!Array.isArray(footprintPoly) || footprintPoly.length < 3) return null;
+/**
+ * Remove collinear turns that double back on themselves.
+ *
+ * Polygon clipping can produce a short retraced edge when
+ * a Voronoi edge touches a concave footprint.
+ *
+ * Preserve ordinary collinear vertices.
+ *
+ * The input must be a newly created clipping result.
+ */
+function removeClipSpurs(poly) {
+  for (
+    let i = 0;
+    i < poly.length && poly.length >= 3;
+    i++
+  ) {
+    const n = poly.length;
 
-  const centre = centroid(footprintPoly);
-  const maxSegLen = Number.isFinite(params?.wardClipMaxSegLen) ? params.wardClipMaxSegLen : 10;
-  const dense = densifyPolyline(cellPoly, maxSegLen);
+    const a = poly[(i + n - 1) % n];
+    const b = poly[i];
+    const c = poly[(i + 1) % n];
 
-  let clamped = clampPolylineInsidePolyAlongRays(dense, centre, footprintPoly, 0);
-  if (!clamped || clamped.length < 3) return null;
+    const ux = b.x - a.x;
+    const uy = b.y - a.y;
 
-  clamped = dropNearDuplicatePoints(clamped, 1e-6);
-  if (!clamped || clamped.length < 3) return null;
+    const vx = c.x - b.x;
+    const vy = c.y - b.y;
 
-  return normaliseWardBoundary(clamped);
+    // The edges must point in opposite directions.
+    if (ux * vx + uy * vy >= 0) continue;
+
+    const scale = Math.min(
+      Math.hypot(ux, uy),
+      Math.hypot(vx, vy)
+    );
+
+    // Remove the middle vertex only when the
+    // two edges lie on the same line.
+    if (Math.abs(ux * vy - uy * vx) <= 1e-9 * scale) {
+      poly.splice(i, 1);
+
+      // Recheck the polygon after removal.
+      i = -1;
+    }
+  }
+
+  return poly;
+}
+
+/**
+ * Intersect a convex Voronoi cell with the city footprint.
+ *
+ * Invariants:
+ * - Preserve the original cell winding.
+ * - Preserve unchanged interior cell coordinates.
+ * - Reject self-intersecting polygons.
+ * - Densify only after clipping.
+ * - Preserve mesh-compatible vertex normalisation.
+ *
+ * Return null when the intersection cannot be represented
+ * as a valid single ward polygon.
+ */
+export function tryClipToFootprint(
+  cellPoly,
+  footprintPoly,
+  params
+) {
+  if (!Array.isArray(cellPoly) || cellPoly.length < 3) {
+    return null;
+  }
+
+  if (
+    !Array.isArray(footprintPoly) ||
+    footprintPoly.length < 3
+  ) {
+    return null;
+  }
+
+  // The second argument must be convex.
+  // Voronoi cells satisfy this requirement.
+  const clipped = removeClipSpurs(
+    clipPolyConvex(footprintPoly, cellPoly)
+  );
+
+  if (
+    clipped.length < 3 ||
+    loopSelfIntersectionCount(clipped)
+  ) {
+    return null;
+  }
+
+  // Preserve the original Voronoi cell winding.
+  const winding = Math.sign(signedArea(cellPoly));
+
+  if (Math.sign(signedArea(clipped)) !== winding) {
+    clipped.reverse();
+  }
+
+  // Preserve the original vertex order and coordinates
+  // when clipping has left the cell unchanged.
+  const first = clipped.findIndex(p =>
+    Math.hypot(
+      p.x - cellPoly[0].x,
+      p.y - cellPoly[0].y
+    ) <= 1e-9
+  );
+
+  const unchanged =
+    first >= 0 &&
+    clipped.length === cellPoly.length &&
+    cellPoly.every((p, i) => {
+      const q = clipped[(first + i) % clipped.length];
+
+      return Math.hypot(
+        p.x - q.x,
+        p.y - q.y
+      ) <= 1e-9;
+    });
+
+  // Maintain the existing routing mesh resolution.
+  const limit = params?.wardClipMaxSegLen;
+
+  const maxSegLen =
+    Number.isFinite(limit) && limit > 0
+      ? limit
+      : 10;
+
+  const dense = densifyPolyline(
+    unchanged ? cellPoly : clipped,
+    maxSegLen
+  );
+
+  const ring = normaliseWardBoundary(
+    dropNearDuplicatePoints(dense, 1e-6)
+  );
+
+  // Reject invalid geometry after normalisation.
+  if (
+    !ring ||
+    Math.sign(signedArea(ring)) !== winding
+  ) {
+    return null;
+  }
+
+  if (loopSelfIntersectionCount(ring)) {
+    return null;
+  }
+
+  return ring;
 }
