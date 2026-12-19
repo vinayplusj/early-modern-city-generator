@@ -11,9 +11,11 @@ import { clampPolylineInsidePolyAlongRays } from "../../geom/radial_ray_clamp.js
 import { isPoint } from "../../geom/primitives.js";
 import {
   centroid,
+  signedArea,
   pointInPoly,
   closestPointOnSegment,
 } from "../../geom/poly.js";
+import { quantKey } from "../mesh/voronoi_planar_graph/util.js";
 import { almostEqual } from "../util/numbers.js";
 
 export function wardPolyOrNull(w) {
@@ -205,6 +207,84 @@ export function dropNearDuplicatePoints(poly, eps = 1e-6) {
   return out;
 }
 
+// Match VOR_EPS in Stage 70.
+// Compare mesh keys without rounding coordinates.
+const WARD_MESH_EPS = 1e-3;
+
+function normaliseWardBoundary(poly) {
+  const points = [];
+  const keys = [];
+
+  for (const p of poly) {
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) {
+      return null;
+    }
+
+    const key = quantKey(p.x, p.y, WARD_MESH_EPS);
+    const n = keys.length;
+
+    // Remove consecutive vertices that become
+    // the same vertex during mesh construction.
+    if (n && keys[n - 1] === key) continue;
+
+    // A -> B -> A retraces the same mesh edge.
+    // Keep the first A.
+    if (n >= 2 && keys[n - 2] === key) {
+      keys.pop();
+      points.pop();
+      continue;
+    }
+
+    keys.push(key);
+    points.push(p);
+  }
+
+  // The ring is open in storage.
+  // Check both turns across its closing edge.
+  let first = 0;
+  let end = keys.length;
+
+  while (end - first >= 3) {
+    if (keys[first] === keys[end - 1]) {
+      end--;
+    } else if (keys[first] === keys[end - 2]) {
+      end -= 2;
+    } else if (keys[first + 1] === keys[end - 1]) {
+      first++;
+      end--;
+    } else {
+      break;
+    }
+  }
+
+  // A polygon requires at least three vertices.
+  if (end - first < 3) return null;
+
+  // Preserve the original array when no cleanup
+  // was required.
+  const ring =
+    end - first === poly.length
+      ? poly
+      : points.slice(first, end);
+
+  // Reject zero-area and non-finite polygons.
+  const area = signedArea(ring);
+
+  if (!Number.isFinite(area) || area === 0) {
+    return null;
+  }
+
+  // Reject cleanup that reverses polygon winding.
+  if (
+    ring !== poly &&
+    Math.sign(area) !== Math.sign(signedArea(poly))
+  ) {
+    return null;
+  }
+
+  return ring;
+}
+
 export function tryClipToFootprint(cellPoly, footprintPoly, params) {
   if (!Array.isArray(cellPoly) || cellPoly.length < 3) return null;
   if (!Array.isArray(footprintPoly) || footprintPoly.length < 3) return null;
@@ -219,5 +299,5 @@ export function tryClipToFootprint(cellPoly, footprintPoly, params) {
   clamped = dropNearDuplicatePoints(clamped, 1e-6);
   if (!clamped || clamped.length < 3) return null;
 
-  return clamped;
+  return normaliseWardBoundary(clamped);
 }
