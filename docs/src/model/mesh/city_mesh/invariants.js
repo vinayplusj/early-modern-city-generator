@@ -550,3 +550,169 @@ export function assertWardPartition(mesh, {
     maxAreaError,
   };
 }
+
+export function assertWaterReferences(
+  cityMesh,
+  graph,
+  water
+) {
+  const { kind, mesh } = water;
+
+  const wet = new Set();
+  const vertices = new Set();
+
+  const sorted = set =>
+    [...set].sort((a, b) => a - b);
+
+  function matches(ids, set) {
+    const expected = sorted(set);
+
+    return (
+      Array.isArray(ids) &&
+      ids.length === expected.length &&
+      expected.every((id, i) => ids[i] === id)
+    );
+  }
+
+  function check(type, ids, points, index) {
+    // Validate the relationship between
+    // water type, polyline and traversal.
+
+    assert(
+      kind === type
+        ? ids.length > 0 &&
+          points?.length === ids.length + 1
+        : ids.length === 0 &&
+          points === null,
+
+      "Invalid " + type + " path"
+    );
+
+    assert(
+      matches(index, new Set(ids)),
+      "Stale " + type + " index"
+    );
+
+    for (const [i, id] of ids.entries()) {
+      const e = graph.edges[id];
+
+      const refs =
+        cityMesh.edgeToHalfEdges[id];
+
+      const h =
+        cityMesh.halfEdges[refs?.[0]];
+
+      // The graph edge and CityMesh half-edge
+      // must describe the same endpoints.
+
+      assert(
+        Number.isInteger(id) &&
+        e?.id === id &&
+        !e.disabled &&
+        h?.edgeId === id &&
+        e.a === Math.min(h.origin, h.to) &&
+        e.b === Math.max(h.origin, h.to),
+
+        "Invalid water edge " + id
+      );
+
+      // Coastal edges must be exterior edges.
+
+      if (type === "coast") {
+        assert(
+          refs.length === 1 &&
+          h.twin == null,
+
+          "Inland coast edge " + id
+        );
+      }
+
+      const a = cityMesh.vertices[e.a];
+      const b = cityMesh.vertices[e.b];
+
+      const p = points[i];
+      const q = points[i + 1];
+
+      // An undirected edge can be traversed
+      // in either direction.
+
+      assert(
+        (
+          dist(a, p) <= POINT_EPS &&
+          dist(b, q) <= POINT_EPS
+        ) ||
+        (
+          dist(b, p) <= POINT_EPS &&
+          dist(a, q) <= POINT_EPS
+        ),
+
+        "Wrong endpoints on water edge " + id
+      );
+
+      wet.add(id);
+
+      vertices.add(e.a);
+      vertices.add(e.b);
+    }
+  }
+
+  check(
+    "river",
+    water.riverEdgeIds,
+    water.riverOnMesh,
+    mesh.riverEdgeIds
+  );
+
+  check(
+    "coast",
+    water.shorelineEdgeIds,
+    water.shorelineOnMesh,
+    mesh.coastEdgeIds
+  );
+
+  // Validate the union of water edges.
+
+  assert(
+    matches(mesh.waterEdgeIds, wet),
+    "Stale water index"
+  );
+
+  // Detect topology changes after construction.
+
+  assert(
+    graph.nodes.length ===
+      cityMesh.vertices.length &&
+
+    graph.edges.length ===
+      Object.keys(cityMesh.edgeToHalfEdges).length,
+
+    "Routing graph changed size"
+  );
+
+  // Validate water classification.
+
+  for (const e of graph.edges) {
+    assert(
+      !e.disabled &&
+
+      e.flags.isWater === wet.has(e.id) &&
+
+      (
+        !wet.has(e.id) ||
+        e.flags.waterKind === kind
+      ),
+
+      "Invalid water flag or disabled edge " + e.id
+    );
+  }
+
+  return {
+    ok: true,
+
+    kind,
+
+    edgeCount: wet.size,
+
+    sourceVertexIds: sorted(vertices),
+  };
+}
