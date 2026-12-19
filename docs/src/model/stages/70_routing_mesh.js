@@ -10,7 +10,9 @@ import { buildWaterOnMesh } from "../water_on_mesh/build.js";
 import { dijkstra, pathNodesToPolyline } from "../routing/shortest_path.js";
 import { bindOuterBoundaryToCityMesh } from "../mesh/city_mesh/bind_outer_boundary.js";
 import { buildCityMeshFromVorGraph } from "../mesh/city_mesh/build_city_mesh_from_vor_graph.js";
-import { assertCityMesh } from "../mesh/city_mesh/invariants.js";
+import {
+  assertWardPartition,
+} from "../mesh/city_mesh/invariants.js";
 import { makeGraphViewFromCityMesh } from "../mesh/city_mesh/city_mesh_graph_view.js";
 
 const VOR_EPS = 1e-3;
@@ -118,9 +120,23 @@ export function runRoutingMeshStage({
     });
   }
 
-  // Milestone 4.7: Build CityMesh from the final graph and assert topology invariants.
+  // Milestone 4.8B: Build the final CityMesh.
   const cityMesh = buildCityMeshFromVorGraph(vorGraph);
-  assertCityMesh(cityMesh);
+  
+  // Always validate topology and geometry before
+  // publishing the routing graph.
+  const geometryAudit = assertWardPartition(
+    cityMesh,
+    {
+      wards: wardsWithRoles,
+  
+      expectedCount:
+        ctx.state.wards.wardSeeds.length,
+  
+      vorGraph,
+      outerBoundary,
+    }
+  );
 
   // Graph view: same shape as legacy vorGraph consumers expect.
   // Note: This view is mutable (snapPointToGraph may split edges).
@@ -137,7 +153,10 @@ export function runRoutingMeshStage({
       waterModel,
       vorGraph,
       boundaryBinding,
+  
+      // Milestone 4.8B
+      geometryAudit,
     },
-    waterModel,
-  };
-}
+  
+  waterModel,
+};
