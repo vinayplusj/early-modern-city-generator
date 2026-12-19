@@ -183,6 +183,9 @@ document.getElementById("seed").addEventListener("change", regenerate);
 document.getElementById("bastionDensity").addEventListener("change", () => {
   regenerate();
 });
+document.getElementById("gateDensity")
+  .addEventListener("change", regenerate);
+
 document.getElementById("water").addEventListener("change", () => {
   syncDockControl();
   regenerate();
