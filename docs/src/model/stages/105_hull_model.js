@@ -11,7 +11,6 @@ import { buildHullProofs } from "../hull/hull_proofs.js";
 import { buildOptimisedInnerHullModel } from "../hull/inner_hull_refine.js";
 import { buildOptimisedOuterHullModel } from "../hull/outer_hull_refine.js";
 import { buildCitadelFit } from "../hull/citadel_fit.js";
-import { buildCoastGeometry } from "../hull/coast_geometry.js";
 
 export function runHullModelStage({ ctx, cx, cy }) {
   assert(ctx && ctx.state, "runHullModelStage: missing ctx.state.");
@@ -19,7 +18,6 @@ export function runHullModelStage({ ctx, cx, cy }) {
   const wardsState = ctx.state.wards;
   const anchors = ctx.state.anchors;
   const citadel = ctx.state.citadel;
-  const waterModel = ctx.state.waterModel;
 
   assert(wardsState?.fortHulls, "[EMCG][105] Missing ctx.state.wards.fortHulls.");
   assert(anchors, "[EMCG][105] Missing ctx.state.anchors.");
@@ -92,13 +90,11 @@ export function runHullModelStage({ ctx, cx, cy }) {
     ctx.state.citadel = citadelFit.poly;
   }
 
-  const coastGeometry = buildCoastGeometry({
-    waterModel,
-    outerBoundary: ctx.state.outerBoundary ?? null,
-    waterIntent: ctx.state.waterIntent ?? null,
-    cx,
-    cy,
-  });
+  // Coast geometry was established and bound
+  // to the final CityMesh during Stage 70.
+
+  const coastGeometry =
+    ctx.state.routingMesh.coastGeometry;
 
   const hullModel = {
     coreSet,
