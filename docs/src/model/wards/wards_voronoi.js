@@ -245,7 +245,7 @@ function buildWardLayout(
       }
     }
 
-    iif (!Array.isArray(poly) || poly.length < 3) {
+    if (!Array.isArray(poly) || poly.length < 3) {
       // A clipped layout requires every ward to exist.
       if (p.clipToFootprint) return null;
     
