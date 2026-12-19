@@ -103,7 +103,12 @@ function pointAtDistanceOnPoly(poly, distAlong) {
   return { x: poly[0].x, y: poly[0].y };
 }
 
-function buildBoundarySeeds({ footprintPoly, count, inset }) {
+function buildBoundarySeeds({
+  footprintPoly,
+  count,
+  inset,
+  phase = 0,
+}) {
   const poly = Array.isArray(footprintPoly) ? footprintPoly : [];
   if (poly.length < 3 || count <= 0) return [];
 
@@ -115,7 +120,10 @@ function buildBoundarySeeds({ footprintPoly, count, inset }) {
   const seeds = [];
 
   for (let i = 0; i < count; i++) {
-    const p = pointAtDistanceOnPoly(poly, i * step);
+    const p = pointAtDistanceOnPoly(
+      poly,
+      (i + phase) * step
+    );
     const vx = c.x - p.x;
     const vy = c.y - p.y;
     const vlen = Math.hypot(vx, vy) || 1;
@@ -139,17 +147,70 @@ function buildBoundarySeeds({ footprintPoly, count, inset }) {
  * @param {object} args.params
  * @returns {{ wardSeeds: Point[], wards: Ward[] }}
  */
-export function buildWardsVoronoi({ rng, centre, footprintPoly, params }) {
+export function buildWardsVoronoi({
+  rng,
+  centre,
+  footprintPoly,
+  params,
+}) {
   const p = normaliseParams(params);
 
-  const wardSeeds = buildWardSeedsSpiral({ rng, centre, footprintPoly, params: p });
+  // Generate interior seeds exactly once.
+  const spiral = buildWardSeedsSpiral({
+    rng,
+    centre,
+    footprintPoly,
+    params: p,
+  });
+
+  // Preserve the original boundary seed positions first.
+  // Try fixed alternatives only when necessary.
+  const phases =
+    p.clipToFootprint && p.boundarySeedCount > 0
+      ? [0, 0.5, 0.25, 0.75]
+      : [0];
+
+  for (const phase of phases) {
+    const result = buildWardLayout(
+      spiral,
+      centre,
+      footprintPoly,
+      p,
+      phase
+    );
+
+    if (result) return result;
+  }
+
+  throw new Error(
+    "[Stage 50] No complete ward partition found."
+  );
+}
+
+/**
+ * Build one deterministic Voronoi layout using the
+ * supplied interior seeds and boundary seed phase.
+ *
+ * Return null when this layout cannot produce
+ * a complete partition.
+ */
+function buildWardLayout(
+  spiral,
+  centre,
+  footprintPoly,
+  p,
+  phase
+) {
+  const wardSeeds = spiral.slice();
 
   if (p.boundarySeedCount > 0) {
     const ring = buildBoundarySeeds({
       footprintPoly,
       count: p.boundarySeedCount,
       inset: p.boundaryInset,
+      phase,
     });
+  
     for (const s of ring) wardSeeds.push(s);
   }
 
@@ -184,7 +245,10 @@ export function buildWardsVoronoi({ rng, centre, footprintPoly, params }) {
       }
     }
 
-    if (!Array.isArray(poly) || poly.length < 3) {
+    iif (!Array.isArray(poly) || poly.length < 3) {
+      // A clipped layout requires every ward to exist.
+      if (p.clipToFootprint) return null;
+    
       poly = null;
     }
 
@@ -200,7 +264,22 @@ export function buildWardsVoronoi({ rng, centre, footprintPoly, params }) {
       distToCentre: dist(seed, centre),
     });
   }
-
+  // Validate total area before accepting this layout.
+  if (p.clipToFootprint) {
+    const total = wards.reduce(
+      (sum, w) => sum + w.area,
+      0
+    );
+  
+    const area = areaAbs(footprintPoly);
+  
+    if (
+      !Number.isFinite(total) ||
+      Math.abs(total - area) > 1e-6
+    ) {
+      return null;
+    }
+  }
   return { wardSeeds, wards };
 }
 
