@@ -5,6 +5,19 @@
 // Keep them deterministic and side-effect free.
 
 import { assert } from "../../util/assert.js";
+import {
+  dist,
+  isFinitePoint,
+} from "../../../geom/primitives.js";
+
+import {
+  signedArea,
+  pointSegmentDistance,
+} from "../../../geom/poly.js";
+
+import {
+  loopSelfIntersectionCount,
+} from "../../../geom/loop_metrics.js";
 
 function assertInt(n, msg) {
   assert(Number.isInteger(n), msg);
@@ -178,4 +191,362 @@ export function assertCityMesh(mesh, opts = {}) {
   }
 
   return true;
+}
+
+// ---------------------------------------------------------
+// Milestone 4.8B — Permanent geometry invariants
+// ---------------------------------------------------------
+
+const POINT_EPS = 1e-9;
+const AREA_EPS = 1e-6;
+
+/**
+ * Validate an open polygon ring and return its signed area.
+ *
+ * All generated ward and mesh rings must retain
+ * positive winding.
+ */
+function checkedArea(poly, label) {
+  assert(
+    Array.isArray(poly) &&
+    poly.length >= 3 &&
+    poly.every(isFinitePoint),
+    label + " has missing or invalid vertices"
+  );
+
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+
+    assert(
+      dist(a, b) > POINT_EPS,
+      label + " has a collapsed edge at " + i
+    );
+  }
+
+  assert(
+    loopSelfIntersectionCount(poly) === 0,
+    label + " self-intersects"
+  );
+
+  const area = signedArea(poly);
+
+  assert(
+    Number.isFinite(area) && area > 0,
+    label + " has invalid area or winding"
+  );
+
+  return area;
+}
+
+/**
+ * Verify that the mesh boundary follows the complete
+ * footprint in the same direction.
+ *
+ * Additional vertices along footprint edges are allowed.
+ */
+function checkBoundaryTrace(outer, ring) {
+  const start = ring.findIndex(
+    p => dist(p, outer[0]) <= POINT_EPS
+  );
+
+  assert(
+    start >= 0,
+    "Mesh boundary misses footprint vertex 0"
+  );
+
+  let k = 0;
+
+  for (let i = 0; i < ring.length; i++) {
+    assert(
+      k < outer.length,
+      "Mesh boundary continues past the footprint"
+    );
+
+    const a = outer[k];
+    const b = outer[(k + 1) % outer.length];
+
+    const p = ring[(start + i) % ring.length];
+    const q = ring[(start + i + 1) % ring.length];
+
+    const remaining = dist(q, b);
+
+    assert(
+      pointSegmentDistance(q, a, b) <= POINT_EPS &&
+      remaining < dist(p, b),
+      "Mesh boundary departs from footprint edge " + k
+    );
+
+    // Advance only after reaching the next
+    // original footprint corner.
+    if (remaining <= POINT_EPS) {
+      k++;
+    }
+  }
+
+  assert(
+    k === outer.length,
+    "Mesh boundary skips footprint edge " + k
+  );
+}
+
+/**
+ * Milestone 4.8B
+ *
+ * Validate the complete ward-to-CityMesh partition.
+ *
+ * This function performs read-only deterministic checks.
+ * It throws on failure and returns audit statistics
+ * on success.
+ */
+export function assertWardPartition(mesh, {
+  wards,
+  expectedCount,
+  vorGraph,
+  outerBoundary,
+}) {
+  // Preserve all existing topology checks.
+  assertCityMesh(mesh);
+
+  const {
+    vertices,
+    halfEdges,
+    faces,
+    boundaryLoops,
+  } = mesh;
+
+  const { cells, edges } = vorGraph;
+
+  // -------------------------------------------------------
+  // 1. Complete ward, cell and face counts
+  // -------------------------------------------------------
+
+  assert(
+    expectedCount > 0 &&
+    wards.length === expectedCount &&
+    cells.length === expectedCount &&
+    faces.length === expectedCount,
+    `Expected ${expectedCount} wards, got ` +
+    `${wards.length} wards, ${cells.length} cells, ` +
+    `${faces.length} faces`
+  );
+
+  assert(
+    boundaryLoops.length === 1,
+    "Expected one exterior loop without holes"
+  );
+
+  const footprintArea = checkedArea(
+    outerBoundary,
+    "Footprint"
+  );
+
+  const owners = new Set();
+  const used = new Set();
+
+  let wardArea = 0;
+  let faceArea = 0;
+
+  // -------------------------------------------------------
+  // 2. Validate every ward and its corresponding face
+  // -------------------------------------------------------
+
+  for (let i = 0; i < faces.length; i++) {
+    const f = faces[i];
+    const c = cells[i];
+
+    const id = c?.wardId;
+    const w = wards[id];
+
+    const label = `Face ${i}, ward ${id}`;
+
+    assert(
+      c?.id === i &&
+      f.id === i &&
+      Number.isInteger(id) &&
+      w?.id === id &&
+      !owners.has(id),
+      label + " has invalid ownership"
+    );
+
+    owners.add(id);
+
+    const n = f.halfEdges.length;
+
+    assert(
+      w.poly?.length === n &&
+      f.vertexIds?.length === n &&
+      f.edgeIds?.length === n &&
+      c.nodeIds?.length === n &&
+      c.edgeIds?.length === n &&
+      f.halfEdges.includes(f.anyHalfEdge) &&
+      new Set(f.vertexIds).size === n,
+      label + " has missing or repeated vertices"
+    );
+
+    // Reconstruct the face from actual mesh vertices.
+    const poly = f.vertexIds.map(
+      v => vertices[v]
+    );
+
+    const wa = checkedArea(
+      w.poly,
+      "Ward " + id
+    );
+
+    const fa = checkedArea(
+      poly,
+      "Face " + i
+    );
+
+    assert(
+      Math.abs(wa - fa) <= AREA_EPS &&
+      Math.abs(wa - w.area) <= AREA_EPS,
+      label + " area mismatch"
+    );
+
+    wardArea += wa;
+    faceArea += fa;
+
+    // -----------------------------------------------------
+    // 3. Validate ordered half-edge correspondence
+    // -----------------------------------------------------
+
+    for (let j = 0; j < n; j++) {
+      const h = halfEdges[f.halfEdges[j]];
+      const next = (j + 1) % n;
+
+      assert(
+        h &&
+        !used.has(h.id) &&
+        h.face === i &&
+        h.origin === f.vertexIds[j] &&
+        h.to === f.vertexIds[next] &&
+        h.next === f.halfEdges[next] &&
+        h.edgeId === f.edgeIds[j] &&
+        c.nodeIds[j] === h.origin &&
+        c.edgeIds[j] === h.edgeId &&
+        poly[j].id === h.origin &&
+        dist(poly[j], w.poly[j]) <= POINT_EPS,
+        label + " disagrees with its mesh at edge " + j
+      );
+
+      used.add(h.id);
+    }
+  }
+
+  assert(
+    used.size === halfEdges.length,
+    "Unclaimed mesh half-edge"
+  );
+
+  // -------------------------------------------------------
+  // 4. Validate edge incidence
+  // -------------------------------------------------------
+
+  const counts = new Uint32Array(edges.length);
+
+  for (const h of halfEdges) {
+    assert(
+      h.edgeId >= 0 &&
+      h.edgeId < counts.length,
+      "Invalid edge " + h.edgeId
+    );
+
+    counts[h.edgeId]++;
+  }
+
+  for (const h of halfEdges) {
+    const count = counts[h.edgeId];
+    const ids = mesh.edgeToHalfEdges[h.edgeId];
+
+    assert(
+      ids?.length === count &&
+      ids.includes(h.id) &&
+      (
+        h.twin == null
+          ? count === 1
+          : count === 2 &&
+            halfEdges[h.twin].face !== h.face
+      ),
+      "Invalid incident faces on edge " + h.edgeId
+    );
+  }
+
+  assert(
+    !counts.includes(0),
+    "Unused Voronoi edge"
+  );
+
+  // -------------------------------------------------------
+  // 5. Euler characteristic
+  // -------------------------------------------------------
+
+  assert(
+    vertices.length - edges.length + faces.length === 1,
+    "Euler check failed for a single city without holes"
+  );
+
+  // -------------------------------------------------------
+  // 6. Validate the actual exterior boundary
+  // -------------------------------------------------------
+
+  const loop = boundaryLoops[0];
+
+  const ring = loop.halfEdges.map(
+    id => vertices[halfEdges[id].origin]
+  );
+
+  const boundaryArea = checkedArea(
+    ring,
+    "Mesh boundary"
+  );
+
+  assert(
+    Math.abs(loop.areaAbs - boundaryArea) <= AREA_EPS &&
+    loop.polygon?.length === ring.length &&
+    loop.vertexIds?.length === ring.length &&
+    ring.every((p, i) =>
+      loop.vertexIds[i] === p.id &&
+      dist(p, loop.polygon[i]) <= POINT_EPS
+    ),
+    "Stored boundary disagrees with its half-edges"
+  );
+
+  checkBoundaryTrace(outerBoundary, ring);
+
+  // -------------------------------------------------------
+  // 7. Validate total footprint coverage
+  // -------------------------------------------------------
+
+  const maxAreaError = Math.max(
+    Math.abs(wardArea - footprintArea),
+    Math.abs(faceArea - footprintArea),
+    Math.abs(boundaryArea - footprintArea)
+  );
+
+  assert(
+    maxAreaError <= AREA_EPS,
+    "Footprint area error " + maxAreaError
+  );
+
+  // -------------------------------------------------------
+  // 8. Publish deterministic audit statistics
+  // -------------------------------------------------------
+
+  return {
+    ok: true,
+
+    wards: owners.size,
+    faces: faces.length,
+    edges: edges.length,
+
+    boundaryEdges: ring.length,
+
+    footprintArea,
+    wardArea,
+    faceArea,
+
+    maxAreaError,
+  };
 }
