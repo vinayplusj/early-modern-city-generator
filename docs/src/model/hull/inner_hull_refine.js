@@ -2,11 +2,13 @@
 // Deterministic inner-hull refinement.
 
 import {
+  fitsInsideHull,
+} from "../../geom/poly.js";
+import {
   safeArray,
   isPoint,
   polygonCentroidSafe,
   dedupePoints,
-  samplePolyline,
   chooseAngularSampleCount,
   clippedSafeRadiusToPoly,
   angleOf,
@@ -16,8 +18,8 @@ import {
   smoothUpperProfile,
   capInnerSupportLowerBound,
   clamp,
-  alignWinding,
   pointInsidePoly,
+  buildInsetProfile,
 } from "./hull_geom.js";
 import { wardById, wardPoly, wardCentroid } from "./core_set.js";
 import { buildHullModel, finaliseHullStatus } from "./hull_model.js";
@@ -128,20 +130,18 @@ function buildRefinedInnerHullCandidate({
     radii[i] = clamp(target, lowerBound, upperBound);
   }
 
-  let poly = [];
-  for (let i = 0; i < sampleCount; i++) {
-    const t = i * step;
-    poly.push({
-      x: centre.x + Math.cos(t) * radii[i],
-      y: centre.y + Math.sin(t) * radii[i],
-    });
-  }
-
-  poly = dedupePoints(poly, 1e-5);
-  poly = alignWinding(poly, legacyPoly);
-
-  if (!Array.isArray(poly) || poly.length < 8) {
-    return { ok: false, reason: "candidate_too_short" };
+  const poly = buildInsetProfile(
+    centre,
+    radii,
+    step,
+    legacyPoly
+  );
+  
+  if (!poly) {
+    return {
+      ok: false,
+      reason: "invalid_inner_profile",
+    };
   }
 
   if (!pointInsidePoly(poly, centre)) {
@@ -154,20 +154,11 @@ function buildRefinedInnerHullCandidate({
     }
   }
 
-  const candidateSamples = samplePolyline(poly, 96);
-
-  for (const p of candidateSamples) {
-    if (!pointInsidePoly(legacyPoly, p)) {
-      return { ok: false, reason: "candidate_leaves_legacy_inner_hull" };
-    }
-  }
-
-  if (Array.isArray(outerPoly) && outerPoly.length >= 3) {
-    for (const p of candidateSamples) {
-      if (!pointInsidePoly(outerPoly, p)) {
-        return { ok: false, reason: "candidate_leaves_outer_hull" };
-      }
-    }
+  if (!fitsInsideHull(poly, outerPoly)) {
+    return {
+      ok: false,
+      reason: "candidate_leaves_outer_hull",
+    };
   }
 
   return {
