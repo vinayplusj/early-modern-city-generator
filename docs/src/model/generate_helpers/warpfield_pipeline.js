@@ -1,6 +1,8 @@
 // docs/src/model/generate_helpers/warpfield_pipeline.js
 
 import {
+  buildFortWarp,
+  resampleClosedPolyline,
   sampleClosedPolylineByArcLength,
   computeCurtainClearanceProfile,
   pickClearanceMaximaWithSpacing,
@@ -16,6 +18,140 @@ import {
 import { debugCompositeWallSplices } from "../debug/composite_wall_splice_debug.js";
 import { assert } from "../util/assert.js";
 import { median } from "../util/stats.js";
+import {
+  loopPerimeter,
+} from "../../geom/loop_metrics.js";
+
+import {
+  ensureWinding,
+} from "../../geom/poly.js";
+
+import {
+  repairBastionStrictConvex,
+} from "./bastion_convexity.js";
+
+import {
+  shrinkOutworksToFit,
+} from "./outworks_shrink_fit.js";
+
+import {
+  runStrictConvexRepairPass,
+} from "./bastion_convex_repair.js";
+
+import {
+  runSlideRepairPass,
+} from "./bastion_slide_repair.js";
+
+export function buildFortWarpFields({
+  cx,
+  cy,
+  wallBase,
+  wallFinal,
+  innerHull,
+  outerHullLoop,
+  districts,
+  bastions,
+  params,
+}) {
+  const minVertices =
+    Number.isFinite(params?.curtainVertexMin)
+      ? params.curtainVertexMin
+      : 60;
+
+  const edgeLength =
+    Number.isFinite(params?.curtainTargetEdgeLen)
+      ? Math.max(1, params.curtainTargetEdgeLen)
+      : 5;
+
+  const curtainVertexN = Math.max(
+    minVertices,
+    Math.round(
+      loopPerimeter(wallBase) / edgeLength
+    )
+  );
+
+  const wallBaseDense =
+    resampleClosedPolyline(
+      wallBase,
+      curtainVertexN
+    );
+
+  const shared = {
+    enabled: true,
+    bastions,
+    clampMinMargin: 2,
+    clampMaxMargin: 2,
+  };
+
+  // Construct the curtain warp field.
+
+  const warpWall = buildFortWarp({
+    ...shared,
+
+    centre: {
+      x: cx,
+      y: cy,
+    },
+
+    wallPoly: wallBaseDense,
+
+    targetPoly: innerHull,
+    tuningPoly: innerHull,
+
+    clampMinPoly: innerHull,
+    clampMaxPoly: null,
+
+    districts: null,
+
+    params: {
+      ...params,
+
+      maxIn: Math.max(
+        params?.maxIn ?? 0,
+        200
+      ),
+
+      maxStep: Math.max(
+        params?.maxStep ?? 0,
+        5
+      ),
+
+      smoothRadius: Math.min(
+        params?.smoothRadius ?? 10,
+        6
+      ),
+    },
+  });
+
+  // Construct the outworks warp field.
+
+  const warpOutworks = buildFortWarp({
+    ...shared,
+
+    centre: {
+      x: cx,
+      y: cy,
+    },
+
+    wallPoly: wallFinal,
+
+    targetPoly: outerHullLoop,
+    tuningPoly: outerHullLoop,
+
+    clampMinPoly: null,
+    clampMaxPoly: outerHullLoop,
+
+    districts,
+    params,
+  });
+
+  return {
+    warpWall,
+    warpOutworks,
+    wallBaseDense,
+    curtainVertexN,
+  };
+}
 
 export function deriveBastionPlacementFromCurtain({
   ctx,
@@ -222,6 +358,120 @@ export function warpBastionPolysThroughFields({
   });
 
   return bastionPolysWarpedSafe;
+}
+
+export function prepareBastionCandidates({
+  ctx,
+  warpWall,
+  warpOutworks,
+  centrePt,
+  wallCurtainForDraw,
+  curtainMinField,
+  outerHullLoop,
+  bastionPolysUsed,
+  bastionOuterInset,
+  bastionsBuiltFromMaxima,
+  wantCCW,
+  warpDebugEnabled,
+}) {
+  let bastionPolysWarpedSafe =
+    warpBastionPolysThroughFields({
+      warpOutworks,
+      warpWall,
+      bastionPolysUsed,
+      centrePt,
+      curtainMinField,
+      outerHullLoop,
+      bastionOuterInset,
+      bastionsBuiltFromMaxima,
+    });
+
+  const warpOutworksForBastions =
+    warpOutworks
+      ? {
+          ...warpOutworks,
+
+          clampMaxMargin:
+            (
+              Number.isFinite(
+                warpOutworks.clampMaxMargin
+              )
+                ? warpOutworks.clampMaxMargin
+                : 0
+            ) + bastionOuterInset,
+        }
+      : warpOutworks;
+
+  if (!bastionsBuiltFromMaxima) {
+    bastionPolysWarpedSafe =
+      shrinkOutworksToFit({
+        bastionPolysWarpedSafe,
+        centre: centrePt,
+        wallCurtainForDraw,
+        curtainMinField,
+        outerHullLoop,
+
+        warpOutworks:
+          warpOutworksForBastions,
+      });
+  }
+
+  const margin =
+    Number.isFinite(
+      warpOutworks?.clampMaxMargin
+    )
+      ? warpOutworks.clampMaxMargin
+      : 10;
+
+  const K =
+    Number.isFinite(
+      ctx?.params?.warpFort?.bastionConvexIters
+    )
+      ? ctx.params.warpFort.bastionConvexIters
+      : 121;
+
+  const common = {
+    ctx,
+    wantCCW,
+    centrePt,
+    outerHullLoop,
+    margin,
+    K,
+    ensureWinding,
+    repairBastionStrictConvex,
+  };
+
+  const strict =
+    runStrictConvexRepairPass({
+      ...common,
+      bastionPolysWarpedSafe,
+    });
+
+  const slid = runSlideRepairPass({
+    ...common,
+
+    bastionPolysWarpedSafe:
+      strict.bastionPolysOut,
+
+    warpDebugEnabled,
+    warpOutworks,
+    warpWall,
+
+    wallCurtainForDraw,
+    curtainMinField,
+
+    bastionOuterInset,
+    bastionsBuiltFromMaxima,
+
+    warpPolylineRadial,
+    clampPolylineRadial,
+    clampPolylineInsidePolyAlongRays,
+  });
+
+  return {
+    candidates: slid.bastionPolysOut,
+    margin,
+  };
 }
 
 export function resolveCompositeWallForDraw({
