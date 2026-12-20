@@ -9,7 +9,17 @@
 // Assumes bastion point order [B0, S0, T, S1, B1].
 // Deterministic; no polygon boolean ops.
 import { dist2 } from "../../geom/primitives.js";
-import { signedArea } from "../../geom/poly.js";
+import {
+  signedArea,
+  segIntersect,
+  pointOnSeg,
+  pointInPolyOrOn,
+} from "../../geom/poly.js";
+
+import {
+  loopMinMaxEdge,
+  loopSelfIntersectionCount,
+} from "../../geom/loop_metrics.js";
 
 // Return nearest vertex index on a closed polyline (curtain) for point p.
 // This assumes B0/B1 are already aligned very close to curtain vertices after warp.
@@ -50,211 +60,352 @@ function circularEdgeCount(n, i0, i1) {
   return (i1 - i0 + n) % n;
 }
 
-// Remove consecutive duplicate / near-duplicate points.
-function dedupeConsecutiveClosed(poly, eps = 1e-6) {
-  if (!Array.isArray(poly) || poly.length < 2) return poly;
-  const eps2 = eps * eps;
-  const out = [];
-  for (let i = 0; i < poly.length; i++) {
-    const p = poly[i];
-    if (!p) continue;
-    const prev = out[out.length - 1];
-    if (!prev || dist2(p, prev) > eps2) out.push(p);
-  }
+const EPS = 1e-9;
 
-  // Drop duplicated closure point if present.
-  if (out.length >= 2 && dist2(out[0], out[out.length - 1]) <= eps2) {
-    out.pop();
-  }
-  return out;
+const finite = p =>
+  Number.isFinite(p?.x) &&
+  Number.isFinite(p?.y);
+
+function validLoop(p) {
+  return (
+    p.length >= 3 &&
+    p.every(finite) &&
+    new Set(p).size === p.length &&
+    Number.isFinite(signedArea(p)) &&
+    signedArea(p) > EPS &&
+    loopMinMaxEdge(p).minEdgeLen > EPS &&
+    loopSelfIntersectionCount(p) === 0
+  );
 }
 
-// Orient a polygon to match the curtain orientation sign.
-function orientLike(poly, targetSign) {
-  if (!Array.isArray(poly) || poly.length < 3) return poly;
-  const s = (signedArea(poly) >= 0) ? 1 : -1;
-  if (s === targetSign) return poly;
-  const rev = poly.slice().reverse();
-  return rev;
+function convex5(b) {
+  return b.every((a, i) => {
+    const p = b[(i + 1) % 5];
+    const q = b[(i + 2) % 5];
+
+    return (
+      (p.x - a.x) * (q.y - p.y) -
+      (p.y - a.y) * (q.x - p.x)
+    ) > EPS;
+  });
 }
+function hitsCurtain(b, r) {
+  for (let k = 0; k < 4; k++) {
+    const a = b[k];
+    const z = b[k + 1];
 
-// Build composite wall by replacing short curtain arcs with bastion chains.
-// Returns null on failure; caller can fall back to curtain.
-export function buildCompositeWallFromCurtainAndBastions(curtain, bastionPolys) {
-  if (!Array.isArray(curtain) || curtain.length < 3) return null;
-  if (!Array.isArray(bastionPolys) || bastionPolys.length === 0) return curtain;
+    for (let j = 0; j < r.length; j++) {
+      const p = r[j];
+      const q = r[(j + 1) % r.length];
 
-  const curtainClean = dedupeConsecutiveClosed(curtain, 1e-6);
-  if (curtainClean.length < 3) return null;
-
-  const curtainSign = (signedArea(curtainClean) >= 0) ? 1 : -1;
-
-  // Collect valid bastion splice descriptors.
-  const splices = [];
-  for (let bi = 0; bi < bastionPolys.length; bi++) {
-    let b = bastionPolys[bi];
-    if (!Array.isArray(b) || b.length !== 5) continue;
-
-    // Match orientation to curtain so arc direction is consistent.
-    b = orientLike(b, curtainSign);
-
-    // Semantic order after orientLike may invert.
-    // We must re-identify attachments as the two endpoints of the 5-point chain.
-    // We preserve the chain order [0..4] as the bastion arc candidate.
-    const B0 = b[0];
-    const B1 = b[4];
-
-    const i0 = nearestVertexIndexOnClosed(curtainClean, B0);
-    const i1 = nearestVertexIndexOnClosed(curtainClean, B1);
-    if (i0 < 0 || i1 < 0 || i0 === i1) continue;
-
-    // Curtain arc lengths in both directions; prefer replacing the shorter one.
-    const n = curtainClean.length;
-    const fwdEdges = circularEdgeCount(n, i0, i1);
-    const revEdges = circularEdgeCount(n, i1, i0);
-
-    // We define the bastion arc in the chain direction 0->4.
-    // It should replace the shorter curtain arc between attachments.
-    const useForward = (fwdEdges <= revEdges);
-    
-    const iStart = useForward ? i0 : i1;
-    const iEnd = useForward ? i1 : i0;
-    
-    // Reverse the bastion chain when needed so the interior arc direction
-    // matches the curtain walk direction.
-    const polyForWalk = useForward ? b : b.slice().reverse();
-    
-    // Snap the splice endpoints to the exact curtain vertices used for replacement.
-    // This avoids off-curve jogs from raw B0/B1 that are merely near the curtain.
-    const insert = [
-      curtainClean[iStart],
-      polyForWalk[1],
-      polyForWalk[2],
-      polyForWalk[3],
-      curtainClean[iEnd],
-    ];
-    
-    splices.push({
-      bi,
-      poly: b,
-      iStart,
-      iEnd,
-      insert,
-    });
-  }
-
-  if (splices.length === 0) return curtainClean;
-
-  // Sort splices by start index to walk in a stable order.
-  splices.sort((a, b) => a.iStart - b.iStart);
-
-  // Reject overlaps by tracking covered curtain ranges.
-  // We build a final list of non-overlapping splices in index order.
-  const accepted = [];
-  const n = curtainClean.length;
-
-  // Helper: check if forward circular arc from s->e overlaps any accepted.
-  function overlapsAny(s, e) {
-    const len = circularEdgeCount(n, s, e);
-    for (const r of accepted) {
-      const lenR = circularEdgeCount(n, r.iStart, r.iEnd);
-
-      // Convert both arcs to a list of visited indices for small n only.
-      // This stays deterministic and safe, and n is typically modest.
-      const visited = new Set();
-      let i = s;
-      for (let guard = 0; guard < len + 1; guard++) {
-        visited.add(i);                 // include endpoints
-        if (i === e) break;
-        i = (i + 1) % n;
+      if (!segIntersect(a, z, p, q)) {
+        continue;
       }
 
-      i = r.iStart;
-      for (let guard = 0; guard < lenR + 1; guard++) {
-        if (visited.has(i)) {
-          const candEndpoint = (i === s || i === e);
-          const accEndpoint  = (i === r.iStart || i === r.iEnd);
-        
-          // Allow touch only if it is an endpoint for BOTH arcs.
-          if (!(candEndpoint && accEndpoint)) return true;
-        }
-        if (i === r.iEnd) break;
-        i = (i + 1) % n;
+      const joint =
+        k === 0 ? a :
+        k === 3 ? z :
+        null;
+
+      // Only the two declared attachment
+      // vertices may touch the curtain.
+
+      if (joint !== p && joint !== q) {
+        return true;
+      }
+
+      // Reject overlapping or backtracking
+      // segments at a shared attachment.
+
+      if (
+        pointOnSeg(
+          joint === p ? q : p,
+          a, z, EPS
+        ) ||
+        pointOnSeg(
+          joint === a ? z : a,
+          p, q, EPS
+        )
+      ) {
+        return true;
       }
     }
-    return false;
   }
 
-  for (const s of splices) {
-    if (overlapsAny(s.iStart, s.iEnd)) continue;
-    accepted.push(s);
+  return false;
+}
+
+function chainsMeet(a, b) {
+  for (let i = 0; i < 4; i++) {
+    for (let j = 0; j < 4; j++) {
+      if (
+        segIntersect(
+          a[i],
+          a[i + 1],
+          b[j],
+          b[j + 1]
+        )
+      ) {
+        return true;
+      }
+    }
   }
 
-  if (accepted.length === 0) return curtainClean;
-  // ---------------- Walk start rotation (prevents double-traversal) ----------------
-  // If any accepted splice wraps (iEnd < iStart), starting the walk at 0 can cause
-  // a curtain segment to be traversed twice (visual "two loop" effect).
-  // Fix: start at the wrap splice end, then rotate accepted splice order accordingly.
-  let startIndex = 0;
+  return false;
+}
 
-  const wrapSplices = accepted.filter(s => s.iEnd < s.iStart);
-  if (wrapSplices.length > 0) {
-    // Deterministic choice: smallest iEnd among wrap splices.
-    startIndex = wrapSplices.reduce((best, s) => Math.min(best, s.iEnd), wrapSplices[0].iEnd);
+export function planCompositeWall(
+  curtain,
+  polys,
+  minGap = 3
+) {
+  const r = Array.from(curtain ?? []);
+
+  // Accept an explicitly closed input ring.
+
+  if (
+    r.length > 1 &&
+    finite(r[0]) &&
+    finite(r.at(-1)) &&
+    dist2(r[0], r.at(-1)) === 0
+  ) {
+    r.pop();
   }
 
-  // Rotate splice order so we process in forward index order starting from startIndex.
-  // This avoids an extra wrap across 0 during the main walk.
-  let acceptedRot = accepted;
-  if (startIndex !== 0) {
-    const after = accepted.filter(s => s.iStart >= startIndex);
-    const before = accepted.filter(s => s.iStart < startIndex);
-    acceptedRot = after.concat(before);
+  if (!validLoop(r)) {
+    throw new Error(
+      "[Warp110] Invalid curtain"
+    );
   }
-  // Walk the curtain and splice in bastion chains.
-  const out = [];
-  let curI = startIndex;
 
-  // Walk from startIndex in rotated splice order.
-  for (const s of acceptedRot) {
-    // Add curtain arc from curI to s.iStart (inclusive).
-    const arc1 = circularArcInclusive(curtainClean, curI, s.iStart);
-    for (let k = 0; k < arc1.length; k++) out.push(arc1[k]);
+  const n = r.length;
 
-  // Add snapped bastion insert chain.
-  // Skip ins[0] because arc1 already ended at curtainClean[iStart].
-  const ins = s.insert;
-  for (let k = 1; k < ins.length; k++) out.push(ins[k]);
-    
-    // Add full bastion insert chain including endpoints.
-  // B0 and B1 must remain explicit in the stitched wall to prevent
-  // shortcutting from the curtain directly to S0/S1 and creating inward spikes.
-  if (typeof window !== "undefined" && window.__bastionDebug) {
-    console.log("[compositeWall] inserted bastion chain", {
-      bi: s.bi,
-      iStart: s.iStart,
-      iEnd: s.iEnd,
-      insertN: ins.length,
-      insertPts: ins.map((p, idx) => ({ idx, x: +p.x.toFixed(3), y: +p.y.toFixed(3) })),
+  const gap = Number.isFinite(minGap)
+    ? Math.min(
+        n,
+        Math.max(0, Math.trunc(minGap))
+      )
+    : 3;
+
+  const candidates = [];
+  const kept = [];
+  const rejected = [];
+
+  const blocked = new Set();
+  const replace = new Map();
+
+  // Resolve candidate attachments.
+
+  for (const [bi, p] of (polys ?? []).entries()) {
+    if (
+      !Array.isArray(p) ||
+      p.length !== 5 ||
+      !Array.from(p).every(finite)
+    ) {
+      rejected.push({
+        bi,
+        reason: "invalid_points",
+      });
+
+      continue;
+    }
+
+    const u = nearestVertexIndexOnClosed(
+      r,
+      p[0]
+    );
+
+    const v = nearestVertexIndexOnClosed(
+      r,
+      p[4]
+    );
+
+    if (u === v || u < 0 || v < 0) {
+      rejected.push({
+        bi,
+        reason: "invalid_attachments",
+      });
+
+      continue;
+    }
+
+    // Follow the shorter curtain interval.
+
+    const reverse =
+      circularEdgeCount(n, u, v) > n / 2;
+
+    const [s, e] = reverse
+      ? [v, u]
+      : [u, v];
+
+    const b = reverse
+      ? p.slice().reverse()
+      : p.slice();
+
+    // Use exact curtain vertex references.
+
+    b[0] = r[s];
+    b[4] = r[e];
+
+    candidates.push({
+      bi,
+      s,
+      e,
+      b,
+      span: circularEdgeCount(n, s, e),
+      area: Math.abs(signedArea(p)),
     });
   }
 
-    // Continue from s.iEnd
-    curI = (s.iEnd + 1) % curtainClean.length;
+  // Deterministic candidate priority.
+
+  candidates.sort((a, b) =>
+    b.area - a.area ||
+    b.span - a.span ||
+    a.bi - b.bi
+  );
+
+  // Validate before reserving curtain space.
+
+  for (const c of candidates) {
+    const {
+      bi,
+      s,
+      e,
+      b,
+      span,
+    } = c;
+
+    const arc = circularArcInclusive(
+      r,
+      s,
+      e
+    );
+
+    let reason;
+
+    if (arc.some(p => blocked.has(p))) {
+      reason = "interval_gap";
+    }
+
+    else if (
+      !validLoop(b) ||
+      !convex5(b)
+    ) {
+      reason = "invalid_pentagon";
+    }
+
+    else if (hitsCurtain(b, r)) {
+      reason = "curtain_contact";
+    }
+
+    else if (
+      pointInPolyOrOn(b[2], r, EPS) ||
+
+      signedArea([
+        ...b,
+        ...arc.slice(1, -1).reverse(),
+      ]) <= EPS
+    ) {
+      reason = "inward";
+    }
+
+    else if (
+      kept.some(k => chainsMeet(b, k.b))
+    ) {
+      reason = "chain_contact";
+    }
+
+    if (reason) {
+      rejected.push({ bi, reason });
+      continue;
+    }
+
+    kept.push(c);
+
+    // Reserve the accepted interval and gap.
+
+    for (
+      let j = -gap;
+      j <= span + gap;
+      j++
+    ) {
+      blocked.add(r[(s + j + n) % n]);
+    }
+
+    // Replace the starting vertex with
+    // B0, S0, T, S1.
+
+    replace.set(s, b.slice(0, 4));
+
+    // Remove interior curtain vertices.
+    // Retain the ending attachment B1.
+
+    for (let j = 1; j < span; j++) {
+      replace.set((s + j) % n, []);
+    }
   }
 
-  // Close the loop by adding remaining curtain arc from curI back to startIndex (inclusive),
-  // then drop the duplicate closure point through dedupeConsecutiveClosed.
-  if (curI !== startIndex) {
-    const arc2 = circularArcInclusive(curtainClean, curI, startIndex);
-    for (let k = 0; k < arc2.length; k++) out.push(arc2[k]);
-  } else {
-    // Ensure at least one full wrap.
-    out.push(curtainClean[startIndex]);
+  // Visit every original curtain index once.
+
+  const wall = r.flatMap(
+    (p, i) => replace.get(i) ?? [p]
+  );
+
+  // Permanent composite wall invariants.
+
+  if (
+    !validLoop(wall) ||
+    signedArea(wall) < signedArea(r) ||
+    !r.every(p =>
+      pointInPolyOrOn(p, wall, EPS)
+    )
+  ) {
+    throw new Error(
+      "[Warp110] Composite failed geometry checks"
+    );
   }
 
-  const finalOut = dedupeConsecutiveClosed(out, 1e-6);
-  if (!Array.isArray(finalOut) || finalOut.length < 3) return curtainClean;
+  // Restore original candidate order.
 
-  return finalOut;
+  kept.sort((a, b) => a.bi - b.bi);
+
+  const accepted = kept.map(
+    ({ bi, s, e }) => ({
+      bi,
+      iStart: s,
+      iEnd: e,
+    })
+  );
+
+  const audit = {
+    version: 1,
+    ok: true,
+
+    inputCount: polys?.length ?? 0,
+
+    gap,
+    accepted,
+    rejected,
+
+    curtainArea: signedArea(r),
+    wallArea: signedArea(wall),
+  };
+
+  return {
+    wall,
+    bastions: kept.map(k => k.b),
+    audit,
+  };
+}
+
+export function buildCompositeWallFromCurtainAndBastions(
+  curtain,
+  polys
+) {
+  return planCompositeWall(
+    curtain,
+    polys,
+    0
+  ).wall;
 }
