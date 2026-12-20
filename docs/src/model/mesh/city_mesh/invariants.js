@@ -551,6 +551,69 @@ export function assertWardPartition(mesh, {
   };
 }
 
+export function assertFortRing(
+  mesh,
+  cells,
+  hulls
+) {
+  const core = new Set(
+    hulls.coreIdsForHull
+  );
+
+  const expected = new Set();
+
+  for (const h of mesh.halfEdges) {
+    if (h.twin == null) continue;
+
+    const owner = cells[h.face].wardId;
+
+    if (!core.has(owner)) continue;
+
+    const twin = mesh.halfEdges[h.twin];
+
+    const other = cells[twin.face].wardId;
+
+    if (!core.has(other)) {
+      expected.add(other);
+    }
+  }
+
+  const ids = [...expected].sort(
+    (a, b) => a - b
+  );
+
+  for (const recorded of [
+    hulls.ring1Ids,
+    hulls.ring1IdsForHull,
+  ]) {
+    assert(
+      recorded?.length === ids.length &&
+      ids.every(
+        (id, i) => id === recorded[i]
+      ),
+
+      "[Stage 70] Fort ring disagrees " +
+      "with CityMesh. Expected " +
+      ids +
+      ", received " +
+      recorded
+    );
+  }
+
+  const outer = new Set(
+    hulls.outerIdsForHull
+  );
+
+  assert(
+    [...core, ...ids].every(
+      id => outer.has(id)
+    ),
+
+    "[Stage 70] Outer hull omits " +
+    "a core or ring ward"
+  );
+}
+
 export function assertWaterReferences(
   cityMesh,
   graph,
