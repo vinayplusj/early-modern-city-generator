@@ -2,44 +2,36 @@
 //
 // Stage 110: Warp field (FortWarp) + bastion polygon warping.
 
-import { warpPolylineRadial } from "../warp.js";
 import {
   runFortWarpAudits,
 } from "../debug/fortwarp_audit.js";
-import {
-  buildFortWarp,
-  clampPolylineRadial,
-  resampleClosedPolyline,
-} from "../generate_helpers/warp_stage.js";
-import { repairBastionStrictConvex } from "../generate_helpers/bastion_convexity.js";
-import { shrinkOutworksToFit } from "../generate_helpers/outworks_shrink_fit.js";
+
 import {
   buildFinalCurtain,
   rebindWarpWallToFinalCurtain,
   buildCurtainMinField,
 } from "../generate_helpers/curtain_post_clamp.js";
+
 import {
   buildBastionHull,
 } from "../generate_helpers/bastion_geom.js";
 
 import {
-  runStrictConvexRepairPass,
-} from "../generate_helpers/bastion_convex_repair.js";
-
-import {
-  runSlideRepairPass,
-} from "../generate_helpers/bastion_slide_repair.js";
-import { clampPolylineInsidePolyAlongRays} from "../../geom/radial_ray_clamp.js";
-import { loopPerimeter } from "../../geom/loop_metrics.js";
-import {
-  ensureWinding,
   fitsInsideHull,
 } from "../../geom/poly.js";
-import { applyWarpfieldDrawHints } from "../../render/stages/warpfield_draw_hints.js";
-import { auditWallDeterministicOutsideInnerHull } from "../debug/warpfield_wall_audit.js";
+
 import {
+  applyWarpfieldDrawHints,
+} from "../../render/stages/warpfield_draw_hints.js";
+
+import {
+  auditWallDeterministicOutsideInnerHull,
+} from "../debug/warpfield_wall_audit.js";
+
+import {
+  buildFortWarpFields,
   deriveBastionPlacementFromCurtain,
-  warpBastionPolysThroughFields,
+  prepareBastionCandidates,
   resolveCompositeWallForDraw,
   buildStage110Return,
 } from "../generate_helpers/warpfield_pipeline.js";
@@ -74,8 +66,8 @@ export function runWarpFieldStage({
   warpFortParams,
   warpDebugEnabled,
 }) {
-  const fortInnerHull = fortHulls?.innerHull?.outerLoop ?? null;
-  const innerHull = fortInnerHull;
+	const innerHull =
+	  fortHulls?.innerHull?.outerLoop ?? null;
 
   const fortOuterHull = fortHulls?.outerHull?.outerLoop ?? null;
   
@@ -112,78 +104,28 @@ export function runWarpFieldStage({
       ? Math.max(0, ctx.params.warpFort.bastionOuterInset)
       : 4;  
   
-	// Requirement: curtain warp field samples = max(existing, 18, 3 * bastions).
-	const curtainSamples =
-	  Number.isFinite(ctx.params.warpFort?.samples)
-	    ? Math.max(18, ctx.params.warpFort.samples)
-	    : 90; // fixed stable default
-  
-  // Curtain vertex count controls how many points the wall warp operates on.
-  // Lower N => fewer points in wallBaseDense => fewer points after warp/clamps.
-  // Defaults chosen to reduce point count while staying visually stable.
-  
-  const curtainVertexMin =
-    (ctx.params && ctx.params.warpFort && Number.isFinite(ctx.params.warpFort.curtainVertexMin))
-      ? ctx.params.warpFort.curtainVertexMin
-      : 60; 
-  
-	const basePerimeter = loopPerimeter(wallBase);
+	const {
+	  warpWall,
+	  warpOutworks,
+	  wallBaseDense,
+	  curtainVertexN,
+	} = buildFortWarpFields({
+	  cx,
+	  cy,
 	
-	const targetEdgeLen =
-	  Number.isFinite(ctx.params.warpFort?.curtainTargetEdgeLen)
-	    ? Math.max(1, ctx.params.warpFort.curtainTargetEdgeLen)
-	    : 5;
+	  wallBase,
+	  wallFinal,
 	
-	const curtainVertexN = Math.max(
-	  curtainVertexMin,
-	  Math.round(basePerimeter / targetEdgeLen)
-	);
-  
-  // Curtain wall warp tuning: allow stronger inward movement.
-  const curtainParams = {
-    ...ctx.params.warpFort,
-    samples: curtainSamples,
-    maxIn: Math.max(ctx.params.warpFort?.maxIn ?? 0, 200),
-    maxStep: Math.max(ctx.params.warpFort?.maxStep ?? 0, 5.0),
-    // Keep smoothing reasonable so it still converges to the inner hull.
-    smoothRadius: Math.min(ctx.params.warpFort?.smoothRadius ?? 10, 6),
-  };
-
-  const wallBaseDense = (Array.isArray(wallBase) && wallBase.length >= 3)
-    ? resampleClosedPolyline(wallBase, curtainVertexN)
-    : wallBase;
-
-  const warpWall = buildFortWarp({
-    enabled: true,
-    centre: { x: cx, y: cy },
-    wallPoly: wallBaseDense,
-    targetPoly: (Array.isArray(fortInnerHull) && fortInnerHull.length >= 3) ? fortInnerHull : null,
-    tuningPoly: (Array.isArray(fortInnerHull) && fortInnerHull.length >= 3) ? fortInnerHull : null,
-    clampMinPoly: (Array.isArray(fortInnerHull) && fortInnerHull.length >= 3) ? fortInnerHull : null,
-    clampMaxPoly: null,
-    clampMinMargin: 2,
-    clampMaxMargin: 2,
-    districts: null,
-    bastions: bastionsForWarpUsed,
-    params: curtainParams,
-  });
-
-
-  const warpOutworks = buildFortWarp({
-    enabled: true,
-    centre: { x: cx, y: cy },
-    wallPoly: wallFinal,
-    targetPoly: (Array.isArray(fortOuterHull) && fortOuterHull.length >= 3) ? fortOuterHull : null,
-    tuningPoly: (Array.isArray(fortOuterHull) && fortOuterHull.length >= 3) ? fortOuterHull : null,
-    // Invariant: outworks must stay inside outer hull.
-    clampMinPoly: null,
-    clampMaxPoly: (Array.isArray(fortOuterHull) && fortOuterHull.length >= 3) ? fortOuterHull : null,
-    clampMinMargin: 2,
-    clampMaxMargin: 2,
-    districts,
-    bastions: bastionsForWarpUsed,
-    params: ctx.params.warpFort,
-  });
+	  innerHull,
+	  outerHullLoop,
+	
+	  districts,
+	
+	  bastions: bastionsForWarpUsed,
+	
+	  params: warpFortParams,
+	});
+	
   const reinsertBudget = bastionSoft && Number.isFinite(bastionSoft.reinsertBudget) ? Math.max(0, bastionSoft.reinsertBudget | 0) : 0;
   const minFinalRatio = bastionSoft && Number.isFinite(bastionSoft.minFinalRatio) ? Math.max(0, Math.min(1, bastionSoft.minFinalRatio)) : 1.0;
 
@@ -198,14 +140,10 @@ export function runWarpFieldStage({
     }  
   applyWarpfieldDrawHints({ warpWall, warpOutworks });
 
-	const centre = {
+	const centrePt = {
 	  x: cx,
 	  y: cy,
 	};
-	
-	const centrePt = centre;
-	
-	let bastionsBuiltFromMaxima = false;
 	
 	if (warpOutworks) {
 	  warpOutworks.bastionsBuiltFromMaxima = false;
@@ -217,7 +155,7 @@ export function runWarpFieldStage({
 	  wantCCW,
 	} = buildFinalCurtain({
 	  ctx,
-	  centre,
+	  centre: centrePt,
 	  warpWall,
 	  wallBaseDense,
 	  curtainVertexN,
@@ -225,28 +163,24 @@ export function runWarpFieldStage({
 	  outerHullLoop,
 	});
 	
-  let bastionPlacement = null;
-
-  {
-    const placementRes = deriveBastionPlacementFromCurtain({
-      ctx,
-      wallCurtainForDraw,
-      outerHullLoop,
-      centrePt,
-      cx,
-      cy,
-      warpFortParams,
-      warpOutworks,
-      targetN,
-      bastionNDesired,
-      wantCCW,
-      bastionPolysUsed,
-      warpDebugEnabled,
-    });
-
-    bastionPlacement = placementRes.bastionPlacement;
-    bastionsBuiltFromMaxima = placementRes.bastionsBuiltFromMaxima;
-  }
+	const {
+	  bastionPlacement,
+	  bastionsBuiltFromMaxima,
+	} = deriveBastionPlacementFromCurtain({
+	  ctx,
+	  wallCurtainForDraw,
+	  outerHullLoop,
+	  centrePt,
+	  cx,
+	  cy,
+	  warpFortParams,
+	  warpOutworks,
+	  targetN,
+	  bastionNDesired,
+	  wantCCW,
+	  bastionPolysUsed,
+	  warpDebugEnabled,
+	});
   // sync helper mutates warpWall in place so downstream attachments follow the final curtain.
   rebindWarpWallToFinalCurtain({
     warpWall,
@@ -264,80 +198,27 @@ export function runWarpFieldStage({
     cy,
   });
   
-  let bastionPolysWarpedSafe = warpBastionPolysThroughFields({
-    warpOutworks,
-    warpWall,
-    bastionPolysUsed,
-    centrePt,
-    curtainMinField,
-    outerHullLoop,
-    bastionOuterInset,
-    bastionsBuiltFromMaxima,
-  });
-
-  // ---------------------------------------------------------------------------
-
-  const warpOutworksForBastions = warpOutworks
-    ? {
-        ...warpOutworks,
-        clampMaxMargin: (Number.isFinite(warpOutworks.clampMaxMargin) ? warpOutworks.clampMaxMargin : 0) + bastionOuterInset,
-      }
-    : warpOutworks;
-  
-  if (!bastionsBuiltFromMaxima) {
-    bastionPolysWarpedSafe = shrinkOutworksToFit({
-      bastionPolysWarpedSafe,
-      centre,
-      wallCurtainForDraw,
-      curtainMinField,
-      outerHullLoop,
-      warpOutworks: warpOutworksForBastions,
-    });
-  }
-	// ---------------- Strict convexity repair (post-warp, post-shrink) ----------------
-	const margin = Number.isFinite(warpOutworks?.clampMaxMargin) ? warpOutworks.clampMaxMargin : 10;
-	const K = Number.isFinite(ctx?.params?.warpFort?.bastionConvexIters)
-	  ? ctx.params.warpFort.bastionConvexIters
-	  : 121;
-	const common = {
-	  ctx,
-	  wantCCW,
-	  centrePt,
-	  outerHullLoop,
+	const {
+	  candidates,
 	  margin,
-	  K,
-	  ensureWinding,
-	  repairBastionStrictConvex,
-	};
+	} = prepareBastionCandidates({
+	  ctx,
 	
-	const strict = runStrictConvexRepairPass({
-	  ...common,
-	  bastionPolysWarpedSafe,
-	});
-	
-	const slid = runSlideRepairPass({
-	  ...common,
-	
-	  bastionPolysWarpedSafe:
-	    strict.bastionPolysOut,
-	
-	  warpDebugEnabled,
-	  warpOutworks,
 	  warpWall,
+	  warpOutworks,
 	
+	  centrePt,
 	  wallCurtainForDraw,
 	  curtainMinField,
+	  outerHullLoop,
 	
+	  bastionPolysUsed,
 	  bastionOuterInset,
 	  bastionsBuiltFromMaxima,
 	
-	  warpPolylineRadial,
-	  clampPolylineRadial,
-	  clampPolylineInsidePolyAlongRays,
+	  wantCCW,
+	  warpDebugEnabled,
 	});
-	
-	bastionPolysWarpedSafe =
-	  slid.bastionPolysOut;
   // Resolve final attachment geometry before
   // computing dependent fortification outputs.
 
@@ -363,16 +244,16 @@ export function runWarpFieldStage({
 	    inset: margin + bastionOuterInset,
 	  },
 	
-	  warpDebugEnabled,
-	  wallCurtainForDraw,
-	  bastionPolysWarpedSafe,
-	  cx,
+		warpDebugEnabled,
+		wallCurtainForDraw,
+		bastionPolysWarpedSafe: candidates,
+		cx,
 	});
 
   // Publish only accepted, snapped polygons.
 
-  bastionPolysWarpedSafe =
-    bastionPolysForComposite;
+	const bastionPolysWarpedSafe =
+	  bastionPolysForComposite;
 
   // Preserve deterministic provenance.
 
