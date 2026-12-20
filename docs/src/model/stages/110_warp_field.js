@@ -14,9 +14,7 @@ import {
 import { repairBastionStrictConvex } from "../generate_helpers/bastion_convexity.js";
 import { shrinkOutworksToFit } from "../generate_helpers/outworks_shrink_fit.js";
 import {
-  clampCurtainPostConditions,
-  fitCurtainBand,
-  deriveFinalCurtainFromPostClamp,
+  buildFinalCurtain,
   rebindWarpWallToFinalCurtain,
   buildCurtainMinField,
 } from "../generate_helpers/curtain_post_clamp.js";
@@ -36,7 +34,6 @@ import { loopPerimeter } from "../../geom/loop_metrics.js";
 import {
   ensureWinding,
   fitsInsideHull,
-  signedArea,
 } from "../../geom/poly.js";
 import { applyWarpfieldDrawHints } from "../../render/stages/warpfield_draw_hints.js";
 import { auditWallDeterministicOutsideInnerHull } from "../debug/warpfield_wall_audit.js";
@@ -201,57 +198,32 @@ export function runWarpFieldStage({
     }  
   applyWarpfieldDrawHints({ warpWall, warpOutworks });
 
-  const innerMargin = Number.isFinite(warpWall?.clampMinMargin) ? warpWall.clampMinMargin : 10;
-  const tMid = Number.isFinite(ctx?.params?.warpFort?.tMid) ? ctx.params.warpFort.tMid : 0.3;
-  const midMargin = Number.isFinite(ctx?.params?.warpFort?.midMargin) ? ctx.params.warpFort.midMargin : 0;
-  const wallWarped = (warpWall && warpWall.wallWarped) ? warpWall.wallWarped : null;
-  let wallWarpedSafe = wallWarped;
-  const centre = { x: cx, y: cy };
-	const centrePt = { x: cx, y: cy };
-  let bastionsBuiltFromMaxima = false;
-  if (warpOutworks) warpOutworks.bastionsBuiltFromMaxima = bastionsBuiltFromMaxima;
-  // Shared fortification-band parameters.
-
-  const band = {
-    centre,
-    innerHull,
-    outerHullLoop,
-    innerMargin,
-    tMid,
-    midMargin,
-  };
-
-  // Apply the preliminary radial clamps.
-
-  wallWarpedSafe = clampCurtainPostConditions({
-    wallWarped,
-    ...band,
-  });
-
-  // Resample using the existing pipeline.
-
-  const {
-    wallCurtainForDraw: sampled,
-  } = deriveFinalCurtainFromPostClamp({
-    wallWarpedSafe,
-    wallWarped,
-    wallBaseDense,
-    curtainVertexN,
-  });
-
-  // Establish final containment before
-  // constructing any dependent geometry.
-
-  const {
-    ring: wallCurtainForDraw,
-    audit: bandAudit,
-  } = fitCurtainBand(
-    sampled,
-    band
-  );
-
-  const wantCCW =
-    signedArea(wallCurtainForDraw) > 0;
+	const centre = {
+	  x: cx,
+	  y: cy,
+	};
+	
+	const centrePt = centre;
+	
+	let bastionsBuiltFromMaxima = false;
+	
+	if (warpOutworks) {
+	  warpOutworks.bastionsBuiltFromMaxima = false;
+	}
+	
+	const {
+	  wallCurtainForDraw,
+	  bandAudit,
+	  wantCCW,
+	} = buildFinalCurtain({
+	  ctx,
+	  centre,
+	  warpWall,
+	  wallBaseDense,
+	  curtainVertexN,
+	  innerHull,
+	  outerHullLoop,
+	});
 	
   let bastionPlacement = null;
 
