@@ -138,6 +138,19 @@ export function buildWaterOnMesh({
   }
 
   // River follows existing CityMesh edges.
+
+  if (wm.kind === "river") {
+    const line = Array.isArray(wm.river)
+      ? wm.river
+      : wm.river?.polyline;
+
+    assert(
+      Array.isArray(line) &&
+      line.every(isFinitePoint) &&
+      polylineLengthSq(line) > 1e-6,
+      "Invalid river input"
+    );
+
     const path = routeRiverOnMesh({
       graph,
       cityMesh,
