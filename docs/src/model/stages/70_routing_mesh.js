@@ -17,11 +17,13 @@ import { bindOuterBoundaryToCityMesh } from "../mesh/city_mesh/bind_outer_bounda
 import { buildCityMeshFromVorGraph } from "../mesh/city_mesh/build_city_mesh_from_vor_graph.js";
 import {
   assertWardPartition,
+  assertFortRing,
   assertWaterReferences,
 } from "../mesh/city_mesh/invariants.js";
 import { makeGraphViewFromCityMesh } from "../mesh/city_mesh/city_mesh_graph_view.js";
-
-const VOR_EPS = 1e-3;
+import {
+  WARD_MESH_EPS,
+} from "../mesh/voronoi_planar_graph/util.js";
 
 function writeMeshToCtx(ctx, graph, waterModel) {
   if (!ctx) return;
@@ -65,7 +67,10 @@ export function runRoutingMeshStage({
   cx,
   cy,
   baseR,
-}) {
+  }) {
+  const meshEps =
+    ctx.state.wards.meshEps ??
+    WARD_MESH_EPS;
   // 1. Construct the Voronoi topology once.
 
   const vorGraph = buildVoronoiPlanarGraph({
@@ -97,12 +102,16 @@ export function runRoutingMeshStage({
       outerBoundary,
     }
   );
-
+  assertFortRing(
+  cityMesh,
+  vorGraph.cells,
+  ctx.state.wards.fortHulls
+  );
   // 4. Construct the final routing graph.
 
   const graph = makeGraphViewFromCityMesh(
     cityMesh,
-    { eps: VOR_EPS }
+    { eps: meshEps }
   );
 
   // 5. Bind the exterior boundary.
