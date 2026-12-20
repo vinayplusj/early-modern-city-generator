@@ -524,9 +524,18 @@ export function planBastionLayout(
   // Retain the original layout only if
   // its bastions satisfy hull clearance.
 
-  const safe = base.bastions.every(
-    b => fitsInsideHull(b, hull, reserve)
-  );
+  const clearanceFailures = [];
+  
+  base.bastions.forEach((b, j) => {
+    if (!fitsInsideHull(b, hull, reserve)) {
+      clearanceFailures.push(
+        base.audit.accepted[j].bi
+      );
+    }
+  });
+  
+  const safe =
+    clearanceFailures.length === 0;
 
   let best =
     safe &&
@@ -708,7 +717,13 @@ export function planBastionLayout(
     reserve,
 
     originalCount: base.bastions.length,
-
+    originalInputCount:
+      base.audit.inputCount,
+    
+    originalRejected:
+      base.audit.rejected,
+    
+    clearanceFailures,
     shortfall:
       targetN - best.bastions.length,
 
