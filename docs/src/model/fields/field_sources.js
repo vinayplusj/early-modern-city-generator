@@ -23,6 +23,8 @@
 // NOTE: We do not require pointToFaceId(p) here.
 import { assert } from "../util/assert.js";
 import { toIntId } from "../util/ids.js";
+import { assert } from "../util/assert.js";
+import { toIntId } from "../util/ids.js";
 
 function isFiniteXY(p) {
   return p && Number.isFinite(p.x) && Number.isFinite(p.y);
@@ -108,6 +110,102 @@ function samplePolylineDeterministic(polyline, step) {
   if (isFiniteXY(last)) pts.push({ x: last.x, y: last.y });
 
   return pts;
+}
+
+export function bindCurtainSources(
+  meshAccess,
+  curtain,
+  step = 20
+) {
+  assert(
+    Array.isArray(curtain) &&
+    curtain.length >= 3 &&
+    curtain.every(isFiniteXY),
+
+    "Missing or invalid final curtain"
+  );
+
+  // Work on a separate array.
+  // Preserve the original curtain geometry.
+
+  const ring = curtain.slice();
+
+  const first = ring[0];
+  const last = ring[ring.length - 1];
+
+  // Accept an explicitly closed input ring.
+
+  if (
+    first.x === last.x &&
+    first.y === last.y
+  ) {
+    ring.pop();
+  }
+
+  // Validate the curtain independently.
+
+  assert(
+    ring.length >= 3 &&
+
+    signedArea(ring) > 0 &&
+
+    loopMinMaxEdge(ring).minEdgeLen > 1e-9 &&
+
+    loopSelfIntersectionCount(ring) === 0,
+
+    "Invalid final curtain geometry"
+  );
+
+  // The existing sampler accepts an open line.
+  // Explicitly include the closing edge.
+
+  const samples = samplePolylineDeterministic(
+    [...ring, first],
+    step
+  );
+
+  // The final point duplicates the first point.
+
+  samples.pop();
+
+  const ids = new Set();
+
+  let maxSnapDistance = 0;
+
+  for (const p of samples) {
+    const id = pickNearestVertexId(
+      meshAccess,
+      p
+    );
+
+    const q = meshAccess.vertexXY(id);
+
+    ids.add(id);
+
+    maxSnapDistance = Math.max(
+      maxSnapDistance,
+
+      Math.hypot(
+        p.x - q.x,
+        p.y - q.y
+      )
+    );
+  }
+
+  assert(
+    ids.size > 0,
+    "Final curtain has no mesh sources"
+  );
+
+  return {
+    ids: [...ids].sort((a, b) => a - b),
+
+    pointCount: ring.length,
+
+    sampleCount: samples.length,
+
+    maxSnapDistance,
+  };
 }
 
 function polylineToNearestVertexIds(meshAccess, polyline, step) {
