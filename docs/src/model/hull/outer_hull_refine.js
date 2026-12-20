@@ -2,6 +2,9 @@
 // Deterministic outer-hull refinement.
 
 import {
+  fitsInsideHull,
+} from "../../geom/poly.js";
+import {
   safeArray,
   isPoint,
   samplePolyline,
@@ -12,14 +15,12 @@ import {
   dilateCyclicMax,
   smoothUpperProfile,
   clamp,
-  alignWinding,
   pointInsidePoly,
   chooseAngularSampleCount,
-  rayMaxRadiusToPoly,
   normaliseAngleDelta,
   canonicalAngle01,
-  uniqueHardPoints,
-  requiredPointInsideLegacyOuter,
+  buildInsetProfile,
+  clippedSafeRadiusToPoly,
 } from "./hull_geom.js";
 import { wardById, wardPoly, wardCentroid } from "./core_set.js";
 import { buildHullModel, finaliseHullStatus } from "./hull_model.js";
@@ -50,7 +51,6 @@ function collectOuterSupport({
   wardsState,
   coreSet,
   innerHullModel,
-  newTownHint,
 }) {
   const wardsWithRoles = safeArray(wardsState?.wardsWithRoles);
 
@@ -75,11 +75,6 @@ function collectOuterSupport({
 
   for (const p of samplePolyline(innerHullModel?.poly, 48)) {
     if (isPoint(p)) requiredInsidePoints.push(p);
-  }
-
-  if (newTownHint?.primaryGate) {
-    radialSupportPoints.push(newTownHint.primaryGate);
-    requiredInsidePoints.push(newTownHint.primaryGate);
   }
 
   return {
@@ -108,61 +103,6 @@ function buildOuterLobeFloor({ upper, step, newTownHint }) {
   }
 
   return out;
-}
-
-function buildOuterCandidateVerticesWithHardPoints({
-  centre,
-  radii,
-  step,
-  legacyPoly,
-  requiredInsidePoints,
-}) {
-  const vertices = [];
-
-  for (let i = 0; i < radii.length; i++) {
-    const t = i * step;
-    vertices.push({
-      p: {
-        x: centre.x + Math.cos(t) * radii[i],
-        y: centre.y + Math.sin(t) * radii[i],
-      },
-      theta: t,
-      kind: "radial_sample",
-      index: i,
-    });
-  }
-
-  const hardPoints = uniqueHardPoints(requiredInsidePoints)
-    .filter((p) => requiredPointInsideLegacyOuter(p, legacyPoly))
-    .map((p, i) => ({
-      p,
-      theta: canonicalAngle01(p, centre),
-      kind: "required_point",
-      index: i,
-    }));
-
-  vertices.push(...hardPoints);
-
-  vertices.sort((a, b) => {
-    if (a.theta !== b.theta) return a.theta - b.theta;
-
-    // Deterministic tie-break:
-    // required points come after the radial sample at the same angle,
-    // so the radial outline remains the main scaffold.
-    if (a.kind !== b.kind) {
-      if (a.kind === "radial_sample") return -1;
-      if (b.kind === "radial_sample") return 1;
-    }
-
-    return a.index - b.index;
-  });
-
-  const points = dedupePoints(vertices.map(v => v.p), 1e-5);
-
-  return {
-    points,
-    hardPointCount: hardPoints.length,
-  };
 }
 
 function expandOuterRadiiForRequiredPoints({
@@ -196,10 +136,9 @@ function expandOuterRadiiForRequiredPoints({
     // Direct bin support.
     hardLower[i0] = Math.max(hardLower[i0], radius);
     hardLower[i1] = Math.max(hardLower[i1], radius);
-
-    // Neighbour support reduces the chance that the polygon chord cuts behind
-    // the required point. Required points are also inserted as hard vertices
-    // later, so this is an additional stabiliser, not the only guarantee.
+    // Neighbour support reduces the chance that
+    // the polygon chord cuts behind a required point.
+    // Check containment after constructing the profile.
     hardLower[i2] = Math.max(hardLower[i2], radius * 0.92);
 
     // Never force a lower bound beyond the safe legacy upper bound.
@@ -236,7 +175,11 @@ function buildRefinedOuterHullCandidate({
   for (let i = 0; i < sampleCount; i++) {
     const t = i * step;
     const dir = { x: Math.cos(t), y: Math.sin(t) };
-    const r = rayMaxRadiusToPoly(centre, dir, legacyPoly);
+    const r = clippedSafeRadiusToPoly(
+      centre,
+      dir,
+      legacyPoly
+    );
     if (!(Number.isFinite(r) && r > 0)) {
       return { ok: false, reason: "failed_legacy_outer_profile", sampleIndex: i };
     }
@@ -278,26 +221,28 @@ function buildRefinedOuterHullCandidate({
     const lobeHalfWidth = Math.PI / 4.5;
     const lobeW = theta0 == null || lobeDelta > lobeHalfWidth ? 0 : 1 - lobeDelta / lobeHalfWidth;
 
-    const lowerBound = hardLower[i];
+    const lowerBound = Math.min(
+      hardLower[i],
+      upper[i]
+    );
     const targetBase = upperSmooth[i];
     const target = targetBase * (1 - 0.65 * lobeW) + upper[i] * (0.65 * lobeW);
 
     radii[i] = clamp(target, lowerBound, upper[i]);
   }
 
-  const vertexBuild = buildOuterCandidateVerticesWithHardPoints({
+  const poly = buildInsetProfile(
     centre,
     radii,
     step,
-    legacyPoly,
-    requiredInsidePoints,
-  });
-
-  let poly = vertexBuild.points;
-  poly = alignWinding(poly, legacyPoly);
-
-  if (!Array.isArray(poly) || poly.length < 8) {
-    return { ok: false, reason: "candidate_too_short" };
+    legacyPoly
+  );
+  
+  if (!poly) {
+    return {
+      ok: false,
+      reason: "invalid_outer_profile",
+    };
   }
 
   if (!pointInsidePoly(poly, centre)) {
@@ -310,19 +255,11 @@ function buildRefinedOuterHullCandidate({
     }
   }
 
-  const candidateSamples = samplePolyline(poly, 96);
-  for (const p of candidateSamples) {
-    if (!pointInsidePoly(legacyPoly, p)) {
-      return { ok: false, reason: "candidate_leaves_legacy_outer_hull" };
-    }
-  }
-
-  if (Array.isArray(innerPoly) && innerPoly.length >= 3) {
-    for (const p of samplePolyline(innerPoly, 64)) {
-      if (!pointInsidePoly(poly, p)) {
-        return { ok: false, reason: "candidate_excludes_inner_hull_sample" };
-      }
-    }
+  if (!fitsInsideHull(innerPoly, poly)) {
+    return {
+      ok: false,
+      reason: "candidate_excludes_core",
+    };
   }
 
   return {
@@ -330,12 +267,12 @@ function buildRefinedOuterHullCandidate({
     poly,
     meta: {
       sampleCount,
-      hardPointCount: vertexBuild.hardPointCount,
+      profileVertexCount: poly.length,
       supportPointCount: safeArray(radialSupportPoints).length,
       requiredPointCount: safeArray(requiredInsidePoints).length,
       hasNewTownLobe: !!newTownHint?.dir,
       objective: "ring1_plus_new_town_lobes_inside_legacy",
-      constraintMode: "required_points_as_hard_vertices",
+      constraintMode: "required_points_inside",
     },
   };
 }
@@ -377,13 +314,13 @@ export function buildOptimisedOuterHullModel({
     wardsState,
     coreSet,
     innerHullModel,
-    newTownHint,
   });
 
   const candidate = buildRefinedOuterHullCandidate({
     centre,
     legacyPoly,
-    innerPoly: innerHullModel?.poly ?? null,
+    innerPoly:
+      wardsState.fortHulls.innerHull.outerLoop,
     radialSupportPoints: support.radialSupportPoints,
     requiredInsidePoints: support.requiredInsidePoints,
     newTownHint,
