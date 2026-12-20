@@ -23,6 +23,12 @@
 // NOTE: We do not require pointToFaceId(p) here.
 import { assert } from "../util/assert.js";
 import { toIntId } from "../util/ids.js";
+import { signedArea } from "../../geom/poly.js";
+
+import {
+  loopMinMaxEdge,
+  loopSelfIntersectionCount,
+} from "../../geom/loop_metrics.js";
 
 function isFiniteXY(p) {
   return p && Number.isFinite(p.x) && Number.isFinite(p.y);
