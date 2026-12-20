@@ -637,6 +637,9 @@ export function runWarpFieldStage({
     };
   }
 
+  const bastionHullWarpedSafe =
+    buildBastionHull(bastionPolysWarpedSafe);
+
   runFortWarpAudits({
     warpDebugEnabled,
     auditWallDeterministicOutsideInnerHull,
