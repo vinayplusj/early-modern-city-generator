@@ -1,7 +1,16 @@
 // docs/src/model/hull/hull_geom.js
 // Shared geometry helpers for Stage 105 hull modelling.
 
-import { pointInPolyOrOn, centroid, signedArea } from "../../geom/poly.js";
+import {
+  pointInPolyOrOn,
+  centroid,
+  signedArea,
+  fitsInsideHull,
+} from "../../geom/poly.js";
+
+import {
+  loopSelfIntersectionCount,
+} from "../../geom/loop_metrics.js";
 import { isPoint, clamp } from "../../geom/primitives.js";
 
 export { isPoint, clamp };
@@ -405,4 +414,76 @@ export function uniqueHardPoints(points) {
 
 export function requiredPointInsideLegacyOuter(p, legacyPoly) {
   return isPoint(p) && pointInsidePoly(legacyPoly, p);
+}
+
+export function buildInsetProfile(
+  centre,
+  radii,
+  step,
+  boundary
+) {
+  const samples = radii.map((r, i) => {
+    const t = i * step;
+
+    return radialPoint(
+      centre,
+      {
+        x: Math.cos(t),
+        y: Math.sin(t),
+      },
+      r
+    );
+  });
+
+  const points = samples.slice();
+
+  // Restore boundary corners skipped by radial sampling.
+
+  for (const p of boundary) {
+    if (!pointInsidePoly(samples, p)) continue;
+
+    const t = angleOf(p, centre);
+
+    const dir = {
+      x: Math.cos(t),
+      y: Math.sin(t),
+    };
+
+    const r = clippedSafeRadiusToPoly(
+      centre,
+      dir,
+      boundary
+    );
+
+    if (!(r > 0)) return null;
+
+    points.push(
+      radialPoint(centre, dir, r)
+    );
+  }
+
+  // Restore angular ordering.
+
+  points.sort(
+    (a, b) =>
+      canonicalAngle01(a, centre) -
+      canonicalAngle01(b, centre)
+  );
+
+  const poly = alignWinding(
+    dedupePoints(points, 1e-5),
+    boundary
+  );
+
+  // Validate complete edges.
+
+  if (
+    poly.length < 8 ||
+    loopSelfIntersectionCount(poly) ||
+    !fitsInsideHull(poly, boundary)
+  ) {
+    return null;
+  }
+
+  return poly;
 }
