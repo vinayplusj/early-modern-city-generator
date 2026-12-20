@@ -289,14 +289,6 @@ export const PIPELINE_STAGES = [
   },
 
   {
-    id: 76,
-    name: "fields",
-    run(env) {
-      runFieldsStage(env);
-    },
-  },
-
-  {
     id: 80,
     name: "innerRings",
     run(env) {
@@ -315,14 +307,6 @@ export const PIPELINE_STAGES = [
       );
 
       ctx.state.ringsPreWarp = ringsOut;
-    },
-  },
-
-  {
-    id: 85,
-    name: "wardFieldMetrics",
-    run(env) {
-      runWardFieldMetricsStage(env);
     },
   },
 
@@ -424,6 +408,28 @@ export const PIPELINE_STAGES = [
     },
   },
 
+  // Milestone 4.8E.
+  // The final curtain is now available.
+  // Keep the following two stages together.
+
+  {
+    id: 112,
+    name: "fields",
+
+    run(env) {
+      runFieldsStage(env);
+    },
+  },
+
+  {
+    id: 115,
+    name: "wardFieldMetrics",
+
+    run(env) {
+      runWardFieldMetricsStage(env);
+    },
+  },
+  
   {
     id: 120,
     name: "warpDependentFortGeometry",
