@@ -586,8 +586,11 @@ export const PIPELINE_STAGES = [
         ditchWidth: fortGeom.ditchWidth,
         glacisWidth: fortGeom.glacisWidth,
         newTown: newTown.newTown,
-        bastionCount: env.bastionCount ?? ctx.params.bastions,
-        bastionPolysWarpedSafe: warp?.bastionPolysWarpedSafe,
+        bastionCount:
+          warp.bastionPolysWarpedSafe.length,
+        
+        bastionPolysWarpedSafe:
+          warp.bastionPolysWarpedSafe,
         wallForOutworks: warp?.wallForDraw,
         warpOutworks: warp?.warpOutworks ?? null,
         warpDebugEnabled: Boolean(ctx.params.warpDebugEnabled),
