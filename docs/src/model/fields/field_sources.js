@@ -23,7 +23,6 @@
 // NOTE: We do not require pointToFaceId(p) here.
 import { assert } from "../util/assert.js";
 import { toIntId } from "../util/ids.js";
-import { assert } from "../util/assert.js";
 import { toIntId } from "../util/ids.js";
 
 function isFiniteXY(p) {
