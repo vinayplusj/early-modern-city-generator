@@ -19,9 +19,10 @@ import {
 
 import {
   fitBastionToInterval,
-  fitsInsideHull,
 } from "./bastion_builder.js";
+
 import {
+  fitsInsideHull,
   signedArea,
   segIntersect,
   pointOnSeg,
