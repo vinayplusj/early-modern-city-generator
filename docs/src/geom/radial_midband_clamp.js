@@ -3,32 +3,131 @@
 // Clamp points to a radial mid-band (between inner and outer polygon radii) along rays from centre.
 // Extracted from: docs/src/model/stages/110_warp_field.js
 
-import { rayPolyMaxT, safeNorm } from "./radial_ray_clamp.js";
+import {
+  rayPolyMaxT,
+  raySegmentT,
+  safeNorm,
+} from "./radial_ray_clamp.js";
 
-export function clampPointToMidBandAlongRay(p, centre, innerPoly, outerPoly, t, innerMargin, midMargin) {
-  const n = safeNorm(p.x - centre.x, p.y - centre.y);
-  if (!n) return p;
+export function clampPointToMidBandAlongRay(
+  p,
+  centre,
+  innerPoly,
+  outerPoly,
+  t,
+  innerMargin,
+  midMargin,
+  audit
+) {
+  const dir = safeNorm(
+    p.x - centre.x,
+    p.y - centre.y
+  );
 
-  const dir = { x: n.x, y: n.y };
+  if (!dir) {
+    throw new Error(
+      "[Warp110] Undefined curtain ray"
+    );
+  }
 
-  const rIn = rayPolyMaxT(centre, dir, innerPoly);
-  const rOut = rayPolyMaxT(centre, dir, outerPoly);
-  if (!Number.isFinite(rIn) || !Number.isFinite(rOut)) return p;
-  if (rOut <= rIn + 1e-6) return p;
+  // Outermost intersection with the inner hull.
 
-  // Minimum radius: keep outside inner hull.
-  const rMin = rIn + (innerMargin || 0);
+  const lo = rayPolyMaxT(
+    centre,
+    dir,
+    innerPoly
+  );
 
-  // Midway radius between inner and outer hulls.
-  const tt = Math.max(0, Math.min(1, Number.isFinite(t) ? t : 0.3));
-  const rMid = rIn + tt * (rOut - rIn);
+  // Determine both the nearest and farthest
+  // intersections with the outer hull.
 
-  // Maximum radius: stay inside the midway curve (minus margin), but never below rMin.
-  const rMax = Math.max(rMin, rMid - (midMargin || 0));
+  let near = Infinity;
+  let far = 0;
 
-  if (n.m < rMin) return { x: centre.x + n.x * rMin, y: centre.y + n.y * rMin };
-  if (n.m > rMax) return { x: centre.x + n.x * rMax, y: centre.y + n.y * rMax };
-  return p;
+  for (let i = 0; i < outerPoly.length; i++) {
+    const d = raySegmentT(
+      centre,
+      dir,
+      outerPoly[i],
+      outerPoly[(i + 1) % outerPoly.length]
+    );
+
+    if (d > 0) {
+      near = Math.min(near, d);
+      far = Math.max(far, d);
+    }
+  }
+
+  const eps = 1e-7;
+  const gap = near - lo;
+
+  if (
+    !Number.isFinite(lo) ||
+    !Number.isFinite(near) ||
+    gap <= 2 * eps
+  ) {
+    throw new Error(
+      "[Warp110] No usable radial band"
+    );
+  }
+
+  const f = Number.isFinite(t)
+    ? Math.max(0, Math.min(1, t))
+    : 0.3;
+
+  const margin = Math.max(
+    eps,
+    innerMargin || 0
+  );
+
+  const tight = gap <= margin + eps;
+
+  // Preserve the existing preferred warp shape.
+
+  const guide =
+    lo +
+    f * (far - lo) -
+    Math.max(0, midMargin || 0);
+
+  // Relax clearance locally when required.
+
+  const min = tight
+    ? lo + gap / 2
+    : lo + margin;
+
+  const max = tight
+    ? min
+    : Math.min(
+        near - eps,
+        Math.max(min, guide)
+      );
+
+  // Optional provenance metadata.
+
+  if (audit) {
+    audit.minSampledGap = Math.min(
+      audit.minSampledGap,
+      gap
+    );
+
+    if (tight) {
+      audit.relaxedRays++;
+    }
+  }
+
+  const radius = Math.max(
+    min,
+    Math.min(max, dir.m)
+  );
+
+  if (radius === dir.m) {
+    return p;
+  }
+
+  return {
+    x: centre.x + dir.x * radius,
+    y: centre.y + dir.y * radius,
+  };
 }
 
 export function clampPolylineToMidBandAlongRays(poly, centre, innerPoly, outerPoly, t, innerMargin, midMargin) {
