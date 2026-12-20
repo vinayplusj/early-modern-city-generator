@@ -426,4 +426,75 @@ export function fitCurtainBand(
     ring,
     audit,
   };
-}  
+}
+
+export function buildFinalCurtain({
+  ctx,
+  centre,
+  warpWall,
+  wallBaseDense,
+  curtainVertexN,
+  innerHull,
+  outerHullLoop,
+}) {
+  const innerMargin =
+    Number.isFinite(warpWall?.clampMinMargin)
+      ? warpWall.clampMinMargin
+      : 10;
+
+  const tMid =
+    Number.isFinite(ctx?.params?.warpFort?.tMid)
+      ? ctx.params.warpFort.tMid
+      : 0.3;
+
+  const midMargin =
+    Number.isFinite(ctx?.params?.warpFort?.midMargin)
+      ? ctx.params.warpFort.midMargin
+      : 0;
+
+  const wallWarped =
+    warpWall && warpWall.wallWarped
+      ? warpWall.wallWarped
+      : null;
+
+  const band = {
+    centre,
+    innerHull,
+    outerHullLoop,
+    innerMargin,
+    tMid,
+    midMargin,
+  };
+
+  const wallWarpedSafe =
+    clampCurtainPostConditions({
+      wallWarped,
+      ...band,
+    });
+
+  const {
+    wallCurtainForDraw: sampled,
+  } = deriveFinalCurtainFromPostClamp({
+    wallWarpedSafe,
+    wallWarped,
+    wallBaseDense,
+    curtainVertexN,
+  });
+
+  const {
+    ring: wallCurtainForDraw,
+    audit: bandAudit,
+  } = fitCurtainBand(
+    sampled,
+    band
+  );
+
+  const wantCCW =
+    signedArea(wallCurtainForDraw) > 0;
+
+  return {
+    wallCurtainForDraw,
+    bandAudit,
+    wantCCW,
+  };
+}
