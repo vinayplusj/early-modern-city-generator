@@ -246,45 +246,6 @@ export function buildPentBastionAtSampleIndex({ k, placement, cx, cy, wantCCW, s
   return fallbackPoly;
 }
 
-export function fitsInsideHull(
-  poly,
-  hull,
-  reserve = 0
-) {
-  if (!pointInPolyOrOn(poly[0], hull)) {
-    return false;
-  }
-
-  for (let i = 0; i < poly.length; i++) {
-    const a = poly[i];
-    const z = poly[(i + 1) % poly.length];
-
-    for (let j = 0; j < hull.length; j++) {
-      const p = hull[j];
-      const q = hull[(j + 1) % hull.length];
-
-      // Reject crossings, touches and overlaps.
-
-      if (segIntersect(a, z, p, q)) {
-        return false;
-      }
-
-      // Check clearance in both directions.
-
-      if (
-        reserve > 0 &&
-        (
-          pointSegmentDistance(a, p, q) < reserve ||
-          pointSegmentDistance(p, a, z) < reserve
-        )
-      ) {
-        return false;
-      }
-    }
-  }
-
-  return true;
-}
 export { fitsInsideHull };
 export function fitBastionToInterval(
   a,
