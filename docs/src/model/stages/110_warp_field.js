@@ -587,13 +587,28 @@ export function runWarpFieldStage({
     wallForDraw,
     bastionPolysForComposite,
     audit,
-  } = resolveCompositeWallForDraw({
-    ctx,
-    warpDebugEnabled,
-    wallCurtainForDraw,
-    bastionPolysWarpedSafe,
-    cx,
-  });
+	} = resolveCompositeWallForDraw({
+	  ctx,
+	
+	  densityOptions: {
+	    hull: outerHullLoop,
+	
+	    placement: bastionPlacement,
+	
+	    soft: {
+	      targetN: bastionNDesired,
+	      reinsertBudget,
+	      minFinalRatio,
+	    },
+	
+	    inset: margin + bastionOuterInset,
+	  },
+	
+	  warpDebugEnabled,
+	  wallCurtainForDraw,
+	  bastionPolysWarpedSafe,
+	  cx,
+	});
 
   // Publish only accepted, snapped polygons.
 
@@ -603,19 +618,24 @@ export function runWarpFieldStage({
   // Preserve deterministic provenance.
 
   warpWall.compositeAudit = audit;	
-    // Debug: record final count and whether we have enough placement candidates.
-    if (warpOutworks && warpOutworks.bastionPlacement) {
-      const soft = ctx?.params?.bastionSoft || null;
-      const targetN = Number.isFinite(soft?.targetN) ? soft.targetN : null;
-    
-      warpOutworks.bastionPlacement.final = {
-        targetN,
-        finalCount: Array.isArray(bastionPolysWarpedSafe) ? bastionPolysWarpedSafe.length : 0,
-        candidates: warpOutworks.bastionPlacement.maxima ? warpOutworks.bastionPlacement.maxima.length : 0,
-      };
+  if (warpOutworks && bastionPlacement) {
+    if (audit.density.source !== "original") {
+      warpOutworks.bastionsBuiltFromMaxima =
+        false;
+
+      warpOutworks.bastionsBuiltCount =
+        audit.inputCount;
     }
-  
-  const bastionHullWarpedSafe = buildBastionHull(bastionPolysWarpedSafe);
+
+    bastionPlacement.final = {
+      candidates: audit.inputCount,
+
+      finalCount:
+        bastionPolysWarpedSafe.length,
+
+      ...audit.density,
+    };
+  }
 
   runFortWarpAudits({
     warpDebugEnabled,
