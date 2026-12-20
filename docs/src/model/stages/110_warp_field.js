@@ -579,6 +579,30 @@ export function runWarpFieldStage({
 
   bastionConvexSummary = refreshed.convexStats;
 }
+  // Resolve final attachment geometry before
+  // computing dependent fortification outputs.
+
+  const {
+    compositeWall,
+    wallForDraw,
+    bastionPolysForComposite,
+    audit,
+  } = resolveCompositeWallForDraw({
+    ctx,
+    warpDebugEnabled,
+    wallCurtainForDraw,
+    bastionPolysWarpedSafe,
+    cx,
+  });
+
+  // Publish only accepted, snapped polygons.
+
+  bastionPolysWarpedSafe =
+    bastionPolysForComposite;
+
+  // Preserve deterministic provenance.
+
+  warpWall.compositeAudit = audit;	
     // Debug: record final count and whether we have enough placement candidates.
     if (warpOutworks && warpOutworks.bastionPlacement) {
       const soft = ctx?.params?.bastionSoft || null;
@@ -606,25 +630,6 @@ export function runWarpFieldStage({
     outerHullLoop,
     bastionPlacement,
   });
-
-  // ---------------------------------------------------------------------------
-  // Final composite wall for rendering:
-  // Build from FINAL warped bastion polygons (after clamp + shrink + reclamp).
-  // This is the only geometry that is guaranteed to match the orange bastions.
-  // ---------------------------------------------------------------------------
-  const {
-    compositeWall,
-    wallForDraw,
-  } = resolveCompositeWallForDraw({
-    ctx,
-    warpDebugEnabled,
-    wallFinal,
-    wallCurtainForDraw,
-    bastionPolysWarpedSafe,
-    cx,
-    compositeDebugOnlyEast: true,
-  });
-
 
   return buildStage110Return({
     warpWall,
