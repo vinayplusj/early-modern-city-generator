@@ -2,6 +2,14 @@
 import { isFinitePoint } from "../../../geom/primitives.js";
 import { isFiniteNumber } from "../../util/numbers.js";
 
+export const WARD_MESH_EPS = 1e-3;
+
+export function wardVertexKey(
+  p,
+  eps = WARD_MESH_EPS
+) {
+  return quantKey(p.x, p.y, eps);
+}
 export function quantKey(x, y, eps) {
   const qx = Math.round(x / eps);
   const qy = Math.round(y / eps);
