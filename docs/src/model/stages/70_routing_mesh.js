@@ -75,10 +75,8 @@ export function runRoutingMeshStage({
 
   const vorGraph = buildVoronoiPlanarGraph({
     wards: wardsWithRoles,
-    eps: VOR_EPS,
-
+    eps: meshEps,
     waterModel: null,
-
     anchors,
     params: ctx.params,
   });
