@@ -287,3 +287,43 @@ export function pointSegmentDistance(p, a, b) {
   const q = closestPointOnSegment(p, a, b);
   return dist(p, q);
 }
+
+export function fitsInsideHull(
+  poly,
+  hull,
+  reserve = 0
+) {
+  if (!pointInPolyOrOn(poly[0], hull)) {
+    return false;
+  }
+
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const z = poly[(i + 1) % poly.length];
+
+    for (let j = 0; j < hull.length; j++) {
+      const p = hull[j];
+      const q = hull[(j + 1) % hull.length];
+
+      // Reject crossings, touches and overlaps.
+
+      if (segIntersect(a, z, p, q)) {
+        return false;
+      }
+
+      // Check clearance in both directions.
+
+      if (
+        reserve > 0 &&
+        (
+          pointSegmentDistance(a, p, q) < reserve ||
+          pointSegmentDistance(p, a, z) < reserve
+        )
+      ) {
+        return false;
+      }
+    }
+  }
+
+  return true;
+}
