@@ -117,7 +117,15 @@ function getVertexFieldValueAtPoint(fields, meshAccess, fieldName, p, vertexIdTo
   return rec.values[idx];
 }
 
-export function assignWardRoles({ wards, centre, params, fields, fieldsMeta, meshAccess }) {
+export function assignWardRoles({
+  wards,
+  centre,
+  params,
+  meshEps,
+  fields,
+  fieldsMeta,
+  meshAccess,
+ }) {
   const p = normaliseParams(params);
 
   // Defensive copy so caller can keep original list if needed.
@@ -217,7 +225,8 @@ export function assignWardRoles({ wards, centre, params, fields, fieldsMeta, mes
     wardsCopy,
     centre,
     params: p,
-    wardAdjacency,
+    wardAdjacency: list =>
+      wardAdjacency(list, meshEps),
   });
 
   const fortCoreIdxs = (innerArr = innerIdxs) => {
