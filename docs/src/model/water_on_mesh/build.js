@@ -1,11 +1,11 @@
 // docs/src/model/water_on_mesh/build.js
 
 import { polylineLengthSq } from "./util.js";
-import { resamplePolylineUniform } from "./resample.js";
-import { makeLengthOnlyWeightFn, snapPolylineToNodes, routeNodesAsPolyline } from "./routing.js";
+import {
+  routeRiverOnMesh,
+} from "./routing.js";
 import { assert } from "../util/assert.js";
-import { clampInt } from "../util/ids.js";
-import { snapPointToGraph as snapPointToGraphDefault } from "../mesh/voronoi_planar_graph/snap.js";
+
 import { dijkstra as dijkstraDefault, pathNodesToPolyline as pathNodesToPolylineDefault } from "../routing/shortest_path.js";
 import {
   dist,
@@ -83,7 +83,6 @@ export function buildWaterOnMesh({
   // Optional overrides (kept for compatibility)
   dijkstra: dijkstraOverride,
   pathNodesToPolyline: pathNodesToPolylineOverride,
-  snapPointToGraph: snapPointToGraphOverride,
 
   params,
 } = {}) {
@@ -95,12 +94,14 @@ export function buildWaterOnMesh({
   const pathNodesToPolyline = (typeof pathNodesToPolylineOverride === "function")
     ? pathNodesToPolylineOverride
     : pathNodesToPolylineDefault;
-  const snapPointToGraph = (typeof snapPointToGraphOverride === "function")
-    ? snapPointToGraphOverride
-    : snapPointToGraphDefault;
-
-  if (typeof dijkstra !== "function" || typeof pathNodesToPolyline !== "function" || typeof snapPointToGraph !== "function") {
-    throw new Error("buildWaterOnMesh: routing helpers are not available");
+  
+  if (
+    typeof dijkstra !== "function" ||
+    typeof pathNodesToPolyline !== "function"
+  ) {
+    throw new Error(
+      "buildWaterOnMesh: routing helpers are not available"
+    );
   }
 
   const p = (params && typeof params === "object") ? params : {};
@@ -116,6 +117,8 @@ export function buildWaterOnMesh({
     ...wm,
 
     riverOnMesh: null,
+    riverVertexIds: [],
+    riverFit: null,
     shorelineOnMesh: null,
 
     riverEdgeIds: [],
@@ -135,51 +138,22 @@ export function buildWaterOnMesh({
   }
 
   // River follows existing CityMesh edges.
-  if (wm.kind === "river") {
-    const line = Array.isArray(wm.river)
-      ? wm.river
-      : wm.river?.polyline;
-
-    assert(
-      Array.isArray(line) &&
-      line.every(isFinitePoint) &&
-      polylineLengthSq(line) > 1e-6,
-      "Invalid river input"
-    );
-
-    const count =
-      Number.isInteger(p.riverTargetPoints)
-        ? clampInt(p.riverTargetPoints, 8, 600)
-        : 64;
-
-    const snappedNodes = snapPolylineToNodes({
+    const path = routeRiverOnMesh({
       graph,
-      snapPointToGraph,
-
-      polyline: resamplePolylineUniform(
-        line,
-        count
-      ),
-
-      snapCfg: {
-        graph,
-        splitEdges: false,
-      },
-    });
-
-    const path = routeNodesAsPolyline({
-      graph,
-      snappedNodes,
+      cityMesh,
+      boundaryBinding,
+      line,
       dijkstra,
       pathNodesToPolyline,
-
-      weightFn: makeLengthOnlyWeightFn(graph),
-
-      blockedEdgeIds: null,
     });
 
     out.riverOnMesh = path.polyline;
+
     out.riverEdgeIds = path.usedEdgeIds;
+
+    out.riverVertexIds = path.vertexIds;
+
+    out.riverFit = path.fit;
   }
 
   // Deterministic membership lists.
