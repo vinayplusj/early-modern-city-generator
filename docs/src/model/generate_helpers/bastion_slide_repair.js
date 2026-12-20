@@ -7,7 +7,13 @@
 // This is dependency-injected: Stage 110 passes in the functions and state it already has.
 // No RNG is used here; order is deterministic.
 import { signedArea, areaAbs } from "../../geom/poly.js";
-import { repairBastionsStrictConvex } from "./bastion_convex_repair.js";
+import {
+  buildPentBastionAtSampleIndex,
+} from "./bastion_builder.js";
+
+import {
+  logSlideRepairDiagnostics,
+} from "../debug/fortwarp_audit.js";
 import { bastionCentroid } from "./bastion_geom.js";
 import { nearestSampleIndex, nearestMaximaIndex } from "./warpfield_slots.js";
 
@@ -394,7 +400,6 @@ export function runSlideRepairPass({
   polyAreaSigned = signedArea,
 }) {
   let polysOut = bastionPolysWarpedSafe;
-  let convexStats = null;
 
   const enableSlideRepair = Boolean(ctx?.params?.warpFort?.enableSlideRepair ?? true);
   if (ctx?.params?.warpFort?.debug) {
@@ -466,7 +471,7 @@ export function runSlideRepairPass({
       clampPolylineRadial,
       clampPolylineInsidePolyAlongRays,
       ensureWinding,
-      signedArea: polyAreaSigned,
+      polyAreaSigned,
       repairBastionStrictConvex,
       bastionCentroid,
       nearestSampleIndex,
@@ -479,84 +484,14 @@ export function runSlideRepairPass({
 
     polysOut = bastionPolysOut;
     warpOutworks.bastionSlideRepair = slideStats;
-
-    if (ctx?.params?.warpFort?.debug) {
-      const polys = Array.isArray(polysOut) ? polysOut : [];
-      const eps = Number.isFinite(ctx?.params?.warpFort?.bastionTriEps) ? ctx.params.warpFort.bastionTriEps : 1.0;
-
-      for (let i = 0; i < polys.length; i++) {
-        const p = polys[i];
-        if (!Array.isArray(p)) {
-          console.warn("[Warp110] bastion diag", { i, kind: "not_array" });
-          continue;
-        }
-
-        const n = p.length;
-        const a = (typeof polyAreaSigned === "function" && n >= 3) ? polyAreaSigned(p) : null;
-
-        let shoulderGap = null;
-        let baseGap = null;
-        let tipShoulder0 = null;
-        let tipShoulder1 = null;
-
-        if (n === 5) {
-          baseGap = Math.hypot(p[4].x - p[0].x, p[4].y - p[0].y);
-          shoulderGap = Math.hypot(p[3].x - p[1].x, p[3].y - p[1].y);
-          tipShoulder0 = Math.hypot(p[1].x - p[2].x, p[1].y - p[2].y);
-          tipShoulder1 = Math.hypot(p[3].x - p[2].x, p[3].y - p[2].y);
-        }
-
-        const convex = diag5(p);
-        const triFlags = [];
-        if (n === 5 && Number.isFinite(shoulderGap) && shoulderGap < eps) triFlags.push("shoulders_collapsed");
-        if (n === 5 && Number.isFinite(baseGap) && baseGap < eps) triFlags.push("base_collapsed");
-        if (n === 5 && convex.ok === false) triFlags.push(`convex_fail:${convex.why}`);
-
-        if (triFlags.length) {
-          console.warn("[Warp110] bastion TRIANGLE-LIKE", {
-            i, n, areaSigned: a, baseGap, shoulderGap, tipShoulder0, tipShoulder1, triFlags,
-          });
-        } else {
-          console.info("[Warp110] bastion ok", { i, n, areaSigned: a, baseGap, shoulderGap });
-        }
-      }
-    }
-
-    if (ctx?.params?.warpFort?.debug) {
-      const arr = Array.isArray(polysOut) ? polysOut : [];
-      const nonNull = arr.filter(p => Array.isArray(p) && p.length >= 3).length;
-      console.info("[Warp110] bastions AFTER slide repair", { n: arr.length, nonNull });
-    }
-
-    const refreshed = repairBastionsStrictConvex({
-      bastionPolys: polysOut,
-      wantCCW,
-      areaEps: 1e-3,
-      ensureWinding,
-      polyAreaSigned,
-      repairOne: (poly) => {
-        const r = repairBastionStrictConvex(poly, centrePt, outerHullLoop, margin, K);
-        if (!r) return { ok: false, reason: "repairBastionStrictConvex returned null" };
-        return (r.ok && Array.isArray(r.poly))
-          ? { ok: true, poly: r.poly }
-          : { ok: false, reason: r.reason || "repair failed" };
-      },
-      repairOpts: {},
-    });
-
-    convexStats = refreshed.convexStats;
+    logSlideRepairDiagnostics(
+      ctx,
+      polysOut,
+      wantCCW
+    );
   }
 
-  if (warpOutworks && warpOutworks.bastionPlacement) {
-    const soft = ctx?.params?.bastionSoft || null;
-    const targetN = Number.isFinite(soft?.targetN) ? soft.targetN : null;
-
-    warpOutworks.bastionPlacement.final = {
-      targetN,
-      finalCount: Array.isArray(polysOut) ? polysOut.length : 0,
-      candidates: warpOutworks.bastionPlacement.maxima ? warpOutworks.bastionPlacement.maxima.length : 0,
-    };
-  }
-
-  return { bastionPolysOut: polysOut, convexStats };
+  return {
+    bastionPolysOut: polysOut,
+  };
 }
