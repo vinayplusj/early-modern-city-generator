@@ -128,6 +128,139 @@ function assertRequiredFieldAvailability({ requiredFields, wallRes, waterRes, st
   }
 }
 
+function auditDistances(fields, routingMesh, meta) {
+  const {
+    graph,
+    cityMesh,
+  } = routingMesh;
+
+  const index = new Map(
+    cityMesh.vertices.map(
+      (v, i) => [v.id, i]
+    )
+  );
+
+  const result = {};
+
+  for (const key of ["plaza", "wall", "water"]) {
+    const name = "distance_to_" + key;
+
+    const vName = name + "_vertex";
+    const fName = name + "_face";
+
+    const sources = new Set(
+      meta.sources[key] ?? []
+    );
+
+    // Dry sites must have no water fields.
+
+    if (
+      key === "water" &&
+      routingMesh.waterModel.kind === "none"
+    ) {
+      assert(
+        !sources.size &&
+        !fields.has(vName) &&
+        !fields.has(fName),
+
+        "Unexpected water field on dry site"
+      );
+
+      continue;
+    }
+
+    const vertex = fields.get(vName).values;
+    const face = fields.get(fName).values;
+
+    const value = id =>
+      vertex[index.get(id)];
+
+    assert(
+      sources.size &&
+      [...sources].every(id => index.has(id)),
+
+      "Invalid sources for " + name
+    );
+
+    let maxError = 0;
+
+    // Check every vertex distance.
+
+    for (const [id, i] of index) {
+      const d = vertex[i];
+
+      assert(
+        d >= 0 &&
+        (d === 0) === sources.has(id),
+
+        "Incorrect zero distance for " +
+        name + " at " + id
+      );
+
+      if (sources.has(id)) continue;
+
+      let best = Infinity;
+
+      for (const { to, edgeId } of graph.adj[id]) {
+        best = Math.min(
+          best,
+
+          value(to) +
+          graph.edges[edgeId].length
+        );
+      }
+
+      maxError = Math.max(
+        maxError,
+        Math.abs(d - best)
+      );
+
+      assert(
+        maxError <= 1e-9,
+
+        "Invalid " + name +
+        " distance at " + id
+      );
+    }
+
+    // Check face-level distance reduction.
+
+    for (const [i, f] of cityMesh.faces.entries()) {
+      assert(
+        face[i] === Math.min(
+          ...f.vertexIds.map(value)
+        ),
+
+        "Incorrect " + name +
+        " face minimum at " + f.id
+      );
+    }
+
+    // Check normalised field values.
+
+    for (const n of [vName, fName]) {
+      const a = fields.get(n).values;
+
+      for (let i = 0; i < a.length; i++) {
+        const t = fields.get01(n, i);
+
+        assert(
+          t >= 0 && t <= 1,
+
+          "Invalid normalised value for " + n
+        );
+      }
+    }
+
+    result[key] = {
+      sourceCount: sources.size,
+      maxError,
+    };
+  }
+
+  return result;
+}
+
 /**
  * Stage entry point expected by stage_registry.js.
  * Inputs:
@@ -149,7 +282,7 @@ export function runFieldsStage(env) {
   // wardId -> CityMesh faceId (via persisted vorGraph).
   const stageMeta = {
     stage: "075_fields",
-    version: 2,
+    version: 3,
     sources: { plaza: null, wall: null, water: null },
     sourceErrors: { wall: null, water: null },
     derived: [],
@@ -459,7 +592,19 @@ export function runFieldsStage(env) {
   // 5) Publish output
   // ----------------
   fields.assertValid();
+  // Validate every vertex and face distance.
 
+  stageMeta.distanceAudit = auditDistances(
+    fields,
+    routingMesh,
+    stageMeta
+  );
+
+  // Preserve river fitting provenance.
+
+  stageMeta.sourceResolution.water.riverFit =
+    routingMesh.waterModel.riverFit;
+  
   ctx.state.fields = fields;
   ctx.state.fieldsMeta = {
     schema: "fields_meta_v1",
