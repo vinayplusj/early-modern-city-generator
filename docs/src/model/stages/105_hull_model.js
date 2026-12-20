@@ -11,6 +11,9 @@ import { buildHullProofs } from "../hull/hull_proofs.js";
 import { buildOptimisedInnerHullModel } from "../hull/inner_hull_refine.js";
 import { buildOptimisedOuterHullModel } from "../hull/outer_hull_refine.js";
 import { buildCitadelFit } from "../hull/citadel_fit.js";
+import {
+  fitsInsideHull,
+} from "../../geom/poly.js";
 
 export function runHullModelStage({ ctx, cx, cy }) {
   assert(ctx && ctx.state, "runHullModelStage: missing ctx.state.");
@@ -77,7 +80,42 @@ export function runHullModelStage({ ctx, cx, cy }) {
     innerHullModel,
     outerHullModel,
   });
-
+  const core =
+    fortHulls.innerHull.outerLoop;
+  
+  const ring =
+    fortHulls.outerHull.outerLoop;
+  
+  const inner = innerHullModel.poly;
+  const outer = outerHullModel.poly;
+  
+  const innerInCore =
+    inner === core ||
+    fitsInsideHull(inner, core);
+  
+  const coreInOuter =
+    fitsInsideHull(core, outer);
+  
+  const outerInRing =
+    outer === ring ||
+    fitsInsideHull(outer, ring);
+  
+  hullProofs.fortificationBand = {
+    innerInCore,
+    coreInOuter,
+    outerInRing,
+  
+    ok:
+      innerInCore &&
+      coreInOuter &&
+      outerInRing,
+  };
+  
+  assert(
+    hullProofs.fortificationBand.ok,
+    "[105] Invalid fortification band"
+  );
+  
   const citadelFit = buildCitadelFit({
     citadel,
     wardsState,
