@@ -57,8 +57,9 @@ export function runWarpFieldStage({
   wallFinal,
   wallBase,
 
-  fortHulls,
-  districts,
+	innerHull,
+	outerHullLoop,
+	districts,
 
   bastionsForWarp,
   bastionPolys,
@@ -66,13 +67,6 @@ export function runWarpFieldStage({
   warpFortParams,
   warpDebugEnabled,
 }) {
-	const innerHull =
-	  fortHulls?.innerHull?.outerLoop ?? null;
-
-  const fortOuterHull = fortHulls?.outerHull?.outerLoop ?? null;
-  
-  const outerHullLoop =
-    (Array.isArray(fortOuterHull) && fortOuterHull.length >= 3) ? fortOuterHull : null;
 
   // Keep behaviour: generator stores warp config on ctx.params.warpFort.
   ctx.params.warpFort = warpFortParams;
