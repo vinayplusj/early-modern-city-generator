@@ -69,7 +69,11 @@ export function runWardsStage({
     boundaryInset: Math.max(6, baseR * 0.04),
   };
 
-  const { wardSeeds, wards } = buildWardsVoronoi({
+  const {
+    wardSeeds,
+    wards,
+    meshEps,
+  } = buildWardsVoronoi({
     rng: ctx.rng.wards,
     centre: { x: cx, y: cy },
     footprintPoly: outerBoundary,
@@ -92,6 +96,7 @@ export function runWardsStage({
     wards,
     centre: { x: cx, y: cy },
     params: { innerCount },
+    meshEps,
 
     // Optional (may be null in current stage order)
     fields,
@@ -106,5 +111,11 @@ export function runWardsStage({
   ctx.wards.cells = wardsWithRoles;
   ctx.wards.roleIndices = wardRoleIndices;
 
-  return { wardSeeds, wardsWithRoles, wardRoleIndices, fortHulls };
+  return {
+    wardSeeds,
+    wardsWithRoles,
+    wardRoleIndices,
+    fortHulls,
+    meshEps,
+  };
 }
