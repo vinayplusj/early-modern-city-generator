@@ -24,6 +24,9 @@ import { dist } from "../../geom/primitives.js";
 import { pointInPoly, centroid, areaAbs } from "../../geom/poly.js";
 import { clampInt } from "../util/ids.js";
 import { projectPointToPolyInterior, dropClosingPoint, tryClipToFootprint, assertWardEdgesInsideFootprint } from "./ward_shape_utils.js";
+import {
+  WARD_MESH_EPS,
+} from "../mesh/voronoi_planar_graph/util.js";
 
 /**
  * @typedef {{x:number, y:number}} Point
@@ -170,17 +173,31 @@ export function buildWardsVoronoi({
       ? [0, 0.5, 0.25, 0.75]
       : [0];
 
+const grids = p.clipToFootprint
+  ? [WARD_MESH_EPS, 1e-6]
+  : [WARD_MESH_EPS];
+
+for (const meshEps of grids) {
   for (const phase of phases) {
     const result = buildWardLayout(
       spiral,
       centre,
       footprintPoly,
-      p,
+      {
+        ...p,
+        meshEps,
+      },
       phase
     );
 
-    if (result) return result;
+    if (result) {
+      return {
+        ...result,
+        meshEps,
+      };
+    }
   }
+}
 
   throw new Error(
     "[Stage 50] No complete ward partition found."
