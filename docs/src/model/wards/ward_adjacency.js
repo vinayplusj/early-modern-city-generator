@@ -7,7 +7,7 @@
 // - It is deterministic: adjacency lists are sorted numerically.
 // - It accepts wards with either `poly` or `polygon` arrays.
 
-fimport {
+import {
   wardPolyOrNull,
 } from "./ward_shape_utils.js";
 
