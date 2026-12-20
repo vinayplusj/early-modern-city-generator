@@ -394,7 +394,11 @@ export const PIPELINE_STAGES = [
         wallFinal: fort.wallFinal,
         wallBase: fort.wallBase,
 
-        fortHulls: wards.fortHulls,
+        innerHull:
+          wards.fortHulls.innerHull.outerLoop,
+        
+        outerHullLoop:
+          ctx.state.hullModel.outerHull.poly,
         districts,
 
         bastionsForWarp: bastionInputs.bastionsForWarp,
