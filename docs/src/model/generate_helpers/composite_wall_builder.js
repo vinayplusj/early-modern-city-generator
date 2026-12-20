@@ -8,7 +8,19 @@
 // Build a single outer loop by splicing final bastion polygons into the final curtain loop.
 // Assumes bastion point order [B0, S0, T, S1, B1].
 // Deterministic; no polygon boolean ops.
-import { dist2 } from "../../geom/primitives.js";
+import {
+  dist,
+  dist2,
+} from "../../geom/primitives.js";
+
+import {
+  circDist,
+} from "./warpfield_slots.js";
+
+import {
+  fitBastionToInterval,
+  fitsInsideHull,
+} from "./bastion_builder.js";
 import {
   signedArea,
   segIntersect,
@@ -408,4 +420,311 @@ export function buildCompositeWallFromCurtainAndBastions(
     polys,
     0
   ).wall;
+}
+
+export function planBastionLayout(
+  curtain,
+  original,
+  gap,
+  options
+) {
+  const {
+    hull,
+    placement,
+    soft,
+    inset,
+  } = options;
+
+  const targetN = soft.targetN;
+
+  // Generate the existing 4.9A layout.
+
+  const base = planCompositeWall(
+    curtain,
+    original,
+    gap
+  );
+
+  // A layout requires a valid placement
+  // profile and outer hull.
+
+  if (
+    !targetN ||
+    !placement ||
+    !Array.isArray(hull) ||
+    hull.length < 3
+  ) {
+    const plain = planCompositeWall(
+      curtain,
+      [],
+      gap
+    );
+
+    plain.audit.density = {
+      targetN,
+      shortfall: targetN,
+      source: "curtain",
+
+      reason: targetN
+        ? "missing_placement_or_hull"
+        : "zero_target",
+    };
+
+    return plain;
+  }
+
+  const r = curtain.slice();
+
+  if (dist2(r[0], r.at(-1)) === 0) {
+    r.pop();
+  }
+
+  const n = r.length;
+
+  const reserve = Math.max(
+    inset,
+    placement.bastionOuterClearance
+  );
+
+  // Cumulative arc length.
+
+  const s = [0];
+
+  for (let i = 0; i < n; i++) {
+    s.push(
+      s[i] + dist(
+        r[i],
+        r[(i + 1) % n]
+      )
+    );
+  }
+
+  const L = s[n];
+  const pitch = L / targetN;
+  function indexAt(x) {
+    x = ((x % L) + L) % L;
+
+    let i = 0;
+
+    while (
+      i < n &&
+      s[i + 1] <= x
+    ) {
+      i++;
+    }
+
+    return (
+      x - s[i] <= s[i + 1] - x
+        ? i
+        : i + 1
+    ) % n;
+  }
+
+  // Retain the original layout only if
+  // its bastions satisfy hull clearance.
+
+  const safe = base.bastions.every(
+    b => fitsInsideHull(b, hull, reserve)
+  );
+
+  let best =
+    safe &&
+    base.bastions.length > 0 &&
+    base.bastions.length <= targetN
+      ? base
+      : null;
+
+  let chosen = {
+    source: "original",
+  };
+
+  const limit =
+    1 + (soft.reinsertBudget ?? 0);
+
+  let trials = 0;
+  for (let t = 0; t < limit; t++) {
+    if (best?.bastions.length === targetN) {
+      break;
+    }
+
+    trials++;
+
+    const polys = [];
+    const slots = [];
+    const unfilled = [];
+
+    const used = new Set();
+
+    for (let j = 0; j < targetN; j++) {
+      const centre =
+        (j + 0.5 + t / limit) * pitch;
+
+      const failed = new Set();
+      const before = polys.length;
+
+      // Prefer wider bastions.
+
+      fit:
+      for (
+        const fraction of [0.60, 0.45, 0.30, 0.24]
+      ) {
+        for (
+          const shift of [0, -0.125, 0.125]
+        ) {
+          const c = centre + shift * pitch;
+
+          const i = indexAt(
+            c - pitch * fraction / 2
+          );
+
+          const k = indexAt(
+            c + pitch * fraction / 2
+          );
+
+          const span = circularEdgeCount(
+            n,
+            i,
+            k
+          );
+
+          const pos = (
+            s[i] +
+            ((s[k] - s[i] + L) % L) / 2
+          ) % L;
+
+          // Check interval availability
+          // before building the polygon.
+
+          if (
+            !span ||
+            span > n / 2 ||
+
+            circularArcInclusive(
+              r, i, k
+            ).some(v => used.has(v)) ||
+
+            slots.some(q =>
+              circDist(q.pos, pos, L) <
+              placement.minSpacing
+            )
+          ) {
+            failed.add("spacing");
+            continue;
+          }
+
+          const p = fitBastionToInterval(
+            r[i],
+            r[k],
+            pitch,
+            hull,
+            reserve
+          );
+
+          if (!p) {
+            failed.add("width_or_clearance");
+            continue;
+          }
+
+          // Preserve 4.9A intersection rules.
+
+          if (
+            hitsCurtain(p, r) ||
+            polys.some(b => chainsMeet(b, p))
+          ) {
+            failed.add("contact");
+            continue;
+          }
+
+          // Reserve the interval only after
+          // the candidate has passed validation.
+
+          const pad = base.audit.gap;
+
+          for (
+            let x = -pad;
+            x <= span + pad;
+            x++
+          ) {
+            used.add(r[(i + x + n) % n]);
+          }
+
+          polys.push(p);
+
+          slots.push({
+            sector: j,
+            pos,
+            fraction,
+            shift,
+          });
+
+          break fit;
+        }
+      }
+
+      if (polys.length === before) {
+        unfilled.push({
+          sector: j,
+          reasons: [...failed],
+        });
+      }
+    }
+
+    // Run the complete 4.9A validation.
+
+    const trial = planCompositeWall(
+      r,
+      polys,
+      gap
+    );
+
+    if (
+      !best ||
+      trial.bastions.length >
+        best.bastions.length
+    ) {
+      best = trial;
+
+      chosen = {
+        source: "sectors",
+        phase: t / limit,
+        slots,
+        unfilled,
+      };
+    }
+  }  
+
+    const minimumN = Math.ceil(
+    targetN * (soft.minFinalRatio ?? 1)
+  );
+
+  best.audit.density = {
+    ...chosen,
+
+    targetN,
+    minimumN,
+    trials,
+    pitch,
+    reserve,
+
+    originalCount: base.bastions.length,
+
+    shortfall:
+      targetN - best.bastions.length,
+
+    reason:
+      best.bastions.length === targetN
+        ? null
+        : "no_full_layout_within_budget",
+
+    metMinimum:
+      best.bastions.length >= minimumN,
+
+    curtainInsideHull:
+      fitsInsideHull(r, hull),
+
+    wallInsideHull:
+      fitsInsideHull(best.wall, hull),
+  };
+
+  return best;
 }
