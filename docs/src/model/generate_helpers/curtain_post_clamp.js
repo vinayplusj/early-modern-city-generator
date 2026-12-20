@@ -28,6 +28,7 @@ import {
 } from "../warp.js";
 
 import {
+  fitsInsideHull,
   signedArea,
   segIntersect,
   pointInPoly,
@@ -37,10 +38,6 @@ import {
   loopMinMaxEdge,
   loopSelfIntersectionCount,
 } from "../../geom/loop_metrics.js";
-
-import {
-  fitsInsideHull,
-} from "./bastion_builder.js";
 
 /**
  * Apply hard post-conditions to the warped curtain:
