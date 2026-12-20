@@ -8,11 +8,39 @@
 // AUDIT (sha256 of extracted helper block, LF newlines):
 // TODO_REPLACE_WITH_REAL_SHA256
 
-import { clampPolylineOutsidePolyAlongRays } from "../../geom/radial_ray_clamp.js";
-import { clampPolylineToMidBandAlongRays } from "../../geom/radial_midband_clamp.js";
-import { resampleClosedPolyline } from "./warp_stage.js";
-import { buildWarpField } from "../warp.js";
-import { signedArea } from "../../geom/poly.js";
+import {
+  clampPolylineOutsidePolyAlongRays,
+  raySegmentT,
+  safeNorm,
+} from "../../geom/radial_ray_clamp.js";
+
+import {
+  clampPolylineToMidBandAlongRays,
+  clampPointToMidBandAlongRay,
+} from "../../geom/radial_midband_clamp.js";
+
+import {
+  resampleClosedPolyline,
+} from "./warp_stage.js";
+
+import {
+  buildWarpField,
+} from "../warp.js";
+
+import {
+  signedArea,
+  segIntersect,
+  pointInPoly,
+} from "../../geom/poly.js";
+
+import {
+  loopMinMaxEdge,
+  loopSelfIntersectionCount,
+} from "../../geom/loop_metrics.js";
+
+import {
+  fitsInsideHull,
+} from "./bastion_builder.js";
 
 /**
  * Apply hard post-conditions to the warped curtain:
@@ -185,3 +213,220 @@ export function buildCurtainMinField({
       })
     : null;
 }
+
+function checkLoop(r, name) {
+  if (
+    !Array.isArray(r) ||
+    r.length < 3 ||
+
+    !r.every(p =>
+      Number.isFinite(p?.x) &&
+      Number.isFinite(p?.y)
+    ) ||
+
+    new Set(r).size !== r.length ||
+
+    !(Math.abs(signedArea(r)) > 1e-9) ||
+
+    loopMinMaxEdge(r).minEdgeLen <= 1e-9 ||
+
+    loopSelfIntersectionCount(r)
+  ) {
+    throw new Error(
+      "[Warp110] Invalid " + name
+    );
+  }
+}
+
+export function fitCurtainBand(
+  sampled,
+  {
+    centre,
+    innerHull: inner,
+    outerHullLoop: outer,
+    innerMargin,
+    tMid,
+    midMargin,
+  }
+) {
+  checkLoop(inner, "inner hull");
+  checkLoop(outer, "outer hull");
+
+  if (
+    !pointInPoly(centre, inner) ||
+    !fitsInsideHull(inner, outer)
+  ) {
+    throw new Error(
+      "[Warp110] Infeasible hull nesting"
+    );
+  }
+
+  const audit = {
+    version: 1,
+
+    requestedMargin: innerMargin,
+
+    minSampledGap: Infinity,
+
+    relaxedRays: 0,
+    repairedEdges: 0,
+    inserted: 0,
+  };
+
+  const clamp = p =>
+    clampPointToMidBandAlongRay(
+      p,
+      centre,
+      inner,
+      outer,
+      tMid,
+      innerMargin,
+      midMargin,
+      audit
+    );
+
+  // Revalidate after resampling.
+
+  const pts = sampled.map(p => {
+    const q = clamp(p);
+
+    return Math.hypot(
+      q.x - p.x,
+      q.y - p.y
+    ) <= 1e-10
+      ? p
+      : q;
+  });
+
+  const ring = [];
+
+  const corners = [
+    ...inner,
+    ...outer,
+  ];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+
+    ring.push(a);
+
+    // Check the entire curtain segment.
+
+    const hits = h =>
+      h.some((v, j) =>
+        segIntersect(
+          a,
+          b,
+          v,
+          h[(j + 1) % h.length]
+        )
+      );
+
+    if (!hits(inner) && !hits(outer)) {
+      continue;
+    }
+
+    audit.repairedEdges++;
+
+    const cuts = [];
+
+    const length = Math.hypot(
+      b.x - a.x,
+      b.y - a.y
+    );
+
+    // Find hull-corner directions that
+    // intersect this curtain segment.
+
+    for (const v of corners) {
+      const dir = safeNorm(
+        v.x - centre.x,
+        v.y - centre.y
+      );
+
+      if (!dir) {
+        throw new Error(
+          "[Warp110] Hull corner at centre"
+        );
+      }
+
+      const d = raySegmentT(
+        centre,
+        dir,
+        a,
+        b
+      );
+
+      if (!(d > 0)) {
+        continue;
+      }
+
+      const p = {
+        x: centre.x + d * dir.x,
+        y: centre.y + d * dir.y,
+      };
+
+      const along = Math.hypot(
+        p.x - a.x,
+        p.y - a.y
+      );
+
+      // Exclude existing endpoints.
+
+      if (
+        along > 1e-7 &&
+        along < length - 1e-7
+      ) {
+        cuts.push({
+          along,
+          p,
+        });
+      }
+    }
+
+    // Preserve forward curtain traversal.
+
+    cuts.sort(
+      (u, v) => u.along - v.along
+    );
+
+    let last = 0;
+
+    for (const { along, p } of cuts) {
+      if (along - last <= 1e-7) {
+        continue;
+      }
+
+      ring.push(clamp(p));
+
+      last = along;
+    }
+  }
+  checkLoop(ring, "curtain");
+
+  audit.inserted =
+    ring.length - pts.length;
+
+  audit.innerInCurtain =
+    fitsInsideHull(inner, ring);
+
+  audit.curtainInOuter =
+    fitsInsideHull(ring, outer);
+
+  if (
+    signedArea(ring) <= 0 ||
+
+    !audit.innerInCurtain ||
+
+    !audit.curtainInOuter
+  ) {
+    throw new Error(
+      "[Warp110] Curtain containment failed"
+    );
+  }
+
+  return {
+    ring,
+    audit,
+  };
+}  
