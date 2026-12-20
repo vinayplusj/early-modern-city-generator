@@ -13,8 +13,13 @@ import { buildBastionLockMask, buildBastionClearMask } from "./domain/bastion_wa
 import { clamp } from "../geom/primitives.js";
 
 export function buildWarpField({ centre, wallPoly, targetPoly = null, districts, bastions, params }) {
-  if (!params || !Number.isFinite(params.samples) || params.samples < 32) {
-    throw new Error("warp: invalid params.samples");
+  if (
+    !Number.isInteger(params?.samples) ||
+    params.samples < 32
+  ) {
+    throw new Error(
+      "warp samples must be an integer of at least 32"
+    );
   }
 
   const cfg = normaliseWarpParams(params);
