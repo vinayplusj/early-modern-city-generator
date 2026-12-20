@@ -11,7 +11,7 @@ import { computeLocalSpacingByMaxima, selectTopMaxima } from "./warpfield_slots.
 import { warpPolylineRadial } from "../warp.js";
 import { clampPolylineInsidePolyAlongRays } from "../../geom/radial_ray_clamp.js";
 import {
-  planCompositeWall,
+  planBastionLayout,
 } from "./composite_wall_builder.js";
 import { debugCompositeWallSplices } from "../debug/composite_wall_splice_debug.js";
 import { assert } from "../util/assert.js";
@@ -230,16 +230,18 @@ export function resolveCompositeWallForDraw({
   wallCurtainForDraw,
   bastionPolysWarpedSafe,
   cx,
+  densityOptions,
   compositeDebugOnlyEast = true,
 }) {
   const {
     wall,
     bastions,
     audit,
-  } = planCompositeWall(
+  } = planBastionLayout(
     wallCurtainForDraw,
     bastionPolysWarpedSafe,
-    ctx?.params?.warpFort?.bastionCompositeGapSamples
+    ctx?.params?.warpFort?.bastionCompositeGapSamples,
+    densityOptions
   );
 
   const compositeWall =
