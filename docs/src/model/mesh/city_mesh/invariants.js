@@ -669,7 +669,60 @@ export function assertWaterReferences(
     water.shorelineOnMesh,
     mesh.coastEdgeIds
   );
+  // Milestone 4.8D.
+  // A river must be a simple interior path.
 
+  if (kind === "river") {
+    const path = water.riverVertexIds;
+
+    const rim = new Set(
+      cityMesh.boundaryLoops[0].vertexIds
+    );
+
+    assert(
+      path.length === water.riverEdgeIds.length + 1 &&
+
+      new Set(path).size === path.length,
+
+      "River repeats a vertex"
+    );
+
+    for (const [i, v] of path.entries()) {
+      const endpoint =
+        i === 0 ||
+        i === path.length - 1;
+
+      assert(
+        rim.has(v) === endpoint &&
+
+        cityMesh.vertices[v] &&
+
+        dist(
+          cityMesh.vertices[v],
+          water.riverOnMesh[i]
+        ) <= POINT_EPS,
+
+        "Invalid river vertex " + v
+      );
+
+      if (i === 0) continue;
+
+      const id = water.riverEdgeIds[i - 1];
+
+      const e = graph.edges[id];
+
+      const u = path[i - 1];
+
+      assert(
+        cityMesh.edgeToHalfEdges[id].length === 2 &&
+
+        e.a === Math.min(u, v) &&
+        e.b === Math.max(u, v),
+
+        "Invalid interior river edge " + id
+      );
+    }
+  }
   // Validate the union of water edges.
 
   assert(
