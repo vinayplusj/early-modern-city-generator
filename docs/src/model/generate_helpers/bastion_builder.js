@@ -7,9 +7,7 @@ import { clearanceToHullAlongRay } from "./warp_stage.js";
 import { dist, unit, add, sub, mul, perp } from "../../geom/primitives.js";
 import {
   signedArea,
-  pointInPolyOrOn,
-  pointSegmentDistance,
-  segIntersect,
+  fitsInsideHull,
 } from "../../geom/poly.js";
 
 function ensureWinding(poly, wantCCW) {
@@ -287,7 +285,7 @@ export function fitsInsideHull(
 
   return true;
 }
-
+export { fitsInsideHull };
 export function fitBastionToInterval(
   a,
   z,
