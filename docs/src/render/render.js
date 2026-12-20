@@ -159,7 +159,10 @@ export function render(ctx, model) {
   const primaryGate = A.primaryGate || null;
 
   drawBackground(ctx);
-  drawWater(ctx, { water });
+  
+  if (water?.kind === "coast") {
+    drawWater(ctx, { water });
+  }
 
   drawFootprintAndDebugOverlays(ctx, {
     footprint,
@@ -168,6 +171,10 @@ export function render(ctx, model) {
     blocks: null,
   });
 
+  if (water?.kind === "river") {
+    drawWater(ctx, { water });
+  }
+  
   drawBoundaryAndNewTown(ctx, { outerBoundary, newTown });
 
   drawMoatworksAndRavelins(ctx, { glacisOuter, ditchOuter, ditchInner, ravelins });
