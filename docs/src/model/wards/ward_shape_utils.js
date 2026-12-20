@@ -16,7 +16,9 @@ import {
   pointInPoly,
   closestPointOnSegment,
 } from "../../geom/poly.js";
-import { quantKey } from "../mesh/voronoi_planar_graph/util.js";
+import {
+  wardVertexKey,
+} from "../mesh/voronoi_planar_graph/util.js";
 import { almostEqual } from "../util/numbers.js";
 
 export function wardPolyOrNull(w) {
@@ -210,9 +212,11 @@ export function dropNearDuplicatePoints(poly, eps = 1e-6) {
 
 // Match VOR_EPS in Stage 70.
 // Compare mesh keys without rounding coordinates.
-const WARD_MESH_EPS = 1e-3;
 
-function normaliseWardBoundary(poly) {
+function normaliseWardBoundary(
+  poly,
+  meshEps
+  ) {
   const points = [];
   const keys = [];
 
@@ -221,7 +225,7 @@ function normaliseWardBoundary(poly) {
       return null;
     }
 
-    const key = quantKey(p.x, p.y, WARD_MESH_EPS);
+    const key = wardVertexKey(p, meshEps);
     const n = keys.length;
 
     // Remove consecutive vertices that become
@@ -419,7 +423,8 @@ export function tryClipToFootprint(
   );
 
   const ring = normaliseWardBoundary(
-    dropNearDuplicatePoints(dense, 1e-6)
+    dropNearDuplicatePoints(dense, 1e-6),
+    params?.meshEps
   );
 
   // Reject invalid geometry after normalisation.
