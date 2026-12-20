@@ -53,13 +53,18 @@ export function runWarpDependentFortGeometryStage({
     ? wallWarped
     : wallBase;
   
-  const wallCompositeForDraw =
-    (ctx?.state?.warp?.wallForDraw && Array.isArray(ctx.state.warp.wallForDraw) && ctx.state.warp.wallForDraw.length >= 3)
-      ? ctx.state.warp.wallForDraw
-      : null;
-  
-  // Strategy A: ditches adapt to bastions => build moatworks off the composite wall when available.
-  const wallForMoatworksRaw = wallCompositeForDraw || wallCurtainForDraw;
+  const wallForMoatworksRaw =
+    ctx.state.warp.wallForDraw;
+
+  if (
+    !warpWall?.compositeAudit?.ok ||
+    !Array.isArray(wallForMoatworksRaw) ||
+    wallForMoatworksRaw.length < 3
+  ) {
+    throw new Error(
+      "[Warp120] Missing validated wall"
+    );
+  }
   
   // Densify to avoid chord “shortcuts” across tight curvature at bastion shoulders/tips.
   const moatN =
@@ -86,9 +91,8 @@ export function runWarpDependentFortGeometryStage({
 
   // Gate snapping must follow the wall that will be rendered as the "final" trace.
   // Prefer the Stage 110 composite wall (warp.wallForDraw). Fall back to the warped curtain wall.
-  const wallForGateSnap = (ctx?.state?.warp?.wallForDraw && Array.isArray(ctx.state.warp.wallForDraw) && ctx.state.warp.wallForDraw.length >= 3)
-    ? ctx.state.warp.wallForDraw
-    : ((wallWarped && wallWarped.length >= 3) ? wallWarped : null);
+  const wallForGateSnap =
+    wallForMoatworksRaw;
 
   const gatesWarped = (wallForGateSnap)
     ? snapGatesToWall(gates, cx, cy, wallForGateSnap)
