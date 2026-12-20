@@ -214,7 +214,33 @@ export function computeVertexDistanceField(args) {
     sources: args.sourceVertexIds,
     maxDistance: args.maxDistance,
   });
+  
+  // Milestone 4.8D.
+  // Unrestricted distance fields must reach
+  // the complete CityMesh.
 
+  if (
+    args.maxDistance == null ||
+    Number(args.maxDistance) === Infinity
+  ) {
+    assert(
+      raw.every(Number.isFinite),
+
+      "A required distance field cannot reach " +
+      "every CityMesh vertex"
+    );
+
+    if (args.debugMeta) {
+      Object.assign(args.debugMeta, {
+        unreachableCount: 0,
+        replacementValue: null,
+        policy: "require_reachable",
+      });
+    }
+
+    return raw;
+  }
+  
   const repaired = repairUnreachableVertexDistances(raw, args.meshAccess);
 
   // Optional diagnostic hook. This keeps the return value as Float64Array,
