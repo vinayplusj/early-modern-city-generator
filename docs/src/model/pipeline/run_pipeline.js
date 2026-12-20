@@ -119,13 +119,24 @@ export function runPipeline(ctx) {
     throw new Error("[EMCG] Missing ctx.state.corridorIntent (Stage 25 canonical output).");
   }
   if (!S.fields) {
-    throw new Error("[EMCG] Missing ctx.state.fields (Stage 76 canonical output).");
+    throw new Error(
+      "[EMCG] Missing ctx.state.fields " +
+      "(Stage 112 canonical output)."
+    );
   }
+
   if (!S.fieldsMeta) {
-    throw new Error("[EMCG] Missing ctx.state.fieldsMeta (Stage 76 canonical output).");
+    throw new Error(
+      "[EMCG] Missing ctx.state.fieldsMeta " +
+      "(Stage 112 canonical output)."
+    );
   }
+
   if (!S.wardFieldMeta) {
-    throw new Error("[EMCG] Missing ctx.state.wardFieldMeta (Stage 85 canonical output).");
+    throw new Error(
+      "[EMCG] Missing ctx.state.wardFieldMeta " +
+      "(Stage 115 canonical output)."
+    );
   }
   if (!S.districts) throw new Error("[EMCG] Missing ctx.state.districts (Stage 90 output).");
   if (!S.hullModel) throw new Error("[EMCG] Missing ctx.state.hullModel (Stage 105 output).");
