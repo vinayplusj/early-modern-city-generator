@@ -27,7 +27,7 @@ import { computeAllFields } from "../fields/compute_fields.js";
 import { makeMeshAccessFromCityMesh } from "../fields/mesh_access_from_city_mesh.js";
 import {
   getPlazaSourceVertexIds,
-  getWallSourceVertexIds,
+  bindCurtainSources,
   getWaterSourceVertexIds,
   deriveVertexIdsFromGraphEdgeIds,
 } from "../fields/field_sources.js";
@@ -44,7 +44,6 @@ import {
   resolveOptionalSources,
   buildWardIdToFaceIdMap,
   assertStrictAscendingIntIds,
-  pickFirstPresent,
 } from "../fields/fields_stage_utils.js";
 import { deriveBaseFaceFields } from "../fields/derive_face_fields.js";
 
@@ -282,7 +281,8 @@ export function runFieldsStage(env) {
   // wardId -> CityMesh faceId (via persisted vorGraph).
   const stageMeta = {
     stage: "075_fields",
-    version: 3,
+    version: 4,
+    stageId: 112,
     sources: { plaza: null, wall: null, water: null },
     sourceErrors: { wall: null, water: null },
     derived: [],
@@ -351,57 +351,59 @@ export function runFieldsStage(env) {
   stageMeta.sourceResolution.plaza.anchorUsed =
     (ctx.state.anchors && ctx.state.anchors.plaza) ? ctx.state.anchors.plaza : null;
 
-  const wallPick = pickFirstPresent([
-    ["ctx.state.fortifications.wallBase", ctx.state.fortifications && ctx.state.fortifications.wallBase],
-    ["ctx.state.fortifications.wallFinal", ctx.state.fortifications && ctx.state.fortifications.wallFinal],
-    ["ctx.state.fortifications.wallCurtain", ctx.state.fortifications && ctx.state.fortifications.wallCurtain],
-    ["ctx.state.fortifications.wall", ctx.state.fortifications && ctx.state.fortifications.wall],
-    ["ctx.state.fortifications.wallCurtainForDraw", ctx.state.fortifications && ctx.state.fortifications.wallCurtainForDraw],
-    ["ctx.state.fortGeometryWarped.wallCurtainForDraw", ctx.state.fortGeometryWarped && ctx.state.fortGeometryWarped.wallCurtainForDraw],
-    ["ctx.state.warp.wallCurtainForDraw", ctx.state.warp && ctx.state.warp.wallCurtainForDraw],
-    ["ctx.state.warp.wallForDraw", ctx.state.warp && ctx.state.warp.wallForDraw],
-  ]);
+  // Milestone 4.8E.
+  // The final warped curtain is authoritative.
 
-  const wallPolylineForFields = wallPick.value;
-  stageMeta.sourceResolution.wall.polylineKeyUsed = wallPick.key;
+  const curtain =
+    ctx.state.warp?.wallCurtainForDraw;
 
-  const wallSampleStepForFields =
-    (ctx.params && ctx.params.fields && ctx.params.fields.wallSampleStep) || 20;
+  const step =
+    ctx.params?.fields?.wallSampleStep ?? 20;
 
-  const wallRes = resolveOptionalSources({
-    label: "wall",
-    resolveFn: () =>
-      getWallSourceVertexIds({
-        meshAccess,
+  const binding = bindCurtainSources(
+    meshAccess,
+    curtain,
+    step
+  );
 
-        // If already bound upstream, this still wins.
-        wallVertexIds:
-          ctx.state.wallSourceVertexIds ||
-          (ctx.state.fortifications && ctx.state.fortifications.wallSourceVertexIds),
+  const wallRes = {
+    ids: binding.ids,
+    error: null,
+  };
 
-        // Deterministic fallback: polyline -> sampled points -> nearest vertices.
-        wallPolyline: wallPolylineForFields,
-        wallSampleStep: wallSampleStepForFields,
-      }),
-  });
+  assertStrictAscendingIntIds(
+    wallRes.ids,
+    "wall"
+  );
 
-  stageMeta.sources.wallPolylineUsed = !!wallPolylineForFields;
-  stageMeta.sources.wallSampleStep = wallSampleStepForFields;
   stageMeta.sources.wall = wallRes.ids;
-  stageMeta.sourceErrors.wall = wallRes.error;
-  if (wallRes.ids) assertStrictAscendingIntIds(wallRes.ids, "wall");
 
-  const wallVertexIdsExplicit =
-    ctx.state.wallSourceVertexIds ||
-    (ctx.state.fortifications && ctx.state.fortifications.wallSourceVertexIds) ||
-    null;
+  stageMeta.sources.wallPolylineUsed = true;
 
-  stageMeta.sourceResolution.wall.method =
-    wallVertexIdsExplicit ? "explicit_vertex_ids" :
-    wallPolylineForFields ? "polyline_sample_nearest_vertices" :
-    "unavailable";
+  stageMeta.sources.wallSampleStep = step;
 
-  stageMeta.sourceResolution.wall.sampleStep = wallSampleStepForFields;
+  stageMeta.sourceResolution.wall = {
+    method: "closed_curtain_nearest_vertices",
+
+    polylineKeyUsed:
+      "ctx.state.warp.wallCurtainForDraw",
+
+    sourceStage: 110,
+
+    closed: true,
+
+    sampleStep: step,
+
+    tieBreak: "lowest_vertex_id",
+
+    pointCount: binding.pointCount,
+
+    sampleCount: binding.sampleCount,
+
+    sourceCount: wallRes.ids.length,
+
+    maxSnapDistance: binding.maxSnapDistance,
+  };
 
   // Water sources may exist as vertex ids OR as water edge ids (shoreline/river) on the routing graph.
   // Prefer explicit vertex ids; otherwise derive from edge ids deterministically.
@@ -521,10 +523,17 @@ export function runFieldsStage(env) {
   const fields = computeAllFields({
     cityMesh,
     meshAccess,
+
     anchors: ctx.state.anchors,
+
     water: ctx.state.waterModel,
-    walls: ctx.state.fortifications,
+
+    walls: {
+      wallCurtain: curtain,
+    },
+
     params: ctx.params,
+
     computeSpecs,
   });
 
