@@ -13,11 +13,15 @@ import { repairBastionStrictConvex } from "../generate_helpers/bastion_convexity
 import { shrinkOutworksToFit } from "../generate_helpers/outworks_shrink_fit.js";
 import {
   clampCurtainPostConditions,
+  fitCurtainBand,
   deriveFinalCurtainFromPostClamp,
   rebindWarpWallToFinalCurtain,
   buildCurtainMinField,
 } from "../generate_helpers/curtain_post_clamp.js";
-import { buildPentBastionAtSampleIndex } from "../generate_helpers/bastion_builder.js";
+import {
+  buildPentBastionAtSampleIndex,
+  fitsInsideHull,
+} from "../generate_helpers/bastion_builder.js";
 import { nearestSampleIndex, nearestMaximaIndex } from "../generate_helpers/warpfield_slots.js";
 import { bastionCentroid } from "../generate_helpers/bastion_geom.js";
 import { repairBastionsStrictConvex } from "../generate_helpers/bastion_convex_repair.js";
@@ -200,27 +204,48 @@ export function runWarpFieldStage({
 	const centrePt = { x: cx, y: cy };
   let bastionsBuiltFromMaxima = false;
   if (warpOutworks) warpOutworks.bastionsBuiltFromMaxima = bastionsBuiltFromMaxima;
-  wallWarpedSafe = clampCurtainPostConditions({
-    wallWarped: wallWarpedSafe,
+  // Shared fortification-band parameters.
+
+  const band = {
     centre,
     innerHull,
     outerHullLoop,
     innerMargin,
     tMid,
     midMargin,
+  };
+
+  // Apply the preliminary radial clamps.
+
+  wallWarpedSafe = clampCurtainPostConditions({
+    wallWarped,
+    ...band,
   });
 
+  // Resample using the existing pipeline.
+
   const {
-    wallCurtainForDrawRaw,
-    wallCurtainForDraw,
-    curtainArea,
-    wantCCW,
+    wallCurtainForDraw: sampled,
   } = deriveFinalCurtainFromPostClamp({
     wallWarpedSafe,
     wallWarped,
     wallBaseDense,
     curtainVertexN,
   });
+
+  // Establish final containment before
+  // constructing any dependent geometry.
+
+  const {
+    ring: wallCurtainForDraw,
+    audit: bandAudit,
+  } = fitCurtainBand(
+    sampled,
+    band
+  );
+
+  const wantCCW =
+    signedArea(wallCurtainForDraw) > 0;
 	
   let bastionPlacement = null;
 
@@ -617,8 +642,35 @@ export function runWarpFieldStage({
 
   // Preserve deterministic provenance.
 
-  warpWall.compositeAudit = audit;	
-  if (warpOutworks && bastionPlacement) {
+  // Complete composite wall containment.
+
+  const innerInWall = fitsInsideHull(
+    innerHull,
+    wallForDraw
+  );
+
+  const wallInOuter = fitsInsideHull(
+    wallForDraw,
+    outerHullLoop
+  );
+
+  if (!innerInWall || !wallInOuter) {
+    throw new Error(
+      "[Warp110] Composite wall outside fortification band"
+    );
+  }
+
+  warpWall.bandAudit = {
+    ...bandAudit,
+
+    innerInWall,
+    wallInOuter,
+
+    ok: true,
+  };
+
+  warpWall.compositeAudit = audit;
+	if (warpOutworks && bastionPlacement) {
     if (audit.density.source !== "original") {
       warpOutworks.bastionsBuiltFromMaxima =
         false;
