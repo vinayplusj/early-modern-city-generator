@@ -168,6 +168,8 @@ export class FieldRegistry {
         domain: rec.spec.domain,
         version: rec.spec.version,
         units: rec.spec.units,
+        source: rec.spec.source,
+        description: rec.spec.description,
         min: rec.min,
         max: rec.max,
       });
