@@ -5,7 +5,12 @@
 import { clampPointInsideAlongRay} from "../../geom/radial_ray_clamp.js";
 import { clearanceToHullAlongRay } from "./warp_stage.js";
 import { dist, unit, add, sub, mul, perp } from "../../geom/primitives.js";
-import { signedArea } from "../../geom/poly.js";
+import {
+  signedArea,
+  pointInPolyOrOn,
+  pointSegmentDistance,
+  segIntersect,
+} from "../../geom/poly.js";
 
 function ensureWinding(poly, wantCCW) {
   const a = signedArea(poly);
@@ -241,4 +246,110 @@ export function buildPentBastionAtSampleIndex({ k, placement, cx, cy, wantCCW, s
     });
   }
   return fallbackPoly;
+}
+
+export function fitsInsideHull(
+  poly,
+  hull,
+  reserve = 0
+) {
+  if (!pointInPolyOrOn(poly[0], hull)) {
+    return false;
+  }
+
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const z = poly[(i + 1) % poly.length];
+
+    for (let j = 0; j < hull.length; j++) {
+      const p = hull[j];
+      const q = hull[(j + 1) % hull.length];
+
+      // Reject crossings, touches and overlaps.
+
+      if (segIntersect(a, z, p, q)) {
+        return false;
+      }
+
+      // Check clearance in both directions.
+
+      if (
+        reserve > 0 &&
+        (
+          pointSegmentDistance(a, p, q) < reserve ||
+          pointSegmentDistance(p, a, z) < reserve
+        )
+      ) {
+        return false;
+      }
+    }
+  }
+
+  return true;
+}
+
+export function fitBastionToInterval(
+  a,
+  z,
+  pitch,
+  hull,
+  reserve
+) {
+  const width = dist(a, z);
+
+  // Avoid extremely narrow bastions.
+
+  if (width < 0.20 * pitch) {
+    return null;
+  }
+
+  const t = unit(sub(z, a));
+
+  // The validated curtain has positive winding.
+
+  const normal = {
+    x: t.y,
+    y: -t.x,
+  };
+
+  const mid = midpoint(a, z);
+
+  const hit = clearanceToHullAlongRay(
+    mid,
+    normal,
+    hull
+  );
+
+  if (!hit.ok) {
+    return null;
+  }
+
+  // Deterministic depth reduction.
+
+  for (const ratio of [0.95, 0.75, 0.60]) {
+    const depth = Math.min(
+      ratio * width,
+      hit.dist - reserve
+    );
+
+    if (depth < 0.60 * width) {
+      break;
+    }
+
+    const rise = mul(normal, depth / 2);
+
+    const b = [
+      a,
+      add(a, rise),
+      add(mid, mul(normal, depth)),
+      add(z, rise),
+      z,
+    ];
+
+    if (fitsInsideHull(b, hull, reserve)) {
+      return b;
+    }
+  }
+
+  return null;
 }
