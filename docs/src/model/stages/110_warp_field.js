@@ -86,10 +86,6 @@ export function runWarpFieldStage({
     ? bastionsForWarp.slice(0, bastionNDesired)
     : bastionsForWarp;
   
-  const bastionPolysUsed = Array.isArray(bastionPolys)
-    ? bastionPolys.slice(0, bastionNDesired)
-    : bastionPolys;
-
   // Extra inset (map units) to keep warped bastions further inside the outer hull.
   // Deterministic: purely parameter-driven.
   // Default chosen to be visibly effective without crushing geometry.
@@ -159,7 +155,6 @@ export function runWarpFieldStage({
 	
 	const {
 	  bastionPlacement,
-	  bastionsBuiltFromMaxima,
 	} = deriveBastionPlacementFromCurtain({
 	  ctx,
 	  wallCurtainForDraw,
@@ -170,9 +165,6 @@ export function runWarpFieldStage({
 	  warpFortParams,
 	  warpOutworks,
 	  targetN,
-	  bastionNDesired,
-	  wantCCW,
-	  bastionPolysUsed,
 	  warpDebugEnabled,
 	});
   // sync helper mutates warpWall in place so downstream attachments follow the final curtain.
@@ -185,34 +177,46 @@ export function runWarpFieldStage({
     warpDebugEnabled,
   });
 
-  const curtainMinField = buildCurtainMinField({
-    warpOutworks,
-    wallCurtainForDraw,
-    cx,
-    cy,
-  });
-  
-	const {
-	  candidates,
-	  margin,
-	} = prepareBastionCandidates({
-	  ctx,
+	const margin =
+	  Number.isFinite(
+	    warpOutworks?.clampMaxMargin
+	  )
+	    ? warpOutworks.clampMaxMargin
+	    : 10;
 	
-	  warpWall,
-	  warpOutworks,
+	let fromMaxima = false;
 	
-	  centrePt,
-	  wallCurtainForDraw,
-	  curtainMinField,
-	  outerHullLoop,
+	function buildOriginal() {
+	  const curtainMinField =
+	    buildCurtainMinField({
+	      warpOutworks,
+	      wallCurtainForDraw,
+	      cx,
+	      cy,
+	    });
 	
-	  bastionPolysUsed,
-	  bastionOuterInset,
-	  bastionsBuiltFromMaxima,
+	  const result = prepareBastionCandidates({
+	    ctx,
+	    warpWall,
+	    warpOutworks,
+	    centrePt,
+	    wallCurtainForDraw,
+	    curtainMinField,
+	    outerHullLoop,
+	    bastionPolys,
+	    bastionNDesired,
+	    bastionPlacement,
+	    bastionOuterInset,
+	    margin,
+	    wantCCW,
+	    warpDebugEnabled,
+	  });
 	
-	  wantCCW,
-	  warpDebugEnabled,
-	});
+	  fromMaxima =
+	    result.bastionsBuiltFromMaxima;
+	
+	  return result.candidates;
+	}
   // Resolve final attachment geometry before
   // computing dependent fortification outputs.
 
@@ -240,7 +244,7 @@ export function runWarpFieldStage({
 	
 		warpDebugEnabled,
 		wallCurtainForDraw,
-		bastionPolysWarpedSafe: candidates,
+		buildOriginal,
 		cx,
 	});
 
@@ -279,14 +283,12 @@ export function runWarpFieldStage({
   };
 
   warpWall.compositeAudit = audit;
-	if (warpOutworks && bastionPlacement) {
-    if (audit.density.source !== "original") {
-      warpOutworks.bastionsBuiltFromMaxima =
-        false;
-
-      warpOutworks.bastionsBuiltCount =
-        audit.inputCount;
-    }
+	warpOutworks.bastionsBuiltFromMaxima =
+	  audit.density.source === "original" &&
+	  fromMaxima;
+	
+	warpOutworks.bastionsBuiltCount =
+	  audit.inputCount;
 
     bastionPlacement.final = {
       candidates: audit.inputCount,
