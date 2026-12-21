@@ -1,7 +1,5 @@
 // docs/src/render/stages/water.js
 
-import { drawPoly } from "../helpers/draw.js";
-
 function drawPolyline(ctx, pts) {
   if (!Array.isArray(pts) || pts.length < 2) return;
 
@@ -15,57 +13,42 @@ function drawPolyline(ctx, pts) {
 export function drawWater(ctx, { water }) {
   if (!water || water.kind === "none") return;
 
-  // Normalised model shape:
-  // river: { polyline }, coast: { polygon }
-  const coastPoly = water?.coast?.polygon || null;
-  const riverLine = water?.river?.polyline || null;
+  const coast = water.kind === "coast";
 
-  const fill = "#71AFCC";
-  const stroke = "#337EAB";
+  const path = coast
+    ? water.shorelineOnMesh
+    : water.riverOnMesh;
 
-  if (water.kind === "coast") {
-    if (!Array.isArray(coastPoly) || coastPoly.length < 3) return;
+  const ids = coast
+    ? water.shorelineEdgeIds
+    : water.riverEdgeIds;
 
-    ctx.save();
-
-    ctx.globalAlpha = 0.28;
-    ctx.fillStyle = fill;
-    drawPoly(ctx, coastPoly, true);
-    ctx.fill();
-
-    // Optional: if you later add a longer shoreline polyline,
-    // you can stroke that instead of the whole sea polygon.
-    ctx.globalAlpha = 0.55;
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 2.0;
-    drawPoly(ctx, coastPoly, true);
-    ctx.stroke();
-
-    ctx.restore();
-    return;
+  if (
+    !path ||
+    path.length < 2 ||
+    ids?.length !== path.length - 1
+  ) {
+    throw new Error(
+      "Invalid final water path"
+    );
   }
 
-  if (water.kind === "river") {
-    if (!Array.isArray(riverLine) || riverLine.length < 2) return;
+  ctx.save();
 
-    ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
 
-    ctx.globalAlpha = 0.45;
-    ctx.strokeStyle = fill;
-    ctx.lineWidth = 12;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    drawPolyline(ctx, riverLine);
-    ctx.stroke();
+  drawPolyline(ctx, path);
 
-    ctx.globalAlpha = 1;
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = 5;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    drawPolyline(ctx, riverLine);
-    ctx.stroke();
+  ctx.globalAlpha = 0.45;
+  ctx.strokeStyle = "#71AFCC";
+  ctx.lineWidth = coast ? 22 : 12;
+  ctx.stroke();
 
-    ctx.restore();
-  }
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = "#337EAB";
+  ctx.lineWidth = coast ? 8 : 5;
+  ctx.stroke();
+
+  ctx.restore();
 }
