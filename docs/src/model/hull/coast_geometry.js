@@ -171,7 +171,13 @@ function boundaryCurveFromIndices(poly, indices) {
   return dedupePoints(out, 1e-6);
 }
 
-function buildOuterBoundaryCoastCurve({ outerBoundary, waterModel, waterIntent, centre }) {
+function buildOuterBoundaryCoastCurve({
+  outerBoundary,
+  waterModel,
+  waterIntent,
+  centre,
+  dock,
+  }) {
   if (!Array.isArray(outerBoundary) || outerBoundary.length < 3) {
     return { ok: false, reason: "missing_outer_boundary" };
   }
@@ -213,6 +219,29 @@ function buildOuterBoundaryCoastCurve({ outerBoundary, waterModel, waterIntent, 
     indices = [wrapIndex(seedIndex - 1, outerBoundary.length), seedIndex, wrapIndex(seedIndex + 1, outerBoundary.length)];
   }
 
+  if (dock) {
+  const edge = nearestBoundaryEdgeIndex(
+    outerBoundary,
+    dock
+  );
+
+  const count = Math.min(
+    outerBoundary.length,
+    Math.max(4, indices.length)
+  );
+
+  const first =
+    edge - Math.floor((count - 2) / 2);
+
+  indices = Array.from(
+    { length: count },
+    (_, i) =>
+      wrapIndex(first + i, outerBoundary.length)
+  );
+
+  seedIndex = edge;
+  seedSource = "dockVertex";
+}
   const curve = boundaryCurveFromIndices(outerBoundary, indices);
   if (!Array.isArray(curve) || curve.length < 2) {
     return { ok: false, reason: "coast_curve_too_short" };
@@ -229,7 +258,14 @@ function buildOuterBoundaryCoastCurve({ outerBoundary, waterModel, waterIntent, 
   };
 }
 
-export function buildCoastGeometry({ waterModel, outerBoundary, waterIntent, cx, cy }) {
+export function buildCoastGeometry({
+  waterModel,
+  outerBoundary,
+  waterIntent,
+  cx,
+  cy,
+  dock,
+}) {
   if (!waterModel || waterModel.kind !== "coast") return null;
 
   const centre = Number.isFinite(cx) && Number.isFinite(cy) ? { x: cx, y: cy } : null;
@@ -238,6 +274,7 @@ export function buildCoastGeometry({ waterModel, outerBoundary, waterIntent, cx,
     waterModel,
     waterIntent,
     centre,
+    dock,
   });
 
   const fallbackCurve =
