@@ -93,7 +93,9 @@ export function runRoadGraphAndBlocksStage({
         intentId
       );
     }
-
+    if (intentId === "plaza_docks") {
+      pl.nodeKindB = "dock";
+    }
     polylines.push(pl);
   }
 
