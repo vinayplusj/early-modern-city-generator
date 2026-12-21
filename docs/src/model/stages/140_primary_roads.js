@@ -368,6 +368,7 @@ export function runPrimaryRoadsStage({
       }
     }
 
+    const inward = role === "gate";
     let best = null;
 
     for (const id of candidates) {
