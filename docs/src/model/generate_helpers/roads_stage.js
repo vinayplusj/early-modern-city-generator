@@ -1,89 +1,35 @@
 // docs/src/model/generate_helpers/roads_stage.js
 //
-// Road polyline assembly (inputs only; does not mutate global state).
+// Primary road intents and secondary road generation.
 
 import { closestPointOnPolyline } from "../../geom/poly.js";
 import { clamp, lerp, dist } from "../../geom/primitives.js";
-export function buildRoadIntents({
-  rng,
-  gatesWarped,
-  squareCentre,
-  citCentre,
-  ring,
-  ring2,
-  newTown,
-  roadEps,
-}) {
-  const intents = [];
 
-  // Secondary roads (legacy generator returns arrays of points)
-  const secondaryRoads = generateSecondaryRoads(rng, gatesWarped, ring, ring2);
+export function buildPrimaryRoadIntents(
+  anchors
+) {
+  const intents = [
+    {
+      intentId: "gate_plaza",
+      from: "gate",
+      to: "plaza",
+    },
+    {
+      intentId: "plaza_citadel",
+      from: "plaza",
+      to: "citadel",
+    },
+  ];
 
-  // IMPORTANT:
-  // Primary roads are now generated in Stage 140 (routed on the Voronoi graph),
-  // so Stage 170 should not add Euclidean primary segments here.
-  // Secondary roads
-  for (const r of secondaryRoads || []) {
-    if (!r || r.length < 2) continue;
+  if (anchors.docks != null) {
     intents.push({
-      a: r[0],
-      b: r[r.length - 1],
-      kind: "secondary",
-      width: 1.25,
-      nodeKindA: "junction",
-      nodeKindB: "junction",
+      intentId: "plaza_docks",
+      from: "plaza",
+      to: "docks",
     });
   }
 
-  // New Town streets
-  if (newTown && newTown.streets) {
-    for (const seg of newTown.streets) {
-      if (!seg || seg.length < 2) continue;
-      intents.push({
-        a: seg[0],
-        b: seg[seg.length - 1],
-        kind: "secondary",
-        width: 1.0,
-        nodeKindA: "junction",
-        nodeKindB: "junction",
-      });
-    }
-
-    // New Town main avenue: route into the city via the ring, then to the square
-    if (newTown.mainAve && ring) {
-      const entry = closestPointOnPolyline(newTown.mainAve[0], ring);
-
-      intents.push({
-        a: newTown.mainAve[0],
-        b: entry,
-        kind: "primary",
-        width: 2.0,
-        nodeKindA: "junction",
-        nodeKindB: "junction",
-      });
-
-      intents.push({
-        a: entry,
-        b: squareCentre,
-        kind: "primary",
-        width: 2.2,
-        nodeKindA: "junction",
-        nodeKindB: "square",
-      });
-    } else if (newTown.mainAve) {
-      // Fallback: represent the main avenue as a single intent between endpoints.
-      intents.push({
-        a: newTown.mainAve[0],
-        b: newTown.mainAve[newTown.mainAve.length - 1],
-        kind: "primary",
-        width: 2.0,
-        nodeKindA: "junction",
-        nodeKindB: "junction",
-      });
-    }
-  }
-
-  return { intents, secondaryRoadsLegacy: secondaryRoads, roadEps };
+  return intents;
 }
 
 export function generateSecondaryRoads(rng, gates, ring1, ring2) {
@@ -123,11 +69,4 @@ export function generateSecondaryRoads(rng, gates, ring1, ring2) {
   }
 
   return secondary;
-}
-
-
-export function routeGateToSquareViaRing(gate, ring, squareCentre) {
-  if (!ring || ring.length < 3) return [gate, squareCentre];
-  const a = closestPointOnPolyline(gate, ring);
-  return [gate, a, squareCentre];
 }
