@@ -7,7 +7,8 @@
 // - Weight function controls cost (distance, water penalties, citadel avoidance, etc.).
 //
 // Exports:
-// - dijkstra({ graph, startNode, goalNode, weightFn, blockedEdgeIds })
+// - dijkstra(args) returns the node path.
+// - dijkstraRoute(args) returns nodes and selected edges.
 // - pathNodesToPolyline({ graph, nodePath })
 //
 // Determinism invariants:
@@ -43,9 +44,15 @@ function makeBlockedSet(blockedEdgeIds) {
  * @param {number} args.goalNode
  * @param {(edgeId:number, fromNode:number, toNode:number)=>number} args.weightFn
  * @param {Array<number>|Set<number>|null} args.blockedEdgeIds
- * @returns {Array<number>|null} nodePath (inclusive start..goal), or null if unreachable
+ * @returns {{nodePath:number[], edgeIds:number[]}|null}
  */
-export function dijkstra({ graph, startNode, goalNode, weightFn, blockedEdgeIds = null }) {
+export function dijkstraRoute({
+  graph,
+  startNode,
+  goalNode,
+  weightFn,
+  blockedEdgeIds = null,
+  }) {
   assertGraph(graph);
 
   const n = graph.nodes.length;
@@ -167,20 +174,36 @@ export function dijkstra({ graph, startNode, goalNode, weightFn, blockedEdgeIds 
     return null;
   }
 
-  // Reconstruct path
-  const path = [];
+  const nodePath = [goalNode];
+  const edgeIds = [];
+
   let cur = goalNode;
-  path.push(cur);
 
   while (cur !== startNode) {
     const p = prevNode[cur];
-    if (p < 0) return null;
+    const e = prevEdge[cur];
+
+    if (p < 0 || e < 0) {
+      return null;
+    }
+
+    edgeIds.push(e);
+    nodePath.push(p);
+
     cur = p;
-    path.push(cur);
   }
 
-  path.reverse();
-  return path;
+  nodePath.reverse();
+  edgeIds.reverse();
+
+  return {
+    nodePath,
+    edgeIds,
+  };
+}
+
+export function dijkstra(args) {
+  return dijkstraRoute(args)?.nodePath ?? null;
 }
 
 /**
