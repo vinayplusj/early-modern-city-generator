@@ -553,17 +553,28 @@ export const PIPELINE_STAGES = [
       if (!anchors.plaza) throw new Error("[EMCG] Stage 140 missing anchors.plaza.");
       if (!anchors.citadel) throw new Error("[EMCG] Stage 140 missing anchors.citadel.");
 
-      ctx.state.primaryRoads = runPrimaryRoadsStage({
-        ctx,
-        graph: routingMesh.graph,
-        waterModel: ctx.state.waterModel,
-        anchors,
-        waterKind: env.waterKind,
-        primaryGateWarped: fortGeom.primaryGateWarped || null,
-        gatesWarped: fortGeom.gatesWarped || [],
-        gatePortals: ctx.state.gatePortals || [],
-        boundaryExits: ctx.state.boundaryExits || [],
-      }).primaryRoads;
+      ctx.state.primaryRouting =
+        runPrimaryRoadsStage({
+          ctx,
+
+          graph: routingMesh.graph,
+
+          waterModel:
+            ctx.state.waterModel,
+
+          anchors,
+
+          waterKind: env.waterKind,
+
+          primaryGateWarped:
+            fortGeom.primaryGateWarped,
+
+          gatePortals:
+            ctx.state.gatePortals,
+
+          boundaryExits:
+            ctx.state.boundaryExits,
+        });
     },
   },
 
@@ -646,7 +657,8 @@ export const PIPELINE_STAGES = [
 
       const routingMesh = ctx.state.routingMesh;
       const anchors = ctx.state.anchors;
-      const primaryRoads = ctx.state.primaryRoads;
+      const primaryRouting =
+        ctx.state.primaryRouting;
       const districts = ctx.state.districts;
       const wards = ctx.state.wards;
       const fortGeom = ctx.state.fortGeometryWarped;
@@ -656,7 +668,11 @@ export const PIPELINE_STAGES = [
       if (!routingMesh) throw new Error("[EMCG] Stage 170 requires ctx.state.routingMesh (Stage 70 output).");
       if (!routingMesh.graph) throw new Error("[EMCG] Stage 170 missing routingMesh.graph.");
       if (!anchors) throw new Error("[EMCG] Stage 170 requires ctx.state.anchors (Stage 60 output).");
-      if (!primaryRoads) throw new Error("[EMCG] Stage 170 requires ctx.state.primaryRoads (Stage 140 output).");
+      if (!primaryRouting) {
+        throw new Error(
+          "[170] Missing primary routing"
+        );
+      }
       if (!districts) throw new Error("[EMCG] Stage 170 requires ctx.state.districts (Stage 90 output).");
       if (!wards) throw new Error("[EMCG] Stage 170 requires ctx.state.wards (Stage 50 output).");
       if (!fortGeom) throw new Error("[EMCG] Stage 170 requires ctx.state.fortGeometryWarped (Stage 120 output).");
@@ -670,7 +686,7 @@ export const PIPELINE_STAGES = [
         anchors,
         waterKind: env.waterKind,
         rng: env.rng.global,
-        primaryRoads,
+        primaryRouting,
         gatesWarped: fortGeom.gatesWarped,
         ring: rings.ring,
         ring2: rings.ring2,
@@ -707,7 +723,8 @@ export const PIPELINE_STAGES = [
       const wards = ctx.state.wards;
       const routingMesh = ctx.state.routingMesh;
       const anchors = ctx.state.anchors;
-      const primaryRoads = ctx.state.primaryRoads;
+      const primaryRoads =
+        ctx.state.primaryRouting.primaryRoads;
 
       if (!wards) throw new Error("[EMCG] Stage 900 requires ctx.state.wards (Stage 50 output).");
       if (!routingMesh) throw new Error("[EMCG] Stage 900 requires ctx.state.routingMesh (Stage 70 output).");
@@ -724,7 +741,7 @@ export const PIPELINE_STAGES = [
         vorGraph: routingMesh.graph,
         waterModel: ctx.state.waterModel,
       
-        primaryRoads: primaryRoads ?? null,
+        primaryRoads,
       
         anchors,
         gates: ctx.state.fortGeometryWarped?.gatesWarped ?? null,
