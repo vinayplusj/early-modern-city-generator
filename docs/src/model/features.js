@@ -7,7 +7,6 @@
 // - generateFootprint
 // - generateBastionedWall
 // - pickGates
-// - generateRoadsToCentre
 // - makeRavelin
 // - minDistPointToPoly
 // - bastionAngularOffset
@@ -296,10 +295,6 @@ export function pickGates(rng, wallBase, gateSpec, bastionCount) {
   }
 
   return gates;
-}
-
-export function generateRoadsToCentre(gates, centre) {
-  return (gates || []).map(g => [g, centre]);
 }
 
 // ---------- Misc helpers ----------
