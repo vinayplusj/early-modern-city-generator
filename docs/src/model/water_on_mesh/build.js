@@ -78,6 +78,7 @@ export function buildWaterOnMesh({
   cityMesh,
   boundaryBinding,
   coastGeometry,
+  dock = null,
   waterModel,
 
   // Optional overrides (kept for compatibility)
@@ -124,7 +125,9 @@ export function buildWaterOnMesh({
     riverEdgeIds: [],
     shorelineEdgeIds: [],
   };
-
+  if (dock) {
+    out.dockVertexId = dock.vertexId;
+  }
   // Coast follows the exterior CityMesh boundary.
   if (wm.kind === "coast") {
     const coast = bindCoast(
@@ -152,6 +155,7 @@ export function buildWaterOnMesh({
     );
 
     const path = routeRiverOnMesh({
+      dock,
       graph,
       cityMesh,
       boundaryBinding,
@@ -159,7 +163,7 @@ export function buildWaterOnMesh({
       dijkstra,
       pathNodesToPolyline,
     });
-
+    if (!path) return null;
     out.riverOnMesh = path.polyline;
 
     out.riverEdgeIds = path.usedEdgeIds;
