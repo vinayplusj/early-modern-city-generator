@@ -86,18 +86,56 @@ export function pushAwayFromWall(wallPoly, p, minClear, centreHint) {
  */
 export function enforceMinSeparation(a, b, minSep) {
   if (!a || !b) return { a, b };
-  if (!Number.isFinite(minSep) || minSep <= 0) return { a, b };
+
+  if (!Number.isFinite(minSep) || minSep <= 0) {
+    return { a, b };
+  }
 
   const v = sub(b, a);
   const d = Math.hypot(v.x, v.y);
 
-  if (!Number.isFinite(d) || d >= minSep) return { a, b };
+  const min2 = minSep * minSep;
 
-  const dir = (d <= 1e-9) ? { x: 1, y: 0 } : { x: v.x / d, y: v.y / d };
+  const farEnough = v =>
+    v.x * v.x + v.y * v.y >= min2;
+
+  if (!Number.isFinite(d) || farEnough(v)) {
+    return { a, b };
+  }
+
+  const dir = d === 0
+    ? { x: 1, y: 0 }
+    : {
+        x: v.x / d,
+        y: v.y / d,
+      };
+
+  const move = delta => ({
+    a: add(a, mul(dir, -delta)),
+    b: add(b, mul(dir, delta)),
+  });
+
   const delta = (minSep - d) * 0.5;
 
-  return {
-    a: add(a, mul(dir, -delta)),
-    b: add(b, mul(dir, +delta)),
-  };
+  const pair = move(delta);
+
+  if (farEnough(sub(pair.b, pair.a))) {
+    return pair;
+  }
+
+  // Repeat from the original points if
+  // rounding reduced the separation.
+
+  const scale = Math.max(
+    1,
+    minSep,
+    Math.abs(a.x),
+    Math.abs(a.y),
+    Math.abs(b.x),
+    Math.abs(b.y)
+  );
+
+  return move(
+    delta + 4 * Number.EPSILON * scale
+  );
 }
