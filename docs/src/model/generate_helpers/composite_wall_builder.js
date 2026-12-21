@@ -172,6 +172,16 @@ export function planCompositeWall(
   polys,
   minGap = 3
 ) {
+  return composeWall(
+    prepareCurtain(curtain, minGap),
+    polys
+  );
+}
+
+function prepareCurtain(
+  curtain,
+  minGap = 3
+) {
   const r = Array.from(curtain ?? []);
 
   // Accept an explicitly closed input ring.
@@ -199,7 +209,13 @@ export function planCompositeWall(
         Math.max(0, Math.trunc(minGap))
       )
     : 3;
+  return { r, n, gap };  
+}
 
+function composeWall(
+    { r, n, gap },
+    polys
+  ) {
   const candidates = [];
   const kept = [];
   const rejected = [];
@@ -438,13 +454,16 @@ export function planBastionLayout(
 
   const targetN = soft.targetN;
 
-  // Generate the existing 4.9A layout.
-
-  const base = planCompositeWall(
+  const prepared = prepareCurtain(
     curtain,
-    original,
     gap
   );
+  
+  const {
+    r,
+    n,
+    gap: pad,
+  } = prepared;
 
   // A layout requires a valid placement
   // profile and outer hull.
@@ -455,17 +474,20 @@ export function planBastionLayout(
     !Array.isArray(hull) ||
     hull.length < 3
   ) {
-    const plain = planCompositeWall(
-      curtain,
-      [],
-      gap
+    const plain = composeWall(
+      prepared,
+      []
     );
 
     plain.audit.density = {
       targetN,
       shortfall: targetN,
       source: "curtain",
-
+      originalEvaluated: false,
+      originalCount: null,
+      originalInputCount: null,
+      originalRejected: null,
+      clearanceFailures: null,
       reason: targetN
         ? "missing_placement_or_hull"
         : "zero_target",
@@ -473,14 +495,6 @@ export function planBastionLayout(
 
     return plain;
   }
-
-  const r = curtain.slice();
-
-  if (dist2(r[0], r.at(-1)) === 0) {
-    r.pop();
-  }
-
-  const n = r.length;
 
   const reserve = Math.max(
     inset,
@@ -521,36 +535,14 @@ export function planBastionLayout(
     ) % n;
   }
 
-  // Retain the original layout only if
-  // its bastions satisfy hull clearance.
-
-  const clearanceFailures = [];
+  let best = null;
+  let chosen = null;
   
-  base.bastions.forEach((b, j) => {
-    if (!fitsInsideHull(b, hull, reserve)) {
-      clearanceFailures.push(
-        base.audit.accepted[j].bi
-      );
-    }
-  });
-  
-  const safe =
-    clearanceFailures.length === 0;
-
-  let best =
-    safe &&
-    base.bastions.length > 0 &&
-    base.bastions.length <= targetN
-      ? base
-      : null;
-
-  let chosen = {
-    source: "original",
-  };
-
   const limit =
-    1 + (soft.reinsertBudget ?? 0);
-
+    1 + Math.max(
+      0,
+      soft.reinsertBudget | 0
+    );
   let trials = 0;
   for (let t = 0; t < limit; t++) {
     if (best?.bastions.length === targetN) {
@@ -648,8 +640,6 @@ export function planBastionLayout(
           // Reserve the interval only after
           // the candidate has passed validation.
 
-          const pad = base.audit.gap;
-
           for (
             let x = -pad;
             x <= span + pad;
@@ -680,11 +670,9 @@ export function planBastionLayout(
     }
 
     // Run the complete 4.9A validation.
-
-    const trial = planCompositeWall(
-      r,
-      polys,
-      gap
+    const trial = composeWall(
+      prepared,
+      polys
     );
 
     if (
@@ -703,6 +691,44 @@ export function planBastionLayout(
     }
   }  
 
+let base = null;
+let clearanceFailures = null;
+
+if (best.bastions.length < targetN) {
+  const polys =
+    typeof original === "function"
+      ? original()
+      : original;
+
+  base = composeWall(
+    prepared,
+    polys
+  );
+
+  clearanceFailures = [];
+
+  base.bastions.forEach((b, j) => {
+    if (!fitsInsideHull(b, hull, reserve)) {
+      clearanceFailures.push(
+        base.audit.accepted[j].bi
+      );
+    }
+  });
+
+  if (
+    clearanceFailures.length === 0 &&
+    base.bastions.length > 0 &&
+    base.bastions.length >=
+      best.bastions.length &&
+    base.bastions.length <= targetN
+  ) {
+    best = base;
+
+    chosen = {
+      source: "original",
+    };
+  }
+}  
     const minimumN = Math.ceil(
     targetN * (soft.minFinalRatio ?? 1)
   );
@@ -716,12 +742,17 @@ export function planBastionLayout(
     pitch,
     reserve,
 
-    originalCount: base.bastions.length,
+    originalEvaluated:
+      base !== null,
+    
+    originalCount:
+      base?.bastions.length ?? null,
+    
     originalInputCount:
-      base.audit.inputCount,
+      base?.audit.inputCount ?? null,
     
     originalRejected:
-      base.audit.rejected,
+      base?.audit.rejected ?? null,
     
     clearanceFailures,
     shortfall:
