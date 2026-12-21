@@ -24,6 +24,7 @@ import { makeGraphViewFromCityMesh } from "../mesh/city_mesh/city_mesh_graph_vie
 import {
   WARD_MESH_EPS,
 } from "../mesh/voronoi_planar_graph/util.js";
+import { dockPlans } from "./docks.js";
 
 function writeMeshToCtx(ctx, graph, waterModel) {
   if (!ctx) return;
@@ -120,30 +121,46 @@ export function runRoutingMeshStage({
       outerBoundary,
     });
 
-  // 6. Establish canonical coastal geometry.
-
-  const coastGeometry = buildCoastGeometry({
-    waterModel,
-    outerBoundary,
-
-    waterIntent: ctx.state.waterIntent,
-
-    cx,
-    cy,
-  });
-
-  // 7. Bind water to existing CityMesh edges.
-
-  waterModel = buildWaterOnMesh({
+  // 6. Select the dock before binding water.
+  
+  let coastGeometry;
+  
+  for (const dock of dockPlans(
+    ctx,
     graph,
     cityMesh,
-    boundaryBinding,
-    coastGeometry,
-    waterModel,
-
-    params: ctx.params,
-  });
-
+    waterModel
+  )) {
+    coastGeometry = buildCoastGeometry({
+      waterModel,
+      outerBoundary,
+  
+      waterIntent: ctx.state.waterIntent,
+  
+      cx,
+      cy,
+  
+      dock: dock && graph.nodes[dock.vertexId],
+    });
+  
+    // 7. Bind water through the selected dock.
+  
+    const bound = buildWaterOnMesh({
+      graph,
+      cityMesh,
+      boundaryBinding,
+      coastGeometry,
+      waterModel,
+      dock,
+  
+      params: ctx.params,
+    });
+  
+    if (!bound) continue;
+  
+    waterModel = bound;
+    break;
+  }
   // 8. Apply identical water classification
   // to both graph representations.
 
