@@ -12,6 +12,9 @@
 // - Endpoint selection preserves river banks.
 // - The final mesh topology remains unchanged.
 
+import {
+  buildPrimaryRoadIntents,
+} from "../generate_helpers/roads_stage.js";
 import { snapPointToGraph } from "../mesh/voronoi_planar_graph/snap.js";
 import {
   dijkstraRoute,
@@ -124,7 +127,6 @@ export function runPrimaryRoadsStage({
   anchors,
   waterKind,
   primaryGateWarped,
-  gatesWarped,
   gatePortals,
   boundaryExits,
 }) {
@@ -155,31 +157,54 @@ export function runPrimaryRoadsStage({
     maxSnapDist: 40,
     splitEdges: false,
   };  
-  const gateForRoad = (isFinitePoint(primaryGateWarped))
-    ? primaryGateWarped
-    : (Array.isArray(gatesWarped) && isFinitePoint(gatesWarped[0]) ? gatesWarped[0] : null);
-  const primaryGateId =
-    Array.isArray(gatesWarped) &&
-    isFinitePoint(primaryGateWarped)
-      ? gatesWarped.findIndex(g =>
-          isFinitePoint(g) &&
-          Math.hypot(g.x - primaryGateWarped.x, g.y - primaryGateWarped.y) <= 1e-6
-        )
-      : -1;
+  const gateForRoad = primaryGateWarped;
 
-  const primaryGatePortal =
-    Array.isArray(gatePortals) &&
-    primaryGateId >= 0 &&
-    primaryGateId < gatePortals.length
-      ? gatePortals[primaryGateId]
-      : null;
+  const gateId =
+    ctx.state.gateAuthority?.primaryGateId;
 
-  const primaryBoundaryExit =
-    Array.isArray(boundaryExits) &&
-    primaryGateId >= 0 &&
-    primaryGateId < boundaryExits.length
-      ? boundaryExits[primaryGateId]
-      : null;  
+  const portals = gatePortals.filter(
+    p => p.gateId === gateId
+  );
+
+  const exits = boundaryExits.filter(
+    e => e.gateId === gateId
+  );
+
+  const [primaryGatePortal] = portals;
+
+  const [primaryBoundaryExit] = exits;
+
+  const matchesGate = p =>
+    isFinitePoint(p) &&
+    Math.hypot(
+      p.x - gateForRoad.x,
+      p.y - gateForRoad.y
+    ) <= 1e-6;
+
+  if (
+    !Number.isInteger(gateId) ||
+    !isFinitePoint(gateForRoad) ||
+
+    portals.length !== 1 ||
+    exits.length !== 1 ||
+
+    primaryBoundaryExit.portalGateId !==
+      gateId ||
+
+    !Number.isInteger(
+      primaryBoundaryExit.exitId
+    ) ||
+
+    !matchesGate(primaryGatePortal.point) ||
+
+    !matchesGate(
+      primaryBoundaryExit.sourcePoint
+    )
+  ) {
+    throw new Error(
+      "[140] Invalid primary gate, portal or exit"
+    );
+  }
   
   // Apply edge flags before choosing routes.
   applyDeterministicEdgeFlags({
@@ -276,9 +301,23 @@ export function runPrimaryRoadsStage({
     docks: null,
   };
 
-  const primaryRoadsMeta = [];
+  const intents =
+    buildPrimaryRoadIntents(anchors);
 
-    function addRoad(intentId, role, point) {
+  const byIntent = Object.create(null);
+
+  function routeIntent({
+    intentId,
+    from,
+    to,
+  }) {
+    const inward = from === "gate";
+
+    const role = inward ? from : to;
+
+    const point = inward
+      ? gateForRoad
+      : anchors[role];
     if (!isFinitePoint(point)) {
       throw new Error(
         "[140] Missing anchor for " + intentId
@@ -461,8 +500,8 @@ export function runPrimaryRoadsStage({
     const road = {
       intentId,
 
-      from: inward ? role : "plaza",
-      to: inward ? "plaza" : role,
+      from,
+      to,
 
       fromPoint:
         inward ? point : anchors.plaza,
@@ -479,13 +518,12 @@ export function runPrimaryRoadsStage({
         graph,
         nodePath,
       }),
-
       portalGateId: inward
-        ? primaryGatePortal?.gateId ?? null
+        ? primaryGatePortal.gateId
         : null,
 
       boundaryExitId: inward
-        ? primaryBoundaryExit?.exitId ?? null
+        ? primaryBoundaryExit.exitId
         : null,
 
       water,
@@ -526,48 +564,62 @@ export function runPrimaryRoadsStage({
 
     snappedNodes[role] = id;
 
-    primaryRoadsMeta.push(road);
+    return road;
   }
 
-    addRoad(
-    "gate_plaza",
-    "gate",
-    gateForRoad
-  );
+  const primaryRoadsMeta =
+    intents.map(intent => {
+      const road = routeIntent(intent);
 
-  addRoad(
-    "plaza_citadel",
-    "citadel",
-    anchors.citadel
-  );
+      const {
+        intentId,
+        from,
+        to,
+      } = intent;
 
-  if (anchors.docks != null) {
-    addRoad(
-      "plaza_docks",
-      "docks",
-      anchors.docks
-    );
-  }
+      if (
+        byIntent[intentId] ||
 
-  const primaryRoads =
-    primaryRoadsMeta.map(
-      road => road.polyline
-    );
+        road.intentId !== intentId ||
 
-  if (ctx?.state) {
-    ctx.state.primaryRoadsMeta = Array.isArray(primaryRoadsMeta) ? primaryRoadsMeta : [];
-    ctx.state.primaryRoadsSnappedNodes = snappedNodes || { gate: null, plaza: null, citadel: null, docks: null };
-    ctx.state.primaryRoadsGateForRoad = gateForRoad || null;
-    ctx.state.primaryGatePortal = primaryGatePortal || null;
-    ctx.state.primaryBoundaryExit = primaryBoundaryExit || null;
-  }
+        road.from !== from ||
+        road.to !== to ||
+
+        road.startNode !==
+          snappedNodes[from] ||
+
+        road.goalNode !==
+          snappedNodes[to]
+      ) {
+        throw new Error(
+          "[140] Invalid road intent " +
+          intentId
+        );
+      }
+
+      byIntent[intentId] = road;
+
+      return road;
+    });
 
   return {
-    primaryRoads,
+    intents,
+
+    byIntent,
+
     primaryRoadsMeta,
-    gateForRoad,
+
+    primaryRoads:
+      primaryRoadsMeta.map(
+        r => r.polyline
+      ),
+
     snappedNodes,
-    primaryGatePortal: primaryGatePortal || null,
-    primaryBoundaryExit: primaryBoundaryExit || null,
+
+    gateForRoad,
+
+    primaryGatePortal,
+
+    primaryBoundaryExit,
   };
 }
