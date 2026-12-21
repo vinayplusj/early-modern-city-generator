@@ -163,17 +163,13 @@ export function deriveBastionPlacementFromCurtain({
   warpFortParams,
   warpOutworks,
   targetN,
-  bastionNDesired,
-  wantCCW,
-  bastionPolysUsed,
-  buildPentBastion = buildPentBastionAtSampleIndex,
   warpDebugEnabled,
 }) {
-  let bastionPlacement = null;
-  let bastionsBuiltFromMaxima = false;
 
   if (!(outerHullLoop && Array.isArray(wallCurtainForDraw) && wallCurtainForDraw.length >= 8)) {
-    return { bastionPlacement, bastionsBuiltFromMaxima, bastionPolysUsed };
+    return {
+      bastionPlacement: null,
+    };
   }
 
   const sampleStep =
@@ -262,7 +258,7 @@ export function deriveBastionPlacementFromCurtain({
 
   const localSpacingByK = computeLocalSpacingByMaxima(maxima, totalLen);
 
-  bastionPlacement = {
+  const bastionPlacement = {
     curtainPtsS,
     sArr,
     clearance,
@@ -276,36 +272,13 @@ export function deriveBastionPlacementFromCurtain({
     maxima,
   };
 
-  if (warpOutworks) warpOutworks.bastionPlacement = bastionPlacement;
-  if (warpOutworks) warpOutworks.bastionsBuiltFromMaxima = bastionsBuiltFromMaxima;
-
-  if (bastionPlacement?.maxima?.length && bastionNDesired > 0) {
-    const maximaTop = selectTopMaxima(bastionPlacement.maxima, bastionNDesired);
-
-    const built = maximaTop
-      .map(m => m.i)
-      .filter(k => Number.isFinite(k) && k >= 0 && k < bastionPlacement.curtainPtsS.length)
-      .map(k => buildPentBastion({
-        k,
-        placement: bastionPlacement,
-        cx,
-        cy,
-        wantCCW,
-        shoulderSpanToTip: ctx?.params?.warpFort?.bastionShoulderSpanToTip,
-        outerHullLoop,
-      }));
-
-    if (built.length > 0) {
-      bastionPolysUsed.length = 0;
-      for (const poly of built) bastionPolysUsed.push(poly);
-
-      bastionsBuiltFromMaxima = true;
-      if (warpOutworks) warpOutworks.bastionsBuiltFromMaxima = true;
-      if (warpOutworks) warpOutworks.bastionsBuiltCount = built.length;
-    }
+  if (warpOutworks) {
+    warpOutworks.bastionPlacement =
+      bastionPlacement;
   }
-
-  return { bastionPlacement, bastionsBuiltFromMaxima, bastionPolysUsed };
+  return {
+    bastionPlacement,
+  };
 }
 
 export function warpBastionPolysThroughFields({
@@ -368,12 +341,56 @@ export function prepareBastionCandidates({
   wallCurtainForDraw,
   curtainMinField,
   outerHullLoop,
-  bastionPolysUsed,
+  bastionPolys,
+  bastionNDesired,
+  bastionPlacement,
   bastionOuterInset,
-  bastionsBuiltFromMaxima,
+  margin,
+  buildPentBastion = buildPentBastionAtSampleIndex,
   wantCCW,
   warpDebugEnabled,
 }) {
+  const {
+    x: cx,
+    y: cy,
+  } = centrePt;
+  
+  const maximaTop = selectTopMaxima(
+    bastionPlacement.maxima,
+    bastionNDesired
+  );
+  
+  const built = maximaTop
+    .map(m => m.i)
+    .filter(k =>
+      Number.isFinite(k) &&
+      k >= 0 &&
+      k < bastionPlacement.curtainPtsS.length
+    )
+    .map(k => buildPentBastion({
+      k,
+      placement: bastionPlacement,
+      cx,
+      cy,
+      wantCCW,
+  
+      shoulderSpanToTip:
+        ctx?.params?.warpFort
+          ?.bastionShoulderSpanToTip,
+  
+      outerHullLoop,
+    }));
+  
+  const bastionsBuiltFromMaxima =
+    built.length > 0;
+  
+  const bastionPolysUsed =
+    bastionsBuiltFromMaxima
+      ? built
+      : (bastionPolys ?? []).slice(
+          0,
+          bastionNDesired
+        );
   let bastionPolysWarpedSafe =
     warpBastionPolysThroughFields({
       warpOutworks,
@@ -415,13 +432,6 @@ export function prepareBastionCandidates({
           warpOutworksForBastions,
       });
   }
-
-  const margin =
-    Number.isFinite(
-      warpOutworks?.clampMaxMargin
-    )
-      ? warpOutworks.clampMaxMargin
-      : 10;
 
   const K =
     Number.isFinite(
@@ -470,7 +480,7 @@ export function prepareBastionCandidates({
 
   return {
     candidates: slid.bastionPolysOut,
-    margin,
+    bastionsBuiltFromMaxima,
   };
 }
 
@@ -478,7 +488,7 @@ export function resolveCompositeWallForDraw({
   ctx,
   warpDebugEnabled,
   wallCurtainForDraw,
-  bastionPolysWarpedSafe,
+  buildOriginal,
   cx,
   densityOptions,
   compositeDebugOnlyEast = true,
@@ -489,8 +499,9 @@ export function resolveCompositeWallForDraw({
     audit,
   } = planBastionLayout(
     wallCurtainForDraw,
-    bastionPolysWarpedSafe,
-    ctx?.params?.warpFort?.bastionCompositeGapSamples,
+    buildOriginal,
+    ctx?.params?.warpFort
+      ?.bastionCompositeGapSamples,
     densityOptions
   );
 
