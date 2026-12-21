@@ -95,19 +95,36 @@ function syncDockControl() {
 
 let model = null;
 
-function computeViewTransform(canvasW, canvasH) {
-  const modelW = MODEL_SPACE.width;
-  const modelH = MODEL_SPACE.height;
-
-  const scale = Math.min(
-    canvasW / modelW,
-    canvasH / modelH
-  );
-
-  return {
-    scale,
-    tx: (canvasW - modelW * scale) * 0.5,
-    ty: (canvasH - modelH * scale) * 0.5,
+function computeViewTransform(
+    canvasW,
+    canvasH,
+    boundary
+  ) {
+    const pad = 12;
+  
+    let left = 0;
+    let top = 0;
+  
+    let right = MODEL_SPACE.width;
+    let bottom = MODEL_SPACE.height;
+  
+    for (const p of boundary) {
+      left = Math.min(left, p.x - pad);
+      top = Math.min(top, p.y - pad);
+  
+      right = Math.max(right, p.x + pad);
+      bottom = Math.max(bottom, p.y + pad);
+    }
+  
+    const scale = Math.min(
+      canvasW / (right - left),
+      canvasH / (bottom - top)
+    );
+  
+    return {
+      scale,
+      tx: (canvasW - (left + right) * scale) / 2,
+      ty: (canvasH - (top + bottom) * scale) / 2,
   };
 }
 
@@ -115,7 +132,11 @@ function renderCurrentModel() {
   if (!model) return;
 
   const { w, h } = resizeCanvasToDevicePixels();
-  const view = computeViewTransform(w, h);
+  const view = computeViewTransform(
+    w,
+    h,
+    model.outerBoundary
+  );
 
   ctx.save();
 
