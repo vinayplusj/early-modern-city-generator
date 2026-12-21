@@ -283,12 +283,14 @@ export function runWarpFieldStage({
   };
 
   warpWall.compositeAudit = audit;
-	warpOutworks.bastionsBuiltFromMaxima =
-	  audit.density.source === "original" &&
-	  fromMaxima;
-	
-	warpOutworks.bastionsBuiltCount =
-	  audit.inputCount;
+
+  if (warpOutworks && bastionPlacement) {
+    warpOutworks.bastionsBuiltFromMaxima =
+      audit.density.source === "original" &&
+      fromMaxima;
+
+    warpOutworks.bastionsBuiltCount =
+      audit.inputCount;
 
     bastionPlacement.final = {
       candidates: audit.inputCount,
