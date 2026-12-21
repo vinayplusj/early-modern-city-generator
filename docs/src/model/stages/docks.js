@@ -14,18 +14,26 @@
 // This is safer than publishing a bad dock anchor.
 
 import {
-  add,
-  mul,
-  normalize,
-  clampPointToCanvas,
+  dist2,
   isFinitePoint,
 } from "../../geom/primitives.js";
 
 import {
   pointInPolyOrOn,
   supportPoint,
-  snapPointToPolyline,
 } from "../../geom/poly.js";
+
+import {
+  dijkstra,
+} from "../routing/shortest_path.js";
+
+import {
+  getPlazaSourceVertexIds,
+} from "../fields/field_sources.js";
+
+import {
+  makeMeshAccessFromCityMesh,
+} from "../fields/mesh_access_from_city_mesh.js";
 
 function inCanvas(p, width, height, pad = 10) {
   return (
@@ -61,143 +69,129 @@ function isValidDockPoint(p, {
   );
 }
 
-function tryPointAndCanvasClamp(p, geom) {
-  if (isValidDockPoint(p, geom)) return p;
-
-  const q = clampPointToCanvas(p, geom.width, geom.height, 10);
-  if (isValidDockPoint(q, geom)) return q;
-
-  return null;
-}
-
-function firstValidAlongRay({
-  origin,
-  dir,
-  geom,
-  start = 0,
-  step = 4,
-  maxSteps = 180,
-}) {
-  if (!isFinitePoint(origin) || !isFinitePoint(dir)) return null;
-
-  for (let i = 0; i <= maxSteps; i++) {
-    const d = start + i * step;
-    const p = add(origin, mul(dir, d));
-    const ok = tryPointAndCanvasClamp(p, geom);
-    if (ok) return ok;
+export function* dockPlans(ctx, graph, cityMesh, water) {
+  if (!ctx.site.hasDock || water.kind === "none") {
+    yield null;
+    return;
   }
 
-  return null;
-}
+  const s = ctx.state;
 
-function firstValidDockNearShore({
-  snapped,
-  centre,
-  primaryGateDir,
-  outerBoundary,
-  wallBase,
-  width,
-  height,
-}) {
-  const geom = { outerBoundary, wallBase, width, height };
+  const {
+    anchors,
+    outerBoundary,
+    primaryGate: gate,
+  } = s;
 
-  if (!isFinitePoint(snapped) || !isFinitePoint(centre)) return null;
+  const [plaza] = getPlazaSourceVertexIds({
+    anchors,
+    meshAccess: makeMeshAccessFromCityMesh(cityMesh),
+  });
 
-  const inwardRaw = { x: centre.x - snapped.x, y: centre.y - snapped.y };
-  const inward =
-    Math.hypot(inwardRaw.x, inwardRaw.y) > 1e-6
-      ? normalize(inwardRaw)
-      : { x: 1, y: 0 };
+  const rim = new Set(
+    cityMesh.boundaryLoops[0].vertexIds
+  );
 
-  const outwardRaw = { x: snapped.x - centre.x, y: snapped.y - centre.y };
-  const outward =
-    Math.hypot(outwardRaw.x, outwardRaw.y) > 1e-6
-      ? normalize(outwardRaw)
-      : { x: -inward.x, y: -inward.y };
+  const coast = water.kind === "coast";
 
-  const gateDir =
-    isFinitePoint(primaryGateDir) && Math.hypot(primaryGateDir.x, primaryGateDir.y) > 1e-6
-      ? normalize(primaryGateDir)
-      : outward;
+  const target = coast
+    ? supportPoint(outerBoundary, s.waterIntent.dir)
+    : gate;
 
-  // Preferred order:
-  // 1. Move inward from water. This usually finds the waterfront belt.
-  // 2. Move outward from water. This handles cases where the snap landed inside the wall.
-  // 3. Move along the primary gate axis as a deterministic fallback.
-  const candidates = [
-    firstValidAlongRay({ origin: snapped, dir: inward, geom, start: 6, step: 4, maxSteps: 180 }),
-    firstValidAlongRay({ origin: snapped, dir: outward, geom, start: 6, step: 4, maxSteps: 180 }),
-    firstValidAlongRay({ origin: snapped, dir: gateDir, geom, start: 6, step: 4, maxSteps: 180 }),
-  ];
+  const ring =
+    s.wards.fortHulls.outerHull.outerLoop;
 
-  for (const p of candidates) {
-    if (isValidDockPoint(p, geom)) return p;
+  const choices = graph.nodes
+    .filter(p =>
+      rim.has(p.id) === coast &&
+      graph.adj[p.id].length >= 3 &&
+      inCanvas(p, ctx.canvas.w, ctx.canvas.h) &&
+      outsideWall(p, ring)
+    )
+    .sort((a, b) =>
+      dist2(a, target) - dist2(b, target) ||
+      a.id - b.id
+    );
+
+  const core = graph.nodes
+    .filter(p =>
+      pointInPolyOrOn(
+        p,
+        s.wards.fortHulls.innerHull.outerLoop
+      )
+    )
+    .map(p => p.id);
+
+  for (const p of choices) {
+    const path = dijkstra({
+      graph,
+      startNode: plaza,
+      goalNode: p.id,
+
+      weightFn: (id, from, to) =>
+        rim.has(to) && to !== p.id
+          ? Infinity
+          : graph.edges[id].length,
+    });
+
+    if (path) {
+      yield {
+        vertexId: p.id,
+
+        land: new Set([
+          ...core,
+          ...path.slice(0, -1),
+        ]),
+      };
+    }
   }
 
-  return null;
+  yield null;
 }
 
 export function buildDocks({
   hasDock,
-  anchors,
-  newTown,
-  outerBoundary,
+  routingMesh,
+  wall,
   wallBase,
-  centre,
-  waterModel,
+  outerBoundary,
   width,
   height,
 }) {
-  // Invariant: return null unless a valid dock point can be placed.
   if (!hasDock) return null;
 
-  const dockPoly =
-    (newTown?.poly && newTown.poly.length >= 3) ? newTown.poly :
-    (outerBoundary && outerBoundary.length >= 3) ? outerBoundary :
-    null;
+  const {
+    graph,
+    waterModel,
+    waterAudit,
+  } = routingMesh;
+
+  const id = waterModel.dockVertexId;
+
+  if (id == null) return null;
+
+  const p = graph.nodes[id];
 
   if (
-    !dockPoly ||
-    !anchors?.primaryGate ||
-    !isFinitePoint(centre) ||
-    !waterModel ||
-    waterModel.kind === "none" ||
-    !Array.isArray(waterModel.shoreline) ||
-    waterModel.shoreline.length < 2
+    !waterAudit.sourceVertexIds.includes(id) ||
+
+    !isValidDockPoint(p, {
+      wallBase,
+      outerBoundary,
+      width,
+      height,
+    }) ||
+
+    !outsideWall(p, wall)
   ) {
-    return null;
+    throw new Error(
+      "[130] Invalid fixed dock"
+    );
   }
 
-  const primaryGateDirRaw = {
-    x: anchors.primaryGate.x - centre.x,
-    y: anchors.primaryGate.y - centre.y,
+  return {
+    x: p.x,
+    y: p.y,
+    vertexId: id,
   };
-
-  const primaryGateDir =
-    Math.hypot(primaryGateDirRaw.x, primaryGateDirRaw.y) > 1e-6
-      ? normalize(primaryGateDirRaw)
-      : { x: 1, y: 0 };
-
-  const support = supportPoint(dockPoly, primaryGateDir);
-  if (!support) return null;
-
-  const snapped = snapPointToPolyline(support, waterModel.shoreline);
-  if (!isFinitePoint(snapped)) return null;
-
-  const dock = firstValidDockNearShore({
-    snapped,
-    centre,
-    primaryGateDir,
-    outerBoundary,
-    wallBase,
-    width,
-    height,
-  });
-
-  // Final hard guard. Never publish a dock inside the wall.
-  if (!isValidDockPoint(dock, { outerBoundary, wallBase, width, height })) {
-    return null;
-  }
-
-  return dock;
 }
