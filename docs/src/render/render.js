@@ -24,7 +24,10 @@ import { drawRoadGraph } from "./stages/roads.js";
 import { drawGatesAndPrimaryGate } from "./stages/gates.js";
 import { drawCitadel } from "./stages/citadel.js";
 import { drawLandmarksAndCentre } from "./stages/landmarks.js";
-import { drawWardsDebug } from "./stages/wards_debug.js";
+import {
+  drawWardsDebug,
+  drawWardLandmarks,
+} from "./stages/wards_debug.js";
 
 function drawPolyline(ctx, poly, opts = {}) {
   if (!ctx || !Array.isArray(poly) || poly.length < 2) return;
@@ -152,30 +155,13 @@ export function render(ctx, model) {
     blocks: null,
   });
 
-  if (water?.kind === "river") {
-    drawWater(ctx, { water });
-  }
-  
-  drawBoundaryAndNewTown(ctx, { outerBoundary, newTown });
-
-  drawMoatworksAndRavelins(ctx, { glacisOuter, ditchOuter, ditchInner, ravelins });
-
-  drawWallsAndRingsAndWarp(ctx, {
-    wall,
-    wallBase,
-    wallCurtain,
-    bastionPolys,
-    ring,
-    ring2,
-    warp,
-    fortHulls: model?.fortHulls ?? null,
+  drawWardsDebug(ctx, {
+    wards: model.wards,
+    fortHulls: model.fortHulls,
+    suppressRing1WardPolys: false,
+    hideWardIds:
+      globalThis.__EMCG_DEBUG_WARDS__ !== true,
   });
-
-  // ---- Debug: ward-derived fort hulls (from model.fortHulls) ----
-    const fh = model?.fortHulls ?? null;
-
-    const inner = fh?.innerHull?.outerLoop || null;
-    const outer = fh?.outerHull?.outerLoop || null;
 
   // ---- Debug: highlight core wards and ring1 wards (no window coupling) ----
   {
@@ -228,7 +214,26 @@ export function render(ctx, model) {
 
       ctx.restore();
     }
+  }  
+  if (water?.kind === "river") {
+    drawWater(ctx, { water });
   }
+  
+  drawBoundaryAndNewTown(ctx, { outerBoundary, newTown });
+
+  drawMoatworksAndRavelins(ctx, { glacisOuter, ditchOuter, ditchInner, ravelins });
+
+  drawWallsAndRingsAndWarp(ctx, {
+    wall,
+    wallBase,
+    wallCurtain,
+    bastionPolys,
+    ring,
+    ring2,
+    warp,
+    fortHulls: model?.fortHulls ?? null,
+  });
+
 
   // Roads
   drawRoadGraph(ctx, {
@@ -256,12 +261,9 @@ export function render(ctx, model) {
   });
 
   // ---- Debug: draw wards overlay LAST so ids/edges are on top ----
-  drawWardsDebug(ctx, {
-    wards: model?.wards || [],
-    wardSeeds: model?.wardSeeds || [],
-    wardRoleIndices: model?.wardRoleIndices || null,
-    fortHulls: model?.fortHulls ?? null,
+  drawWardLandmarks(ctx, {
+    wards: model.wards,
+    wardRoleIndices: model.wardRoleIndices,
     anchors: A,
-    hideWardIds: false,
   });
 }
