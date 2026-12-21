@@ -33,7 +33,7 @@ export function runRoadGraphAndBlocksStage({
   anchors,
   waterKind, // kept for signature stability
   rng,
-  primaryRoads,
+  primaryRouting,
   gatesWarped,
   ring,
   ring2,
@@ -45,8 +45,13 @@ export function runRoadGraphAndBlocksStage({
 }) {
   if (!ctx) throw new Error("[EMCG] Stage 170 requires ctx.");
   if (!graph) throw new Error("[EMCG] Stage 170 requires graph.");
-  if (!Array.isArray(primaryRoads) || primaryRoads.length === 0) {
-    throw new Error("[EMCG] Stage 170 requires non-empty primaryRoads.");
+  if (
+    !primaryRouting?.intents?.length ||
+    !primaryRouting.byIntent
+  ) {
+    throw new Error(
+      "[170] Missing primary routing"
+    );
   }
 
   // 1) Secondary roads (legacy v0) from existing helper.
@@ -66,9 +71,30 @@ export function runRoadGraphAndBlocksStage({
   // Primary roads: keep their routed shape (multi-point polyline).
   const polylines = [];
 
-  for (const r of primaryRoads) {
-    const pl = asPolyline(r, "primary", 2.0, "junction", "junction");
-    if (pl) polylines.push(pl);
+  for (
+    const { intentId }
+    of primaryRouting.intents
+  ) {
+    const road =
+      primaryRouting.byIntent[intentId];
+
+    const pl = asPolyline(
+      road?.polyline,
+      "primary",
+      2.0
+    );
+
+    if (
+      !pl ||
+      road.intentId !== intentId
+    ) {
+      throw new Error(
+        "[170] Invalid primary road " +
+        intentId
+      );
+    }
+
+    polylines.push(pl);
   }
 
   // Secondary roads: each is typically a 2-point segment from the helper.
@@ -83,13 +109,6 @@ export function runRoadGraphAndBlocksStage({
       const pl = asPolyline(seg, "secondary", 1.0, "junction", "junction");
       if (pl) polylines.push(pl);
     }
-  }
-
-  // Optional: represent New Town main avenue as primary if present (visual continuity).
-  // This is not the Milestone 5 mesh-referenced contract yet; it is a display/graph aid.
-  if (newTown && Array.isArray(newTown.mainAve)) {
-    const pl = asPolyline(newTown.mainAve, "primary", 2.0, "junction", "junction");
-    if (pl) polylines.push(pl);
   }
 
   // 3) Build a normalised road graph from polylines
