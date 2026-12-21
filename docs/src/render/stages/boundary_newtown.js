@@ -1,7 +1,8 @@
 // docs/src/render/stages/boundary_newtown.js
 
-import { drawPoly, strokePolyline } from "../helpers/draw.js";
-
+import {
+  drawPoly,
+} from "../helpers/draw.js";
 export function drawBoundaryAndNewTown(ctx, { outerBoundary, newTown }) {
   // Outer boundary is already stroked in footprint_debug stage.
   // This stage handles the New Town polygon + streets + main avenue.
@@ -24,15 +25,6 @@ export function drawBoundaryAndNewTown(ctx, { outerBoundary, newTown }) {
         ctx.lineTo(s[1].x, s[1].y);
         ctx.stroke();
       }
-      ctx.restore();
-    }
-
-    // Main avenue within New Town
-    if (newTown.mainAve && newTown.mainAve.length >= 2) {
-      ctx.save();
-      ctx.globalAlpha = 0.9;
-      ctx.strokeStyle = "#c9b07b";
-      strokePolyline(ctx, newTown.mainAve, 2.0);
       ctx.restore();
     }
 
