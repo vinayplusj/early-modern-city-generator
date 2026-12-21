@@ -48,29 +48,6 @@ function drawPolyline(ctx, poly, opts = {}) {
   ctx.restore();
 }
 
-function drawRoadPolylines(ctx, roads, kind) {
-  if (!ctx || !Array.isArray(roads) || roads.length === 0) return;
-
-  // Match the visual intent of render/stages/roads.js.
-  const isPrimary = kind === "primary";
-
-  ctx.save();
-  ctx.globalAlpha = isPrimary ? 1.0 : 0.70;
-  ctx.strokeStyle = isPrimary ? "#ffffff" : "#cfcfcf";
-  ctx.lineWidth = isPrimary ? 2.0 : 1.0;
-
-  for (const poly of roads) {
-    if (!Array.isArray(poly) || poly.length < 2) continue;
-
-    ctx.beginPath();
-    ctx.moveTo(poly[0].x, poly[0].y);
-    for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i].x, poly[i].y);
-    ctx.stroke();
-  }
-
-  ctx.restore();
-}
-
 function drawPrimaryRoadsMetaDebug(ctx, model) {
   const enabled =
     Boolean(model?.debug?.showPrimaryRoadsMeta) ||
@@ -81,9 +58,15 @@ function drawPrimaryRoadsMetaDebug(ctx, model) {
   const vorGraph = model?.mesh?.vorGraph;
 
   if (!Array.isArray(meta) || meta.length === 0) return;
-  if (!vorGraph || !Array.isArray(vorGraph.nodes)) return;
+  const nodes =
+    model?.mesh?.cityMesh?.vertices;
 
-  const nodes = vorGraph.nodes;
+  if (
+    !Array.isArray(meta) ||
+    !Array.isArray(nodes)
+  ) {
+    return;
+  }
 
   ctx.save();
   ctx.globalAlpha = 0.95;
@@ -144,8 +127,6 @@ export function render(ctx, model) {
     anchors,
 
     roadGraph,
-    primaryRoads,
-    secondaryRoads,
     newTown,
     blocks,
     warp,
@@ -250,20 +231,9 @@ export function render(ctx, model) {
   }
 
   // Roads
-  // - If roadGraph is present, it is the canonical normalised output (Milestone 8+).
-  // - Otherwise, fall back to Stage 140 polylines (primaryRoads) so primary routing is visible today.
-  if (roadGraph) {
-    drawRoadGraph(ctx, { roadGraph });
-  } else {
-    drawRoadPolylines(ctx, Array.isArray(secondaryRoads) ? secondaryRoads : null, "secondary");
-    drawRoadPolylines(
-      ctx,
-      Array.isArray(primaryRoads)
-        ? primaryRoads
-        : (Array.isArray(model?.roads) ? model.roads : null),
-      "primary"
-    );
-  }
+  drawRoadGraph(ctx, {
+    roadGraph,
+  });
 
   // Optional debug: mesh-referenced primary routing (Stage 140 enriched output).
   // This is gated behind model.debug.showPrimaryRoadsMeta or globalThis.__EMCG_DEBUG_PRIMARY_META__.
