@@ -281,7 +281,7 @@ export function runFieldsStage(env) {
   // wardId -> CityMesh faceId (via persisted vorGraph).
   const stageMeta = {
     stage: "075_fields",
-    version: 4,
+    version: 5,
     stageId: 112,
     sources: { plaza: null, wall: null, water: null },
     sourceErrors: { wall: null, water: null },
@@ -343,13 +343,76 @@ export function runFieldsStage(env) {
   // 1) Resolve source vertex sets (plaza required, others optional)
   // ------------------------------------------------------------
 
-  const plazaSources = resolvePlazaSources({ ctx, meshAccess });
+  let plazaSources = resolvePlazaSources({
+    ctx,
+    meshAccess,
+  });
+
+  assert(
+    plazaSources.length === 1,
+    "[112] Expected one plaza source"
+  );
+
+  const nearest = plazaSources[0];
+
+  const anchor = ctx.state.anchors?.plaza;
+
+  const wet = new Set(
+    routingMesh.waterAudit.sourceVertexIds
+  );
+
+  if (wet.has(nearest)) {
+    const wardId =
+      ctx.state.coreSet?.plazaWardId;
+
+    const face =
+      cityMesh.faces[wardMap?.[wardId]];
+
+    const dry = face?.vertexIds.filter(
+      id => !wet.has(id)
+    );
+
+    assert(
+      anchor && dry?.length,
+      "[112] No dry plaza source in the plaza ward"
+    );
+
+    plazaSources = getPlazaSourceVertexIds({
+      anchors: ctx.state.anchors,
+
+      meshAccess: {
+        ...meshAccess,
+        iterVertexIds: () => dry,
+      },
+    });
+  }
+
+  assertStrictAscendingIntIds(
+    plazaSources,
+    "plaza"
+  );
+
   stageMeta.sources.plaza = plazaSources;
-  assertStrictAscendingIntIds(plazaSources, "plaza");
-  stageMeta.sourceResolution.plaza.method =
-    (ctx.state.anchors && ctx.state.anchors.plaza) ? "nearest_vertex_to_anchor" : "explicit_vertex_id";
-  stageMeta.sourceResolution.plaza.anchorUsed =
-    (ctx.state.anchors && ctx.state.anchors.plaza) ? ctx.state.anchors.plaza : null;
+
+  Object.assign(
+    stageMeta.sourceResolution.plaza,
+    {
+      method: wet.has(nearest)
+        ? "nearest_dry_plaza_ward_vertex"
+        : anchor
+          ? "nearest_vertex_to_anchor"
+          : "explicit_vertex_id",
+
+      anchorUsed: anchor ?? null,
+
+      nearest,
+
+      selected: plazaSources[0],
+
+      reassigned:
+        nearest !== plazaSources[0],
+    }
+  );
 
   // Milestone 4.8E.
   // The final warped curtain is authoritative.
