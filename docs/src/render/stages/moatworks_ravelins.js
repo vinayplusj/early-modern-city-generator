@@ -7,8 +7,8 @@ export function drawMoatworksAndRavelins(ctx, { glacisOuter, ditchOuter, ditchIn
   if (glacisOuter && glacisOuter.length >= 3) {
     ctx.save();
     ctx.globalAlpha = 0.35;
-    ctx.strokeStyle = "#242424";
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = "#707762";
+    ctx.lineWidth = 1;
     drawPoly(ctx, glacisOuter, true);
     ctx.stroke();
     ctx.restore();
@@ -19,13 +19,13 @@ export function drawMoatworksAndRavelins(ctx, { glacisOuter, ditchOuter, ditchIn
     ctx.save();
     ctx.globalAlpha = 0.55;
 
-    ctx.strokeStyle = "#5a5a5a";
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = "	#647B82";
+    ctx.lineWidth = 1.25;
     drawPoly(ctx, ditchOuter, true);
     ctx.stroke();
 
-    ctx.strokeStyle = "#3f3f3f";
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = "#647B82";
+    ctx.lineWidth = 1.25;
     drawPoly(ctx, ditchInner, true);
     ctx.stroke();
 
