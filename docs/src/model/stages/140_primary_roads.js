@@ -342,7 +342,38 @@ export function runPrimaryRoadsStage({
 
     const conflict = used.has(nearest);
 
-    if (conflict || wet.size) {
+    const dock = role === "docks";
+
+    let dryBlocked = index.dryBlocked;
+    
+    if (dock) {
+      if (
+        conflict ||
+    
+        nearest !== point.vertexId ||
+    
+        nearest !== waterModel.dockVertexId ||
+    
+        !wet.has(nearest) ||
+    
+        distance(nearest) > 1e-6
+      ) {
+        throw new Error(
+          "[140] Dock vertex mismatch"
+        );
+      }
+    
+      dryBlocked = new Set(index.dryBlocked);
+    
+      for (const v of wet) {
+        if (v === nearest) continue;
+    
+        for (const { edgeId } of graph.adj[v]) {
+          dryBlocked.add(edgeId);
+        }
+      }
+    
+    } else if (conflict || wet.size) {
       const face = role === "citadel"
 
         ? mesh.faces[
@@ -430,17 +461,20 @@ export function runPrimaryRoadsStage({
         });
 
       const dry =
-        index.side(id) === index.home
-          ? search(index.dryBlocked)
+        dock || index.side(id) === index.home
+          ? search(dryBlocked)
           : null;
-
-      const route =
-        dry ?? search(blocked);
+      
+      const route = dock
+        ? dry
+        : (dry ?? search(blocked));
 
       if (!route) continue;
 
-      const water =
-        index.classify(route);
+      const water = index.classify(
+        route,
+        dock ? id : null
+      );
 
       if (
         ctx.params.roadHardAvoidWater &&
@@ -555,7 +589,7 @@ export function runPrimaryRoadsStage({
     assertPrimaryRoute(
       mesh,
       graph,
-      blocked,
+      dock ? dryBlocked : blocked,
       road
     );
 
