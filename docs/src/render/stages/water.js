@@ -20,8 +20,8 @@ export function drawWater(ctx, { water }) {
   const coastPoly = water?.coast?.polygon || null;
   const riverLine = water?.river?.polyline || null;
 
-  const fill = "#5d8fc6";
-  const stroke = "#6fb7ff";
+  const fill = "#71AFCC";
+  const stroke = "#337EAB";
 
   if (water.kind === "coast") {
     if (!Array.isArray(coastPoly) || coastPoly.length < 3) return;
@@ -50,15 +50,15 @@ export function drawWater(ctx, { water }) {
 
     ctx.save();
 
-    ctx.globalAlpha = 0.22;
+    ctx.globalAlpha = 0.45;
     ctx.strokeStyle = fill;
-    ctx.lineWidth = 18;
+    ctx.lineWidth = 12;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     drawPolyline(ctx, riverLine);
     ctx.stroke();
 
-    ctx.globalAlpha = 0.55;
+    ctx.globalAlpha = 1;
     ctx.strokeStyle = stroke;
     ctx.lineWidth = 5;
     ctx.lineCap = "round";
