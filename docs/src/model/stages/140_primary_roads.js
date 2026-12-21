@@ -8,16 +8,23 @@
 // - primaryRoads is an array of polylines for current rendering.
 // - primaryRoadsMeta carries mesh references (nodePath + edgeIds) for Milestone 5+.
 //
-// Determinism notes:
-// - snapPointToGraph({ splitEdges:true }) mutates the graph. Snap order must remain stable.
-// - Dijkstra is deterministic given a fixed graph + adjacency ordering.
+// - Routing uses existing CityMesh vertices.
+// - Endpoint selection preserves river banks.
+// - The final mesh topology remains unchanged.
 
 import { snapPointToGraph } from "../mesh/voronoi_planar_graph/snap.js";
 import {
   dijkstraRoute,
   pathNodesToPolyline,
 } from "../routing/shortest_path.js";
-import { buildBlockedEdgeSet } from "../routing/blocked_edges.js";
+import {
+  buildBlockedEdgeSet,
+  buildRoadWaterIndex,
+} from "../routing/blocked_edges.js";
+
+import {
+  pointInPolyOrOn,
+} from "../../geom/poly.js";
 import { buildRoutingCostInputs } from "../roads/routing_cost_inputs.js";
 import { applyDeterministicEdgeFlags } from "../mesh/voronoi_planar_graph/water_flags.js";
 import { isFinitePoint } from "../../geom/primitives.js";
@@ -142,8 +149,6 @@ export function runPrimaryRoadsStage({
     return edge.length * meanPenalty;
   }
 
-  // Snap endpoints to existing mesh vertices.
-
   // ---------------- Snap endpoints (stable order; splitEdges mutates graph) ----------------
   const snapCfg = {
     graph,
@@ -188,7 +193,7 @@ export function runPrimaryRoadsStage({
   // Road endpoint snapping must preserve
   // all validated CityMesh water references.
 
-  assertWaterReferences(
+  const waterAudit = assertWaterReferences(
     ctx.state.routingMesh.cityMesh,
     graph,
     waterModel
@@ -197,7 +202,7 @@ export function runPrimaryRoadsStage({
   // Blocked edges are a function of graph flags and hard-avoid params. Compute after flags are up to date.
   const blocked = buildBlockedEdgeSet(graph, ctx.params);
 
-  // Debug: log once after snapping, to confirm flags and blocking are active.
+  // Log the verified edge flags and restrictions.
   if (ctx.params?.warpFort?.debug && graph && Array.isArray(graph.edges)) {
     let activeEdges = 0;
     let waterEdges = 0;
@@ -250,6 +255,18 @@ export function runPrimaryRoadsStage({
     }
   );
 
+  const wet = new Set(
+    waterAudit.sourceVertexIds
+  );
+
+  const index = buildRoadWaterIndex(
+    graph,
+    wet,
+    plaza,
+    blocked,
+    waterOnly
+  );
+
   const used = new Set([plaza]);
 
   const snappedNodes = {
@@ -284,35 +301,72 @@ export function runPrimaryRoadsStage({
 
     let candidates = [nearest];
 
-    // Resolve an occupied routing vertex.
-    if (used.has(nearest)) {
-      let ids;
+    const conflict = used.has(nearest);
 
-      if (role === "citadel") {
-        const ward =
-          ctx.state.coreSet.citadelWardId;
+    if (conflict || wet.size) {
+      const face = role === "citadel"
 
-        const face =
-          ctx.state.fieldsMeta
-            .wardIdToFaceId[ward];
+        ? mesh.faces[
+            ctx.state.fieldsMeta
+              .wardIdToFaceId[
+                ctx.state.coreSet
+                  .citadelWardId
+              ]
+          ]
 
-        ids = mesh.faces[face].vertexIds;
-      } else {
-        ids = mesh.vertices.map(v => v.id);
+        : mesh.faces.find(f =>
+            pointInPolyOrOn(
+              point,
+
+              f.vertexIds.map(
+                i => mesh.vertices[i]
+              )
+            )
+          );
+
+      if (!face) {
+        throw new Error(
+          "[140] Missing face for " + role
+        );
       }
 
-      candidates = ids
-        .filter(id =>
-          !used.has(id) &&
-          distance(id) <= snapCfg.maxSnapDist
-        )
-        .sort((a, b) =>
-          distance(a) - distance(b) ||
-          a - b
-        );
-    }
+      const relocate =
+        wet.has(nearest) ||
+        index.side(nearest) !==
+          index.banks[face.id];
 
-    const inward = role === "gate";
+      if (conflict || relocate) {
+        const ids =
+          !wet.size && role !== "citadel"
+
+            ? mesh.vertices.map(v => v.id)
+
+            : face.vertexIds;
+
+        candidates = ids
+
+          .filter(id =>
+            !used.has(id) &&
+            !wet.has(id)
+          )
+
+          .filter(id =>
+            relocate ||
+            distance(id) <=
+              snapCfg.maxSnapDist
+          )
+
+          .sort((a, b) =>
+            distance(a) - distance(b) ||
+            a - b
+          );
+
+        if (relocate) {
+          candidates =
+            candidates.slice(0, 1);
+        }
+      }
+    }
 
     let best = null;
 
@@ -327,15 +381,34 @@ export function runPrimaryRoadsStage({
       const startNode = inward ? id : plaza;
       const goalNode = inward ? plaza : id;
 
-      const route = dijkstraRoute({
-        graph,
-        startNode,
-        goalNode,
-        weightFn: roadWeight,
-        blockedEdgeIds: blocked,
-      });
+      const search = blockedEdgeIds =>
+        dijkstraRoute({
+          graph,
+          startNode,
+          goalNode,
+          weightFn: roadWeight,
+          blockedEdgeIds,
+        });
+
+      const dry =
+        index.side(id) === index.home
+          ? search(index.dryBlocked)
+          : null;
+
+      const route =
+        dry ?? search(blocked);
 
       if (!route) continue;
+
+      const water =
+        index.classify(route);
+
+      if (
+        ctx.params.roadHardAvoidWater &&
+        water.unresolved
+      ) {
+        continue;
+      }
 
       const waterLength = route.edgeIds.reduce(
         (sum, e) =>
@@ -357,6 +430,7 @@ export function runPrimaryRoadsStage({
           goalNode,
           route,
           waterLength,
+          water,
         };
       }
 
@@ -378,6 +452,7 @@ export function runPrimaryRoadsStage({
       goalNode,
       route,
       waterLength,
+      water,
     } = best;
 
     const { nodePath, edgeIds } = route;
@@ -412,11 +487,23 @@ export function runPrimaryRoadsStage({
         ? primaryBoundaryExit?.exitId ?? null
         : null,
 
+      water,
+
       snap: {
+        distance: distance(id),
+
+        beyondSnapLimit:
+          distance(id) >
+            snapCfg.maxSnapDist,
+
         role,
+
         nearest,
+
         selected: id,
+
         reassigned: id !== nearest,
+
         waterLength,
       },
 
