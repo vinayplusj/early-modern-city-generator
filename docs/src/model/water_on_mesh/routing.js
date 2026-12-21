@@ -219,6 +219,7 @@ export function routeRiverOnMesh({
   line,
   dijkstra,
   pathNodesToPolyline,
+  dock = null,
 }) {
   const {
     points,
@@ -321,6 +322,35 @@ export function routeRiverOnMesh({
       a.end - b.end
   );
 
+  function viaDock(a, b) {
+  const leg = (end, used) =>
+    dijkstra({
+      graph,
+
+      startNode: dock.vertexId,
+      goalNode: end,
+
+      weightFn: (id, from, to) =>
+        (rim.has(to) && to !== end) ||
+        dock.land.has(to) ||
+        used?.has(to)
+          ? Infinity
+          : costs[id],
+    });
+
+  const first = leg(a);
+
+  if (!first) return null;
+
+  const second = leg(
+    b,
+    new Set(first)
+  );
+
+  return second
+    ? first.reverse().concat(second.slice(1))
+    : null;
+}
   let best = null;
 
   for (const { start, end, bound } of pairs) {
@@ -328,17 +358,21 @@ export function routeRiverOnMesh({
 
     if (best && bound >= best.score) break;
 
-    const path = dijkstra({
-      graph,
-
-      startNode: start,
-      goalNode: end,
-
-      weightFn: (id, from, to) =>
-        rim.has(to) && to !== end
-          ? Infinity
-          : costs[id],
-    });
+  const path = dock
+    ? viaDock(start, end) ??
+      viaDock(end, start)?.reverse()
+  
+    : dijkstra({
+        graph,
+  
+        startNode: start,
+        goalNode: end,
+  
+        weightFn: (id, from, to) =>
+          rim.has(to) && to !== end
+            ? Infinity
+            : costs[id],
+      });
 
     if (!path) continue;
 
@@ -361,7 +395,7 @@ export function routeRiverOnMesh({
       best = { path, ids, score };
     }
   }
-
+  if (!best && dock) return null;
   assert(
     best,
     "No interior river route between boundary junctions"
@@ -380,7 +414,9 @@ export function routeRiverOnMesh({
     vertexIds: best.path,
 
     fit: {
-      method: "interior_dijkstra_v1",
+      method: dock
+        ? "via_dock_v1"
+        : "interior_dijkstra_v1",
 
       spanCount,
 
