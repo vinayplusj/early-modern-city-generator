@@ -52,7 +52,6 @@ export function assembleModel({
   centre,
   baseR,
   citadel,
-  avenue,
   primaryGateWarped,
 
   site,
@@ -68,13 +67,7 @@ export function assembleModel({
   wardFieldMeta,
 
   // Roads
-  roads,
-  primaryRoads,
-  primaryRoadsMeta,
-  primaryRoadsSnappedNodes,
-  primaryRoadsGateForRoad,
-  primaryGatePortal,
-  primaryBoundaryExit,
+  primaryRouting,
   ring,
   ring2,
   secondaryRoads,
@@ -102,17 +95,6 @@ export function assembleModel({
   const wall = (Array.isArray(wallForDraw) && wallForDraw.length >= 2) ? wallForDraw : null;
   const bastionPolys = Array.isArray(bastionPolysWarpedSafe) ? bastionPolysWarpedSafe : [];
   const gates = Array.isArray(gatesWarped) ? gatesWarped : [];
-
-  const roadsArr = Array.isArray(roads) ? roads : null;
-  const primaryRoadsArr = Array.isArray(primaryRoads) ? primaryRoads : roadsArr;
-
-  const primaryRoadsMetaArr = Array.isArray(primaryRoadsMeta) ? primaryRoadsMeta : [];
-  const primaryRoadsSnapsObj = (primaryRoadsSnappedNodes && typeof primaryRoadsSnappedNodes === "object")
-    ? primaryRoadsSnappedNodes
-    : null;
-  const primaryRoadsGatePoint = (primaryRoadsGateForRoad && Number.isFinite(primaryRoadsGateForRoad.x) && Number.isFinite(primaryRoadsGateForRoad.y))
-    ? primaryRoadsGateForRoad
-    : null;
 
   const secondaryRoadsArr = Array.isArray(secondaryRoads)
     ? secondaryRoads
@@ -170,7 +152,11 @@ export function assembleModel({
     centre,
     squareR: safeBaseR * 0.055,
     citadel,
-    avenue,
+    avenue:
+      primaryRouting
+        .byIntent
+        .plaza_citadel
+        .polyline,
     primaryGate: primaryGateWarped,
     site,
     water: waterModel,
@@ -187,13 +173,32 @@ export function assembleModel({
     wardFieldMeta: wardFieldMeta ?? null,
 
     // Roads
-    roads: roadsArr,
-    primaryRoads: primaryRoadsArr,
-    primaryRoadsMeta: primaryRoadsMetaArr,
-    primaryRoadsSnappedNodes: primaryRoadsSnapsObj,
-    primaryRoadsGateForRoad: primaryRoadsGatePoint,
-    primaryGatePortal: primaryGatePortal ?? null,
-    primaryBoundaryExit: primaryBoundaryExit ?? null,
+    roads:
+      primaryRouting.primaryRoads,
+
+    primaryRoads:
+      primaryRouting.primaryRoads,
+
+    primaryRoadsMeta:
+      primaryRouting.primaryRoadsMeta,
+
+    primaryRoadIntents:
+      primaryRouting.intents,
+
+    primaryRoadsByIntent:
+      primaryRouting.byIntent,
+
+    primaryRoadsSnappedNodes:
+      primaryRouting.snappedNodes,
+
+    primaryRoadsGateForRoad:
+      primaryRouting.gateForRoad,
+
+    primaryGatePortal:
+      primaryRouting.primaryGatePortal,
+
+    primaryBoundaryExit:
+      primaryRouting.primaryBoundaryExit,
     ring,
     ring2,
     secondaryRoads: secondaryRoadsArr,
