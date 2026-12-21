@@ -100,9 +100,9 @@ function drawWardEdgesOverlay(ctx, wards, hideSet) {
   ctx.save();
 
   // Interior shared edges (draw once, high contrast).
-  ctx.globalAlpha = 0.85;
-  ctx.strokeStyle = "rgba(255,255,255,0.85)";
-  ctx.lineWidth = 1.5;
+  ctx.globalAlpha = 0.60;
+  ctx.strokeStyle = "#927D61";
+  ctx.lineWidth = 0.9;
 
   ctx.beginPath();
   for (const e of edges) {
@@ -112,9 +112,9 @@ function drawWardEdgesOverlay(ctx, wards, hideSet) {
   ctx.stroke();
 
   // Boundary edges (slightly thicker, slightly brighter).
-  ctx.globalAlpha = 0.95;
-  ctx.strokeStyle = "rgba(255,255,255,0.95)";
-  ctx.lineWidth = 2.25;
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = "#DEC9A6";
+  ctx.lineWidth = 1.75;
 
   ctx.beginPath();
   for (const e of boundaryEdges) {
@@ -158,9 +158,6 @@ function drawLabel(ctx, text, x, y) {
 
 export function drawWardsDebug(ctx, {
   wards,
-  wardSeeds,
-  wardRoleIndices,
-  anchors,
   fortHulls,                 // NEW (optional): used to suppress Ring1 ward geometry
   hideWardIds,
   drawWardFills = false,     // existing
@@ -202,24 +199,12 @@ export function drawWardsDebug(ctx, {
     drawPoly(ctx, w.poly, true);
     ctx.fill();
   }
-
-  for (const w of wards) {
-    if (!w || !w.poly || w.poly.length < 3) continue;
-    if (Number.isFinite(w.id) && skipWardGeomSet.has(w.id)) continue;
-
-    const st = styleForRole(w.role);
-    ctx.globalAlpha = st.alphaStroke;
-    ctx.strokeStyle = st.stroke;
-    drawPoly(ctx, w.poly, true);
-    ctx.stroke();
-  }
-
   ctx.restore();
 
   // 1b) Ward edges overlay (draw every unique edge once)
   // This makes shared borders visible even when role strokes blend into fills.
   drawWardEdgesOverlay(ctx, wards, skipWardGeomSet);
-
+  if (hideIdsFlag) return;  
   // 2) Ward seeds (draw from wards so we can skip hidden wards)
   ctx.save();
   ctx.globalAlpha = 0.85;
@@ -232,7 +217,14 @@ export function drawWardsDebug(ctx, {
     drawCircle(ctx, w.seed, 2);
     ctx.fill();
   }
+  drawWardIds(ctx, wards, hideSet);
+}
 
+export function drawWardLandmarks(ctx, {
+  wards,
+  anchors,
+  wardRoleIndices,
+}) {
   ctx.restore();
 
   // NOTE: Do NOT draw wardSeeds[] here, because it cannot be filtered by ward id.
