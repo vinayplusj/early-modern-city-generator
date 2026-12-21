@@ -19,7 +19,7 @@ export function drawMoatworksAndRavelins(ctx, { glacisOuter, ditchOuter, ditchIn
     ctx.save();
     ctx.globalAlpha = 0.55;
 
-    ctx.strokeStyle = "	#647B82";
+    ctx.strokeStyle = "#647B82";
     ctx.lineWidth = 1.25;
     drawPoly(ctx, ditchOuter, true);
     ctx.stroke();
