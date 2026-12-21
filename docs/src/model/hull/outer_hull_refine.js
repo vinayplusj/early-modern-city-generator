@@ -42,10 +42,11 @@ function resolveNewTownDirection(ctx, centre) {
   if (!(Number.isFinite(m) && m > 1e-9)) return null;
 
   return {
-    dir: { x: dir.x / m, y: dir.y / m },
-    primaryGate: isPoint(primaryGate) ? primaryGate : null,
-  };
-}
+    dir: {
+      x: dir.x / m,
+      y: dir.y / m,
+  },
+};
 
 function collectOuterSupport({
   wardsState,
