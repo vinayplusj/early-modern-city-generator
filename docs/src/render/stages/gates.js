@@ -13,12 +13,13 @@ export function drawGatesAndPrimaryGate(ctx, { gates, primaryGate, cx, cy, squar
       ctx.fill();
     }
   }
-
   if (primaryGate) {
     ctx.save();
-    ctx.fillStyle = "#ffffff";
-    drawCircle(ctx, primaryGate, 6);
+  
+    ctx.fillStyle = "#E5AA46";
+    drawCircle(ctx, primaryGate, 3.5);
     ctx.fill();
+  
     ctx.restore();
   }
 }
