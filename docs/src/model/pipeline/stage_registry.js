@@ -520,6 +520,8 @@ export const PIPELINE_STAGES = [
         newTown: newTown.newTown,
         outerBoundary,
         wallBase: fortGeom.wallBaseForDraw,
+        routingMesh: ctx.state.routingMesh,
+        wall: ctx.state.warp.wallForDraw,
         centre: fort.centre,
         waterModel,
         width: env.width,
