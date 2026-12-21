@@ -45,8 +45,9 @@ function resolveNewTownDirection(ctx, centre) {
     dir: {
       x: dir.x / m,
       y: dir.y / m,
-  },
-};
+    },
+  };
+}
 
 function collectOuterSupport({
   wardsState,
