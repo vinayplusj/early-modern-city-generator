@@ -5,7 +5,10 @@ import { drawCircle, drawPoly } from "../helpers/draw.js";
 
 // Palette chosen to remain readable over the footprint fill.
 const ROLE_STYLES = {
-  plaza: { fill: "#ffffff", stroke: "#ffffff", alphaFill: 0.10, alphaStroke: 0.40 },
+  plaza: {
+    fill: "#E9BD65",
+    alphaFill: 0.91,
+  },
   citadel: { fill: "#b5aea1", stroke: "#ffdd55", alphaFill: 0.10, alphaStroke: 0.45 },
   inner: { fill: "#7dffb2", stroke: "#7dffb2", alphaFill: 0.06, alphaStroke: 0.30 },
   new_town: { fill: "#5ddcff", stroke: "#5ddcff", alphaFill: 0.06, alphaStroke: 0.30 },
@@ -139,19 +142,9 @@ function drawLabel(ctx, text, x, y) {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
-  const padX = 6;
-  const padY = 3;
-  const m = ctx.measureText(text);
-  const w = Math.ceil(m.width) + padX * 2;
-  const h = 14 + padY * 2;
-
-  ctx.globalAlpha = 0.92;
-  ctx.fillStyle = "#27363D";
-  ctx.fillRect(x - w / 2, y - h / 2, w, h);
-
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = "#FFF8E9";
-  ctx.fillText(text, x, y);
+  ctx.fillStyle = "#352819";
+  ctx.font = "bold 10px sans-serif";
+  ctx.fillText(text, x, y, 40);
 
   ctx.restore();
 }
@@ -211,12 +204,13 @@ export function drawWardsDebug(ctx, {
   ctx.fillStyle = "#ffffff";
 
   for (const w of wards) {
-    if (!w || !w.seed) continue;
+    if (!w?.seed || w.role === "plaza") continue;
     if (Number.isFinite(w.id) && skipWardGeomSet.has(w.id)) continue;
 
     drawCircle(ctx, w.seed, 2);
     ctx.fill();
   }
+  ctx.restore();
   drawWardIds(ctx, wards, hideSet);
 }
 
@@ -225,50 +219,30 @@ export function drawWardLandmarks(ctx, {
   anchors,
   wardRoleIndices,
 }) {
-  ctx.restore();
-
-  // NOTE: Do NOT draw wardSeeds[] here, because it cannot be filtered by ward id.
-  // If you still need wardSeeds for some other mode, gate it behind a flag.
-
-  // 3) Highlight plaza and citadel (anchors first, fallback to wardRoleIndices)
   const plazaP =
-    (anchors && anchors.plaza) ||
-    (wardRoleIndices ? pointAtId(wards, wardRoleIndices.plaza) : null);
+    anchors?.plaza ||
+    pointAtId(wards, wardRoleIndices?.plaza);
 
   const citadelP =
-    (anchors && anchors.citadel) ||
-    (wardRoleIndices ? pointAtId(wards, wardRoleIndices.citadel) : null);
+    anchors?.citadel ||
+    pointAtId(wards, wardRoleIndices?.citadel);
 
-  if (plazaP || citadelP) {
-    ctx.save();
-    ctx.lineWidth = 2;
-
-    if (plazaP) {
-      ctx.globalAlpha = 0.9;
-      ctx.strokeStyle = ROLE_STYLES.plaza.stroke;
-      drawCircle(ctx, plazaP, 7);
-      ctx.stroke();
-      drawLabel(ctx, "PLAZA", plazaP.x, plazaP.y);
-    }
-
-    if (citadelP) {
-      ctx.globalAlpha = 0.95;
-      ctx.strokeStyle = ROLE_STYLES.citadel.stroke;
-      drawCircle(ctx, citadelP, 7);
-      ctx.stroke();
-      drawLabel(ctx, "CITADEL", citadelP.x, citadelP.y);
-    }
-
-    ctx.restore();
+  if (plazaP) {
+    drawLabel(
+      ctx,
+      "PLAZA",
+      plazaP.x,
+      plazaP.y
+    );
   }
 
-  // 4) Ward ids (optional)
-  // If hideWardIds is boolean true, hide all ids.
-  // If hideWardIds is false/undefined, show ids.
-  // If hideWardIds is an Array/Set, treat it as "hide these wards entirely", not "hide ids".
-  const hideIds = (hideWardIds === true);
-  if (!hideIds) {
-    drawWardIds(ctx, wards, hideSet);
+  if (citadelP) {
+    drawLabel(
+      ctx,
+      "CITADEL",
+      citadelP.x,
+      citadelP.y
+    );
   }
 }
 
