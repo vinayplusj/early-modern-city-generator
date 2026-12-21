@@ -57,3 +57,181 @@ export function buildBlockedEdgeSet(graph, params) {
 
   return blocked;
 }
+
+export function buildRoadWaterIndex(
+  graph,
+  wet,
+  plaza,
+  blocked,
+  waterOnly
+) {
+  if (wet.has(plaza)) {
+    throw new Error(
+      "[140] Wet plaza source"
+    );
+  }
+
+  const {
+    cells,
+    edgeCells,
+    edges,
+    adj,
+  } = graph;
+
+  const river = e =>
+    e.flags.isWater &&
+    e.flags.waterKind === "river";
+
+  // Assign connected face groups.
+  // River edges separate the two banks.
+
+  const banks =
+    new Array(cells.length).fill(-1);
+
+  let count = 0;
+
+  for (const face of cells) {
+    if (banks[face.id] !== -1) continue;
+
+    const queue = [face.id];
+
+    banks[face.id] = count;
+
+    for (
+      let k = 0;
+      k < queue.length;
+      k++
+    ) {
+      for (
+        const id of cells[queue[k]].edgeIds
+      ) {
+        if (river(edges[id])) continue;
+
+        for (const next of edgeCells[id]) {
+          if (banks[next] !== -1) continue;
+
+          banks[next] = count;
+
+          queue.push(next);
+        }
+      }
+    }
+
+    count++;
+  }
+
+  const expected =
+    edges.some(river) ? 2 : 1;
+
+  if (count !== expected) {
+    throw new Error(
+      "[140] Invalid river partition"
+    );
+  }
+
+  // A dry edge belongs to one bank.
+
+  const bank = id =>
+    banks[edgeCells[id][0]];
+
+  // Only call side() for dry vertices.
+
+  const side = v =>
+    bank(adj[v][0].edgeId);
+
+  const home = side(plaza);
+
+  // Preserve existing hard restrictions.
+  // Add water and opposite-bank edges.
+
+  const dryBlocked = new Set(blocked);
+
+  for (const e of edges) {
+    if (
+      e.flags.isWater ||
+      bank(e.id) !== home
+    ) {
+      dryBlocked.add(e.id);
+    }
+  }
+
+  function classify({
+    nodePath,
+    edgeIds,
+  }) {
+    if (
+      wet.has(nodePath[0]) ||
+      wet.has(nodePath.at(-1))
+    ) {
+      throw new Error(
+        "[140] Road endpoint on water"
+      );
+    }
+
+    const contacts = [];
+
+    for (
+      let i = 1;
+      i < nodePath.length - 1;
+      i++
+    ) {
+      if (!wet.has(nodePath[i])) continue;
+
+      const start = i;
+
+      // Collect a continuous water traversal.
+
+      while (
+        i < edgeIds.length &&
+        edges[edgeIds[i]].flags.isWater
+      ) {
+        i++;
+      }
+
+      const ids = edgeIds.slice(start, i);
+
+      const crosses =
+        bank(edgeIds[start - 1]) !==
+        bank(edgeIds[i]);
+
+      const unresolved =
+        ids.some(id => waterOnly.has(id)) ||
+        (crosses && ids.length === 0);
+
+      contacts.push({
+        type: crosses
+          ? "crossing"
+          : ids.length
+            ? "overlap"
+            : "touch",
+
+        entry: nodePath[start],
+
+        exit: nodePath[i],
+
+        edgeIds: ids,
+
+        unresolved,
+      });
+    }
+
+    return {
+      fromBank: side(nodePath[0]),
+
+      toBank: side(nodePath.at(-1)),
+
+      contacts,
+
+      unresolved:
+        contacts.some(c => c.unresolved),
+    };
+  }
+
+  return {
+    banks,
+    side,
+    home,
+    dryBlocked,
+    classify,
+  };
+}
