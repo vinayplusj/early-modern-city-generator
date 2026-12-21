@@ -164,7 +164,7 @@ export function render(ctx, model) {
   });
 
   // ---- Debug: highlight core wards and ring1 wards (no window coupling) ----
-  {
+  if (globalThis.__EMCG_DEBUG_WARDS__ === true) {
     const fh = model?.fortHulls ?? null;
 
     // Core = plaza + inner + citadel
