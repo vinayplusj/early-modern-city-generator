@@ -67,7 +67,7 @@ export function drawRoadGraph(ctx, { roadGraph }) {
     const b = nodeById.get(e.b);
     if (!a || !b) continue;
 
-    ctx.lineWidth = e.width || 1.0;
+  ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
