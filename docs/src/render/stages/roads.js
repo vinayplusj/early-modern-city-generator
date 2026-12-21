@@ -56,8 +56,9 @@ export function drawRoadGraph(ctx, { roadGraph }) {
 
   // Secondary first
   ctx.save();
-  ctx.globalAlpha = 0.70;
-  ctx.strokeStyle = "#c9b07b";
+  ctx.globalAlpha = 0.85;
+  ctx.strokeStyle = "#A4794C";
+  ctx.lineCap = "round";
 
   for (const e of roadGraph.edges) {
     if (!e || e.kind !== "secondary") continue;
@@ -76,8 +77,9 @@ export function drawRoadGraph(ctx, { roadGraph }) {
 
   // Primary on top
   ctx.save();
-  ctx.globalAlpha = 0.95;
-  ctx.strokeStyle = "#c9b07b";
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = "#91431F";
+  ctx.lineCap = "round";
 
   for (const e of roadGraph.edges) {
     if (!e || e.kind !== "primary") continue;
@@ -86,7 +88,7 @@ export function drawRoadGraph(ctx, { roadGraph }) {
     const b = nodeById.get(e.b);
     if (!a || !b) continue;
 
-    ctx.lineWidth = e.width || 2.0;
+    ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
