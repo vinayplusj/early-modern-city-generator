@@ -181,6 +181,12 @@ export function buildRoadGraph(polylines, eps = 2.0) {
 
     for (const id of list) {
       const n = getNodeById(id);
+      if (
+        (kind === "dock" || n.kind === "dock") &&
+        (n.x !== p.x || n.y !== p.y)
+      ) {
+        continue;
+      }
       if (dist2(n, p) <= eps * eps) {
         // Upgrade kind if existing node is generic.
         if (n.kind === "junction" && kind !== "junction") n.kind = kind;
