@@ -13,7 +13,10 @@
 // - Dijkstra is deterministic given a fixed graph + adjacency ordering.
 
 import { snapPointToGraph } from "../mesh/voronoi_planar_graph/snap.js";
-import { dijkstra, pathNodesToPolyline } from "../routing/shortest_path.js";
+import {
+  dijkstraRoute,
+  pathNodesToPolyline,
+} from "../routing/shortest_path.js";
 import { buildBlockedEdgeSet } from "../routing/blocked_edges.js";
 import { buildRoutingCostInputs } from "../roads/routing_cost_inputs.js";
 import { applyDeterministicEdgeFlags } from "../mesh/voronoi_planar_graph/water_flags.js";
@@ -22,65 +25,91 @@ import {
   assertWaterReferences,
 } from "../mesh/city_mesh/invariants.js";
 
-/**
- * Convert a nodePath into a deterministic list of edge ids by selecting, for each
- * consecutive (u -> v), the smallest edgeId in graph.adj[u] that reaches v and is not disabled/blocked.
- *
- * This is intentionally local and deterministic. It does not rely on dijkstra returning prevEdge.
- */
-function nodePathToEdgeIds(graph, nodePath, blockedEdgeIds) {
-  if (!graph || !Array.isArray(graph.adj) || !Array.isArray(graph.edges)) return [];
-  if (!Array.isArray(nodePath) || nodePath.length < 2) return [];
+function assertPrimaryRoute(
+  mesh,
+  graph,
+  blocked,
+  road
+) {
+  const {
+    intentId,
+    startNode,
+    goalNode,
+    nodePath,
+    edgeIds,
+    polyline,
+  } = road;
 
-  const blocked = blockedEdgeIds instanceof Set ? blockedEdgeIds : null;
-
-  const out = [];
-  for (let i = 0; i < nodePath.length - 1; i++) {
-    const u = nodePath[i];
-    const v = nodePath[i + 1];
-    const nbrs = graph.adj[u] || [];
-
-    let bestEdgeId = null;
-
-    for (const step of nbrs) {
-      if (!step || step.to !== v) continue;
-
-      const edgeId = step.edgeId;
-      const e = graph.edges[edgeId];
-      if (!e || e.disabled) continue;
-      if (blocked && blocked.has(edgeId)) continue;
-
-      if (bestEdgeId == null || edgeId < bestEdgeId) bestEdgeId = edgeId;
-    }
-
-    if (bestEdgeId == null) return out; // partial list beats lying
-    out.push(bestEdgeId);
+  if (
+    startNode === goalNode ||
+    nodePath[0] !== startNode ||
+    nodePath.at(-1) !== goalNode ||
+    nodePath.length !== edgeIds.length + 1 ||
+    nodePath.length !== polyline.length ||
+    !edgeIds.length
+  ) {
+    throw new Error(
+      "[140] Invalid path for " + intentId
+    );
   }
 
-  return out;
+  for (let i = 0; i < nodePath.length; i++) {
+    const u = nodePath[i];
+    const p = mesh.vertices[u];
+
+    if (
+      !p ||
+      p.x !== polyline[i].x ||
+      p.y !== polyline[i].y
+    ) {
+      throw new Error(
+        "[140] Vertex mismatch for " + intentId
+      );
+    }
+
+    if (i === edgeIds.length) break;
+
+    const v = nodePath[i + 1];
+    const id = edgeIds[i];
+
+    const edge = graph.edges[id];
+
+    const h =
+      mesh.halfEdges[
+        mesh.edgeToHalfEdges[id]?.[0]
+      ];
+
+    if (
+      !edge ||
+      edge.id !== id ||
+      edge.disabled ||
+      blocked?.has(id) ||
+
+      edge.a !== Math.min(u, v) ||
+      edge.b !== Math.max(u, v) ||
+
+      !graph.adj[u].some(
+        s => s.to === v && s.edgeId === id
+      ) ||
+
+      !h ||
+      h.edgeId !== id ||
+
+      !(
+        (h.origin === u && h.to === v) ||
+        (h.origin === v && h.to === u)
+      )
+    ) {
+      throw new Error(
+        "[140] Invalid edge " +
+        id +
+        " for " +
+        intentId
+      );
+    }
+  }
 }
 
-/**
- * @param {object} args
- * @returns {object}
- * {
- *   primaryRoads: Array<Array<{x:number,y:number}>>,
- *   primaryRoadsMeta: Array<{
- *     intentId: string,
- *     from: string,
- *     to: string,
- *     fromPoint: {x,y},
- *     toPoint: {x,y},
- *     startNode: number|null,
- *     goalNode: number|null,
- *     nodePath: Array<number>|null,
- *     edgeIds: Array<number>,
- *     polyline: Array<{x,y}>
- *   }>,
- *   gateForRoad: {x,y}|null,
- *   snappedNodes: { gate:number|null, plaza:number|null, citadel:number|null, docks:number|null }
- * }
- */
 export function runPrimaryRoadsStage({
   ctx,
   graph,
@@ -146,15 +175,8 @@ export function runPrimaryRoadsStage({
     primaryGateId < boundaryExits.length
       ? boundaryExits[primaryGateId]
       : null;  
-  // Snap in a fixed order regardless of parameter values (do not reorder lightly).
-  const nGate = gateForRoad ? snapPointToGraph({ point: gateForRoad, ...snapCfg }) : null;
-  const nPlaza = isFinitePoint(anchors?.plaza) ? snapPointToGraph({ point: anchors.plaza, ...snapCfg }) : null;
-  const nCitadel = isFinitePoint(anchors?.citadel) ? snapPointToGraph({ point: anchors.citadel, ...snapCfg }) : null;
-  const nDocks = isFinitePoint(anchors?.docks) ? snapPointToGraph({ point: anchors.docks, ...snapCfg }) : null;
   
-  const snappedNodes = { gate: nGate, plaza: nPlaza, citadel: nCitadel, docks: nDocks };
-  
-  // Re-apply deterministic edge flags after snapping, because splitEdges mutates graph (new edges).
+  // Apply edge flags before choosing routes.
   applyDeterministicEdgeFlags({
     edges: graph.edges,
     nodes: graph.nodes,
@@ -190,7 +212,7 @@ export function runPrimaryRoadsStage({
 
     const blockedCount = blocked ? blocked.size : 0;
 
-    console.info("[Routing] flags+blocked (post-snap)", {
+    console.info("[Routing] flags+blocked", {
       activeEdges,
       waterEdges,
       citadelEdges,
@@ -201,155 +223,248 @@ export function runPrimaryRoadsStage({
     });
   }
 
-  // ---------------- Routing helper (returns meta) ----------------
-  function routeIntent({ intentId, from, to, fromPoint, toPoint, startNode, goalNode }) {
-    if (!isFinitePoint(fromPoint) || !isFinitePoint(toPoint)) return null;
+  const mesh = ctx.state.routingMesh.cityMesh;
 
-    // If snapping failed, fall back to straight segment (keeps generator alive).
-    if (startNode == null || goalNode == null) {
-      const polyline = [fromPoint, toPoint];
-      return {
-        intentId,
-        from,
-        to,
-        fromPoint,
-        toPoint,
-        startNode,
-        goalNode,
-        nodePath: null,
-        edgeIds: [],
-        polyline,
-        portalGateId: null,
-        boundaryExitId: null,
-      };
+  const sources =
+    ctx.state.fieldsMeta.stage.sources.plaza;
+
+  const plaza = sources?.[0];
+
+  if (
+    sources?.length !== 1 ||
+    !Number.isInteger(plaza) ||
+    !graph.nodes[plaza] ||
+    !isFinitePoint(anchors?.plaza)
+  ) {
+    throw new Error(
+      "[140] Invalid plaza field source"
+    );
+  }
+
+  const waterOnly = buildBlockedEdgeSet(
+    graph,
+    {
+      ...ctx.params,
+      roadHardAvoidWater: true,
+      roadHardAvoidCitadel: false,
+    }
+  );
+
+  const used = new Set([plaza]);
+
+  const snappedNodes = {
+    gate: null,
+    plaza,
+    citadel: null,
+    docks: null,
+  };
+
+  const primaryRoadsMeta = [];
+
+    function addRoad(intentId, role, point) {
+    if (!isFinitePoint(point)) {
+      throw new Error(
+        "[140] Missing anchor for " + intentId
+      );
     }
 
-    const nodePath = dijkstra({
-      graph,
-      startNode,
-      goalNode,
-      weightFn: roadWeight,
-      blockedEdgeIds: blocked,
+    const nearest = snapPointToGraph({
+      point,
+      ...snapCfg,
     });
 
-    if (!Array.isArray(nodePath) || nodePath.length < 2) {
-      const polyline = [fromPoint, toPoint];
-      return {
-        intentId,
-        from,
-        to,
-        fromPoint,
-        toPoint,
-        startNode,
-        goalNode,
-        nodePath: null,
-        edgeIds: [],
-        polyline,
-        portalGateId: null,
-        boundaryExitId: null,
-      };
+    const distance = id => {
+      const n = graph.nodes[id];
+
+      return Math.hypot(
+        n.x - point.x,
+        n.y - point.y
+      );
+    };
+
+    let candidates = [nearest];
+
+    // Resolve an occupied routing vertex.
+    if (used.has(nearest)) {
+      let ids;
+
+      if (role === "citadel") {
+        const ward =
+          ctx.state.coreSet.citadelWardId;
+
+        const face =
+          ctx.state.fieldsMeta
+            .wardIdToFaceId[ward];
+
+        ids = mesh.faces[face].vertexIds;
+      } else {
+        ids = mesh.vertices.map(v => v.id);
+      }
+
+      candidates = ids
+        .filter(id =>
+          !used.has(id) &&
+          distance(id) <= snapCfg.maxSnapDist
+        )
+        .sort((a, b) =>
+          distance(a) - distance(b) ||
+          a - b
+        );
     }
 
-    const polyline = pathNodesToPolyline({ graph, nodePath });
-    const edgeIds = nodePathToEdgeIds(graph, nodePath, blocked);
+    const inward = role === "gate";
 
-    const safePolyline = (Array.isArray(polyline) && polyline.length >= 2) ? polyline : [fromPoint, toPoint];
+    let best = null;
 
-    return {
+    for (const id of candidates) {
+      if (
+        !Number.isInteger(id) ||
+        !graph.nodes[id]
+      ) {
+        continue;
+      }
+
+      const startNode = inward ? id : plaza;
+      const goalNode = inward ? plaza : id;
+
+      const route = dijkstraRoute({
+        graph,
+        startNode,
+        goalNode,
+        weightFn: roadWeight,
+        blockedEdgeIds: blocked,
+      });
+
+      if (!route) continue;
+
+      const waterLength = route.edgeIds.reduce(
+        (sum, e) =>
+          sum + (
+            waterOnly.has(e)
+              ? graph.edges[e].length
+              : 0
+          ),
+        0
+      );
+
+      if (
+        !best ||
+        waterLength < best.waterLength
+      ) {
+        best = {
+          id,
+          startNode,
+          goalNode,
+          route,
+          waterLength,
+        };
+      }
+
+      // Candidates are already ordered
+      // by distance and vertex ID.
+      if (waterLength === 0) break;
+    }
+
+    if (!best) {
+      throw new Error(
+        "[140] No valid mesh route for " +
+        intentId
+      );
+    }
+
+    const {
+      id,
+      startNode,
+      goalNode,
+      route,
+      waterLength,
+    } = best;
+
+    const { nodePath, edgeIds } = route;
+
+    const road = {
       intentId,
-      from,
-      to,
-      fromPoint,
-      toPoint,
+
+      from: inward ? role : "plaza",
+      to: inward ? "plaza" : role,
+
+      fromPoint:
+        inward ? point : anchors.plaza,
+
+      toPoint:
+        inward ? anchors.plaza : point,
+
       startNode,
       goalNode,
       nodePath,
       edgeIds,
-      polyline: safePolyline,
-      portalGateId: null,
-      boundaryExitId: null,
-    };
-  }
 
-  // ---------------- Intent graph (Milestone 5 direction) ----------------
-  const intents = [];
+      polyline: pathNodesToPolyline({
+        graph,
+        nodePath,
+      }),
 
-  // Gate → Plaza
-  if (gateForRoad && isFinitePoint(anchors?.plaza)) {
-    const meta = routeIntent({
-      intentId: "gate_plaza",
-      from: "gate",
-      to: "plaza",
-      fromPoint: gateForRoad,
-      toPoint: anchors.plaza,
-      startNode: nGate,
-      goalNode: nPlaza,
-    });
-  
-    if (meta) {
-      meta.portalGateId = primaryGatePortal?.gateId ?? null;
-      meta.boundaryExitId = primaryBoundaryExit?.exitId ?? null;
-      intents.push(meta);
-    }
-  }
+      portalGateId: inward
+        ? primaryGatePortal?.gateId ?? null
+        : null,
 
-  // Plaza → Citadel
-  if (isFinitePoint(anchors?.plaza) && isFinitePoint(anchors?.citadel)) {
-    intents.push(routeIntent({
-      intentId: "plaza_citadel",
-      from: "plaza",
-      to: "citadel",
-      fromPoint: anchors.plaza,
-      toPoint: anchors.citadel,
-      startNode: nPlaza,
-      goalNode: nCitadel,
-    }));
-  }
+      boundaryExitId: inward
+        ? primaryBoundaryExit?.exitId ?? null
+        : null,
 
-  // Plaza → Docks
-  if (isFinitePoint(anchors?.plaza) && isFinitePoint(anchors?.docks)) {
-    intents.push(routeIntent({
-      intentId: "plaza_docks",
-      from: "plaza",
-      to: "docks",
-      fromPoint: anchors.plaza,
-      toPoint: anchors.docks,
-      startNode: nPlaza,
-      goalNode: nDocks,
-    }));
-  }
+      snap: {
+        role,
+        nearest,
+        selected: id,
+        reassigned: id !== nearest,
+        waterLength,
+      },
 
-  const primaryRoadsMeta = intents.filter(Boolean);
-  for (const m of primaryRoadsMeta) {
-    if (m && typeof m === "object") {
-      m.costModel = {
+      costModel: {
         type: "fields_only_v1",
         weights: costInputs.weights,
         hasFields: costInputs.has,
-      };
-    }
+      },
+    };
+
+    assertPrimaryRoute(
+      mesh,
+      graph,
+      blocked,
+      road
+    );
+
+    used.add(id);
+
+    snappedNodes[role] = id;
+
+    primaryRoadsMeta.push(road);
   }
 
-  // Legacy output: just the polylines, for render compatibility.
-  const primaryRoads = primaryRoadsMeta
-    .map((m) => m.polyline)
-    .filter((r) => Array.isArray(r) && r.length >= 2 && isFinitePoint(r[0]) && isFinitePoint(r[r.length - 1]));
+    addRoad(
+    "gate_plaza",
+    "gate",
+    gateForRoad
+  );
 
-  // Stage-level deterministic fallback: always provide an avenue if plaza and citadel exist.
-  if (primaryRoads.length === 0 && isFinitePoint(anchors?.plaza) && isFinitePoint(anchors?.citadel)) {
-    primaryRoads.push([anchors.plaza, anchors.citadel]);
+  addRoad(
+    "plaza_citadel",
+    "citadel",
+    anchors.citadel
+  );
+
+  if (anchors.docks != null) {
+    addRoad(
+      "plaza_docks",
+      "docks",
+      anchors.docks
+    );
   }
 
-  // Strict stage invariants
-  if (!Array.isArray(primaryRoads) || primaryRoads.length === 0) {
-    throw new Error("[EMCG] runPrimaryRoadsStage invariant failed: primaryRoads must be non-empty after fallback.");
-  }
-  if (!Array.isArray(primaryRoadsMeta)) {
-    throw new Error("[EMCG] runPrimaryRoadsStage invariant failed: primaryRoadsMeta must be an array.");
-  }
-  if (!snappedNodes || typeof snappedNodes !== "object") {
-    throw new Error("[EMCG] runPrimaryRoadsStage invariant failed: snappedNodes must be an object.");
-  }
+  const primaryRoads =
+    primaryRoadsMeta.map(
+      road => road.polyline
+    );
 
   if (ctx?.state) {
     ctx.state.primaryRoadsMeta = Array.isArray(primaryRoadsMeta) ? primaryRoadsMeta : [];
