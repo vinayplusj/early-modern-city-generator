@@ -145,17 +145,12 @@ function drawLabel(ctx, text, x, y) {
   const w = Math.ceil(m.width) + padX * 2;
   const h = 14 + padY * 2;
 
-  ctx.globalAlpha = 0.75;
-  ctx.fillStyle = "#000000";
+  ctx.globalAlpha = 0.92;
+  ctx.fillStyle = "#27363D";
   ctx.fillRect(x - w / 2, y - h / 2, w, h);
 
-  ctx.globalAlpha = 0.95;
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = "#000000";
-  ctx.strokeText(text, x, y);
-
-  ctx.globalAlpha = 0.95;
-  ctx.fillStyle = "#ffffff";
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = "#FFF8E9";
   ctx.fillText(text, x, y);
 
   ctx.restore();
