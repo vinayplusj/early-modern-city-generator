@@ -96,8 +96,18 @@ export function runMarketStage({
 
   marketCentre = marketAnchor;
 
+  const square = wardsWithRoles.find(
+    w => w.id === ctx.state.coreSet.plazaWardId
+  );
+  
   const landmarks = [
-    { id: "square", pointOrPolygon: anchors.plaza, kind: "main_square", label: "Main Square" },
+    {
+      id: "square",
+      pointOrPolygon: square.poly,
+      wardId: square.id,
+      kind: "main_square",
+      label: "Main Square",
+    },
     { id: "market", pointOrPolygon: marketAnchor, kind: "market", label: "Market" },
     { id: "citadel", pointOrPolygon: citadel, kind: "citadel", label: "Citadel" },
   ];
