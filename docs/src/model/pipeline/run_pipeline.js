@@ -153,8 +153,15 @@ export function runPipeline(ctx) {
     throw new Error("[EMCG] Missing ctx.state.fortGeometryWarped (Stage 120 output).");
   }
   if (!S.rings) throw new Error("[EMCG] Missing ctx.state.rings (Stage 120 output).");
-  if (!S.primaryRoads || !Array.isArray(S.primaryRoads) || S.primaryRoads.length === 0) {
-    throw new Error("[EMCG] Missing ctx.state.primaryRoads (Stage 140 output).");
+  if (
+    !S.primaryRouting
+      ?.byIntent
+      ?.plaza_citadel
+      ?.polyline
+  ) {
+    throw new Error(
+      "[Pipeline] Missing plaza_citadel route"
+    );
   }
   if (!Array.isArray(S.gatePortals)) {
     throw new Error("[EMCG] Missing ctx.state.gatePortals (Stage 120 canonical output).");
@@ -172,16 +179,7 @@ export function runPipeline(ctx) {
   const anchors = S.anchors;
   const hullModel = S.hullModel;
 
-  // Roads and avenue
-  const roads = S.primaryRoads;
-  const avenue = (roads.length >= 2) ? roads[1] : [anchors.plaza, anchors.citadel];
-  // Stage 140 enriched outputs (canonical boundary / portal hooks)
-  const primaryRoadsMeta = Array.isArray(S.primaryRoadsMeta) ? S.primaryRoadsMeta : null;
-  const primaryRoadsSnappedNodes = S.primaryRoadsSnappedNodes || null;
-  const primaryRoadsGateForRoad = S.primaryRoadsGateForRoad || null;
-  const primaryGatePortal = S.primaryGatePortal || null;
-  const primaryBoundaryExit = S.primaryBoundaryExit || null;
-  const boundaryExits = Array.isArray(S.boundaryExits) ? S.boundaryExits : null;
+  const boundaryExits = S.boundaryExits;
 
   // Draw geometry should come from Stage 110.
   const wallCurtainForDraw = warp.wallCurtainForDraw ?? null;
@@ -252,7 +250,6 @@ export function runPipeline(ctx) {
     
     // Anchors
     citadel: S.citadel ?? null,
-    avenue,
     primaryGateWarped: fortGeom.primaryGateWarped,
 
     // Site / water
@@ -269,13 +266,7 @@ export function runPipeline(ctx) {
     wardFieldMeta: S.wardFieldMeta ?? null,
 
     // Roads
-    roads,
-    primaryRoads: roads,
-    primaryRoadsMeta,
-    primaryRoadsSnappedNodes,
-    primaryRoadsGateForRoad,
-    primaryGatePortal,
-    primaryBoundaryExit,
+    primaryRouting: S.primaryRouting,
     ring: S.rings.ring,
     ring2: S.rings.ring2,
     secondaryRoads: S.secondaryRoadsLegacy ?? null,
