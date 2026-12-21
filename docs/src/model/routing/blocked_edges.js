@@ -158,7 +158,40 @@ export function buildRoadWaterIndex(
   function classify({
     nodePath,
     edgeIds,
-  }) {
+  }, dockId = null) {
+    if (dockId !== null) {
+  if (
+    !wet.has(dockId) ||
+    nodePath.at(-1) !== dockId ||
+    !edgeIds.length ||
+
+    nodePath
+      .slice(0, -1)
+      .some(v => wet.has(v)) ||
+
+    edgeIds.some(id => dryBlocked.has(id))
+  ) {
+    throw new Error(
+      "[140] Invalid dock approach"
+    );
+  }
+
+  return {
+    fromBank: home,
+
+    toBank: bank(edgeIds.at(-1)),
+
+    contacts: [{
+      type: "dock",
+      entry: dockId,
+      exit: dockId,
+      edgeIds: [],
+      unresolved: false,
+    }],
+
+    unresolved: false,
+  };
+}
     if (
       wet.has(nodePath[0]) ||
       wet.has(nodePath.at(-1))
