@@ -8,6 +8,15 @@
 // - The function still accepts one object argument, but Stage 900 now expects
 //   Milestone 5A gate authority inputs when gate checks are enabled.
 
+import {
+  add,
+  mul,
+  isFinitePoint,
+} from "../../geom/primitives.js";
+
+import {
+  pointInPolyOrOn,
+} from "../../geom/poly.js";
 import { inferWaterKind } from "../invariants/invariant_utils.js";
 import { logRoutingDiagnostics } from "../invariants/routing_invariants.js";
 import {
@@ -32,6 +41,7 @@ export function runDebugInvariantsStage({
   fortHulls,
 
   vorGraph,
+  growthPlan,
   primaryRoads,
   anchors,
   gates,
@@ -62,6 +72,49 @@ export function runDebugInvariantsStage({
   citadelFit,
   coastGeometry,
 }) {
+  const roads = growthPlan.roadCorridors;
+
+const ids = roads.flatMap(
+  c => c.gateIds
+);
+
+if (
+  ids.length !== gates.length ||
+
+  new Set(ids).size !== gates.length ||
+
+  roads.filter(c => c.primary).length !== 1 ||
+
+  roads.length !== new Set(
+    boundaryExits.map(e => e.vertexId)
+  ).size ||
+
+  roads.some(c =>
+    !c.gateIds.length ||
+
+    !isFinitePoint(c.approachDirection) ||
+
+    !isFinitePoint(c.outward) ||
+
+    !isFinitePoint(c.point) ||
+
+    !pointInPolyOrOn(
+      c.point,
+      outerBoundary
+    ) ||
+
+    pointInPolyOrOn(
+      add(c.point, mul(c.outward, 0.01)),
+      outerBoundary
+    ) ||
+
+    c.gateIds.some(
+      i => gates[i]?.exitVertexId !== c.vertexId
+    )
+  )
+) {
+  throw Error("[900] Invalid growth plan");
+}
   if (!debugEnabled) return;
 
   const errors = [];
