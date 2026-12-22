@@ -102,6 +102,18 @@ function convex5(b) {
     ) > EPS;
   });
 }
+function hitsApproach(b, approaches = []) {
+  return approaches.some(([a, z]) =>
+    b.some((p, i) =>
+      segIntersect(
+        a,
+        z,
+        p,
+        b[(i + 1) % b.length]
+      )
+    )
+  );
+}
 function hitsCurtain(b, r) {
   for (let k = 0; k < 4; k++) {
     const a = b[k];
@@ -213,7 +225,13 @@ function prepareCurtain(
 }
 
 function composeWall(
-    { r, n, gap, reserved = new Set() },
+    {
+      r,
+      n,
+      gap,
+      reserved = new Set(),
+      approaches,
+    },
     polys
   ) {
   const candidates = [];
@@ -324,7 +342,10 @@ function composeWall(
       reason = "invalid_pentagon";
     }
 
-    else if (hitsCurtain(b, r)) {
+    else if (
+        hitsCurtain(b, r) ||
+        hitsApproach(b, approaches)
+      ) {
       reason = "curtain_contact";
     }
 
@@ -459,6 +480,7 @@ export function planBastionLayout(
     gap
   );
   prepared.reserved = options.reserved;
+  prepared.approaches = options.approaches;
   const {
     r,
     n,
@@ -635,7 +657,15 @@ export function planBastionLayout(
 
           if (
             hitsCurtain(p, r) ||
-            polys.some(b => chainsMeet(b, p))
+          
+            hitsApproach(
+              p,
+              prepared.approaches
+            ) ||
+          
+            polys.some(
+              b => chainsMeet(b, p)
+            )
           ) {
             failed.add("contact");
             continue;
