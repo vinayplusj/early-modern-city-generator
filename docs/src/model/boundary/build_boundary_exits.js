@@ -48,6 +48,7 @@ function raySegIntersection(p, d, a, b) {
 }
 
 export function reserveApproaches({
+  growth,
   graph,
   gates,
   first,
