@@ -4,7 +4,6 @@
 // Extracted from generate.js without functional changes.
 
 import { offsetRadial } from "../../geom/offset.js";
-import { snapGatesToWall } from "../generate_helpers/snap.js";
 import { resampleClosedPolyline } from "../generate_helpers/warp_stage.js";
 import { buildGatePortals } from "../mesh/city_mesh/build_gate_portals.js";
 import { buildBoundaryExits } from "../boundary/build_boundary_exits.js";
@@ -89,18 +88,12 @@ export function runWarpDependentFortGeometryStage({
   // Preserve for return payload naming
   const wallBaseForDraw = wallCurtainForDraw;
 
-  // Gate snapping must follow the wall that will be rendered as the "final" trace.
-  // Prefer the Stage 110 composite wall (warp.wallForDraw). Fall back to the warped curtain wall.
-  const wallForGateSnap =
-    wallForMoatworksRaw;
-
-  const gatesWarped = (wallForGateSnap)
-    ? snapGatesToWall(gates, cx, cy, wallForGateSnap)
-    : gates;
+  const wallForGateSnap = wallCurtainForDraw;
   
-  const primaryGateWarped = (primaryGate && wallForGateSnap)
-    ? snapGatesToWall([primaryGate], cx, cy, wallForGateSnap)[0]
-    : primaryGate;
+  const {
+    gates: gatesWarped,
+    primary: primaryGateWarped,
+  } = ctx.state.gatePlan;
 
   const fortGeometryWarped = {
     fortR,
@@ -159,7 +152,7 @@ export function runWarpDependentFortGeometryStage({
     gatePortals,
     boundaryExits,
     centre: ctx?.state?.fortifications?.centre || { x: cx, y: cy },
-    wallTolerance: Math.max(3, fortR * 0.015),
+    wallTolerance: 1e-6,
   });
 
   if (!gateAuthority || gateAuthority.kind !== "gateAuthority") {
@@ -173,6 +166,17 @@ export function runWarpDependentFortGeometryStage({
   }
   if (ctx?.state) {
     ctx.state.rings = rings;
+    ctx.primaryGate =
+      ctx.state.primaryGate =
+        primaryGateWarped;
+    
+    ctx.state.newTown.primaryGate =
+      primaryGateWarped;
+    
+    if (ctx.state.newTown.newTown) {
+      ctx.state.newTown.newTown.gate =
+        primaryGateWarped;
+    }
     if (ctx.state.anchors) {
       ctx.state.anchors.gates = gatesWarped;
       ctx.state.anchors.primaryGate = primaryGateWarped;
