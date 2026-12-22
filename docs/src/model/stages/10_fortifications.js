@@ -86,9 +86,26 @@ export function buildFortSkeleton(ctx, rng, cx, cy, baseR, bastionCount, gateSpe
   const ditchWidth = wallR * 0.035;
   const glacisWidth = wallR * 0.08;
 
-  const ditchOuter = offsetRadial(wallBase, ditchWidth);
-  const ditchInner = offsetRadial(wallBase, -ditchWidth * 0.55);
-  const glacisOuter = offsetRadial(wallBase, ditchWidth + glacisWidth);
+  const ditchOuter = offsetRadial(
+    wallBase,
+    cx,
+    cy,
+    ditchWidth
+  );
+  
+  const ditchInner = offsetRadial(
+    wallBase,
+    cx,
+    cy,
+    -ditchWidth * 0.55
+  );
+  
+  const glacisOuter = offsetRadial(
+    wallBase,
+    cx,
+    cy,
+    ditchWidth + glacisWidth
+  );
 
   applySharedParamDefaults(ctx, baseR, wallR, ditchWidth);
 
