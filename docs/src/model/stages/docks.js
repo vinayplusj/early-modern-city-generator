@@ -94,9 +94,16 @@ export function* dockPlans(ctx, graph, cityMesh, water) {
 
   const coast = water.kind === "coast";
 
-  const target = coast
-    ? supportPoint(outerBoundary, s.waterIntent.dir)
-    : gate;
+  const target =
+    ctx.params.growth?.dock ??
+    (
+      coast
+        ? supportPoint(
+            outerBoundary,
+            s.waterIntent.dir
+          )
+        : gate
+    );
 
   const ring =
     s.wards.fortHulls.outerHull.outerLoop;

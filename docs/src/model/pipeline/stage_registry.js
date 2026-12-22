@@ -751,7 +751,7 @@ export const PIPELINE_STAGES = [
         waterModel: ctx.state.waterModel,
       
         primaryRoads,
-      
+        growthPlan: ctx.state.primaryRouting.growthPlan,
         anchors,
         gates: ctx.state.fortGeometryWarped?.gatesWarped ?? null,
         gatePortals: ctx.state.gatePortals ?? null,

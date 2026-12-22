@@ -74,6 +74,7 @@ export function runWardsStage({
     wards,
     meshEps,
   } = buildWardsVoronoi({
+    fixedSeeds: ctx.state.growthSeeds,
     rng: ctx.rng.wards,
     centre: { x: cx, y: cy },
     footprintPoly: outerBoundary,

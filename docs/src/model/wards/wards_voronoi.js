@@ -151,6 +151,7 @@ function buildBoundarySeeds({
  * @returns {{ wardSeeds: Point[], wards: Ward[] }}
  */
 export function buildWardsVoronoi({
+  fixedSeeds,
   rng,
   centre,
   footprintPoly,
@@ -159,12 +160,17 @@ export function buildWardsVoronoi({
   const p = normaliseParams(params);
 
   // Generate interior seeds exactly once.
-  const spiral = buildWardSeedsSpiral({
-    rng,
-    centre,
-    footprintPoly,
-    params: p,
-  });
+  if (fixedSeeds) {
+    p.boundarySeedCount = 0;
+  }
+  
+  const spiral = fixedSeeds ??
+    buildWardSeedsSpiral({
+      rng,
+      centre,
+      footprintPoly,
+      params: p,
+    });
 
   // Preserve the original boundary seed positions first.
   // Try fixed alternatives only when necessary.

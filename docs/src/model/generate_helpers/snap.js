@@ -288,8 +288,8 @@ const dry = reachable(exits);
   );
 
   const approaches = reserveApproaches({
+  growth: ctx.params.growth,
   graph: g,
-
   gates,
   first,
 
