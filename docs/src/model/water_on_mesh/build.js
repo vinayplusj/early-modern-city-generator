@@ -161,7 +161,9 @@ export function buildWaterOnMesh({
       graph,
       cityMesh,
       boundaryBinding,
-      line,
+      line:
+        p.growth?.plan.waterCorridors[0]?.points ??
+        line,
       dijkstra,
       pathNodesToPolyline,
     });
