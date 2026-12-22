@@ -6,7 +6,9 @@ import {
   raySegmentIntersection,
   segmentIntersection,
 } from "../../geom/intersections.js";
-
+import {
+  reserveApproaches,
+} from "../boundary/build_boundary_exits.js";
 import {
   pointInPolyOrOn,
 } from "../../geom/poly.js";
@@ -142,31 +144,75 @@ export function planGates(ctx, wall) {
     }
   }
 
-  // Preserve a dry exterior route to the dock.
-
   const dock = s.waterModel.dockVertexId;
-
-  const outside = new Set(
-    dock == null ? [] : [dock]
+  
+  const rim = new Set(
+    s.routingMesh.boundaryBinding.halfEdgeIds
+      .map(i => cityMesh.halfEdges[i].origin)
   );
-
-  for (const u of outside) {
-    for (const { to, edgeId } of g.adj[u]) {
-      const e = g.edges[edgeId];
-
-      if (
-        !inside[to] &&
-        !wet.has(to) &&
-        !e.disabled &&
-        !e.flags.isWater &&
-        g.edgeCells[edgeId].length === 2 &&
-        !crossings.has(edgeId)
-      ) {
-        outside.add(to);
-      }
+  
+  const exterior = new Set();
+  
+  // Collect edges that exterior roads
+  // are prohibited from using.
+  
+  for (const e of g.edges) {
+    if (
+      e.disabled ||
+      e.flags.isWater ||
+      g.edgeCells[e.id].length !== 2 ||
+  
+      inside[e.a] ||
+      inside[e.b] ||
+  
+      crossings.has(e.id) ||
+  
+      [e.a, e.b].some(v =>
+        wet.has(v) &&
+        v !== dock
+      )
+    ) {
+      exterior.add(e.id);
     }
   }
+  
+  function reachable(starts) {
+    const ids = new Set(starts);
+  
+    for (const u of ids) {
+      for (const { to, edgeId } of g.adj[u]) {
+        if (
+          !exterior.has(edgeId) &&
+          !wet.has(to)
+        ) {
+          ids.add(to);
+        }
+      }
+    }
+  
+    return ids;
+  }
+  
+  // Vertices reachable from the dock.
+  
+  const outside = reachable(
+    dock == null ? [] : [dock]
+  );
+  
+  // Dry boundary junctions connected
+  // to shared ward edges.
+  
+  const exits = [...rim].filter(id =>
+    !wet.has(id) &&
 
+  g.adj[id].some(
+    a => !exterior.has(a.edgeId)
+  )
+);
+
+// Exterior vertices connected to an exit.
+
+const dry = reachable(exits);
   // Preserve the original gate count and identity.
 
   const requests = s.fortifications.gates;
@@ -189,7 +235,8 @@ export function planGates(ctx, wall) {
     const pool = options.filter(p =>
       seen.has(p.innerId) &&
       p.innerId !== plaza &&
-
+      dry.has(p.outerId) &&
+      !rim.has(p.outerId) &&
       (
         i !== first ||
         dock == null ||
@@ -240,13 +287,36 @@ export function planGates(ctx, wall) {
     ])
   );
 
+  const approaches = reserveApproaches({
+  graph: g,
+
+  gates,
+  first,
+
+  centre: s.anchors.centre,
+
+  outerBoundary: s.outerBoundary,
+
+  exterior,
+  rim,
+  exits,
+  dock,
+
+  water: s.waterModel,
+});
+  
   return {
     gates,
     primary: gates[first],
+  
     reserved,
     blocked,
     crossings,
     plaza,
+  
+    approaches,
+    exterior,
+    rim,
   };
 }
 
