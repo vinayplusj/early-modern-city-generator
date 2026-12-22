@@ -213,14 +213,14 @@ function prepareCurtain(
 }
 
 function composeWall(
-    { r, n, gap },
+    { r, n, gap, reserved = new Set() },
     polys
   ) {
   const candidates = [];
   const kept = [];
   const rejected = [];
 
-  const blocked = new Set();
+  const blocked = new Set(reserved);
   const replace = new Map();
 
   // Resolve candidate attachments.
@@ -458,7 +458,7 @@ export function planBastionLayout(
     curtain,
     gap
   );
-  
+  prepared.reserved = options.reserved;
   const {
     r,
     n,
@@ -555,7 +555,7 @@ export function planBastionLayout(
     const slots = [];
     const unfilled = [];
 
-    const used = new Set();
+    const used = new Set(prepared.reserved);
 
     for (let j = 0; j < targetN; j++) {
       const centre =
@@ -571,7 +571,11 @@ export function planBastionLayout(
         const fraction of [0.60, 0.45, 0.30, 0.24]
       ) {
         for (
-          const shift of [0, -0.125, 0.125]
+          const shift of (
+            fraction === 0.24
+              ? [0, -0.125, 0.125, -0.25, 0.25]
+              : [0, -0.125, 0.125]
+          )
         ) {
           const c = centre + shift * pitch;
 
