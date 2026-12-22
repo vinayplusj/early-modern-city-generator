@@ -84,6 +84,10 @@ export function runRoadGraphAndBlocksStage({
     if (intentId === "plaza_docks") {
       pl.nodeKindB = "dock";
     }
+    if (road.outward) {
+      pl.nodeKindA = "gate";
+      pl.nodeKindB = "exit";
+    }
     polylines.push(pl);
   }
 
@@ -104,6 +108,25 @@ export function runRoadGraphAndBlocksStage({
   // 3) Build a normalised road graph from polylines
   const roadEps = 1e-8;
   const roadGraph = buildRoadGraph(polylines, roadEps);
+  for (
+    const r of primaryRouting.primaryRoadsMeta
+      .filter(r => r.outward)
+  ) {
+    const last = r.trace.at(-1);
+  
+    const found = roadGraph.nodes.some(n =>
+      n.kind === "exit" &&
+      n.x === last.x &&
+      n.y === last.y
+    );
+  
+    if (!found) {
+      throw Error(
+        "[170] Missing exit node for " +
+        r.intentId
+      );
+    }
+  }
 
   // 4) Extract blocks as faces of the planar road graph
   const blocks = extractBlocksFromRoadGraph({

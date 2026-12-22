@@ -595,6 +595,13 @@ export const PIPELINE_STAGES = [
       if (!newTown) throw new Error("[EMCG] Stage 150 requires ctx.state.newTown (Stage 20 output).");
 
       ctx.state.outworks = runOutworksStage({
+        paths: [
+          ...ctx.state.primaryRouting.primaryRoads,
+        
+          ctx.state.waterModel.riverOnMesh,
+        
+          ctx.state.waterModel.shorelineOnMesh,
+        ].filter(p => p?.length),
         gatesWarped: fortGeom.gatesWarped,
         primaryGateWarped: fortGeom.primaryGateWarped,
         cx: env.cx,

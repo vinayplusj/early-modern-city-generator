@@ -15,37 +15,6 @@
 import { isFinitePoint } from "../../../geom/primitives.js";
 import { assert } from "../../util/assert.js";
 
-function buildVertexPosMap(cityMesh) {
-  const m = new Map();
-  for (const v of cityMesh.vertices || []) {
-    if (!v || !Number.isInteger(v.id)) continue;
-    if (!Number.isFinite(v.x) || !Number.isFinite(v.y)) continue;
-    m.set(v.id, { x: v.x, y: v.y });
-  }
-  return m;
-}
-
-function projectPointToSegment(p, a, b) {
-  const abx = b.x - a.x;
-  const aby = b.y - a.y;
-  const apx = p.x - a.x;
-  const apy = p.y - a.y;
-  const ab2 = abx * abx + aby * aby;
-
-  let t = 0;
-  if (ab2 > 0) t = (apx * abx + apy * aby) / ab2;
-  if (t < 0) t = 0;
-  if (t > 1) t = 1;
-
-  const qx = a.x + t * abx;
-  const qy = a.y + t * aby;
-
-  const dx = p.x - qx;
-  const dy = p.y - qy;
-
-  return { t, q: { x: qx, y: qy }, d2: dx * dx + dy * dy };
-}
-
 /**
  * @param {object} args
  * @param {object} args.cityMesh
@@ -61,57 +30,40 @@ export function buildGatePortals({ cityMesh, boundaryBinding, gates }) {
   assert(Array.isArray(boundaryBinding.halfEdgeIds) && boundaryBinding.halfEdgeIds.length >= 3, "[EMCG][gatePortals] boundaryBinding.halfEdgeIds invalid.");
   assert(Array.isArray(gates), "[EMCG][gatePortals] gates must be an array.");
 
-  const vpos = buildVertexPosMap(cityMesh);
-  const halfEdges = cityMesh.halfEdges;
+return gates.map((gate, gateId) => {
+  const vertexId = gate.exitVertexId;
 
-  const portals = [];
+  const he = boundaryBinding.halfEdgeIds
+    .map(id => cityMesh.halfEdges[id])
+    .find(h => h.origin === vertexId);
 
-  for (let gateId = 0; gateId < gates.length; gateId++) {
-    const g = gates[gateId];
-    if (!isFinitePoint(g)) continue;
+  assert(
+    he && isFinitePoint(gate),
+    "Invalid gate or boundary vertex"
+  );
 
-    let bestHeId = null;
-    let bestT = 0;
-    let bestD2 = Infinity;
+  const { x, y } =
+    cityMesh.vertices[vertexId];
 
-    for (const heId of boundaryBinding.halfEdgeIds) {
-      const he = halfEdges[heId];
-      if (!he) continue;
+  return {
+    gateId,
 
-      const a = vpos.get(he.origin);
-      const b = vpos.get(he.to);
-      if (!a || !b) continue;
+    point: {
+      x: gate.x,
+      y: gate.y,
+    },
 
-      const pr = projectPointToSegment(g, a, b);
+    vertexId,
 
-      if (pr.d2 < bestD2 - 1e-9) {
-        bestD2 = pr.d2;
-        bestHeId = heId;
-        bestT = pr.t;
-      } else if (Math.abs(pr.d2 - bestD2) <= 1e-9 && bestHeId != null && heId < bestHeId) {
-        bestHeId = heId;
-        bestT = pr.t;
-      }
-    }
+    exitPoint: { x, y },
 
-    if (bestHeId == null) {
-      throw new Error("[EMCG][gatePortals] Could not bind a gate to the outer boundary loop.");
-    }
+    loopId: boundaryBinding.loopId,
 
-    const he = halfEdges[bestHeId];
-    const interiorFaceId = Number.isInteger(he.face) ? he.face : null;
+    boundaryHalfEdgeId: he.id,
 
-    portals.push({
-      gateId,
-      point: { x: g.x, y: g.y },
-      loopId: boundaryBinding.loopId,
-      boundaryHalfEdgeId: bestHeId,
-      t: bestT,
-      interiorFaceId,
-    });
-  }
+    t: 0,
 
-  // Invariant: every input gate produces one portal (unless it was invalid)
-  // If you want strictness, enforce equal length here.
-  return portals;
+    interiorFaceId: he.face,
+  };
+});
 }

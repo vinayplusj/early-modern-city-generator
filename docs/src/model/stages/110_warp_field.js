@@ -236,12 +236,10 @@ export function runWarpFieldStage({
 	  ctx,
 	
 	densityOptions: {
-	  reserved: ctx.state.gatePlan.reserved,
-	
-	  hull: outerHullLoop,
-	
-	  placement: bastionPlacement,
-	
+	  reserved: ctx.state.gatePlan.reserved,	
+	  approaches: ctx.state.gatePlan.approaches,	
+	  hull: outerHullLoop,	
+	  placement: bastionPlacement,	
 	    soft: {
 	      targetN: bastionNDesired,
 	      reinsertBudget,

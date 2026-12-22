@@ -26,7 +26,7 @@ import {
 } from "../routing/blocked_edges.js";
 
 import {
-  pointInPolyOrOn,
+  segIntersect,
 } from "../../geom/poly.js";
 import { buildRoutingCostInputs } from "../roads/routing_cost_inputs.js";
 import { applyDeterministicEdgeFlags } from "../mesh/voronoi_planar_graph/water_flags.js";
@@ -357,6 +357,184 @@ export function runPrimaryRoadsStage({
       });
     }
   }
+const exterior = new Set([
+  ...plan.exterior,
+  ...index.dryBlocked,
+]);
+
+const wall = ctx.state.warp.wallForDraw;
+
+for (const e of graph.edges) {
+  // Only the dedicated dock route may
+  // terminate at a water vertex.
+
+  if (
+    wet.has(e.a) ||
+    wet.has(e.b)
+  ) {
+    exterior.add(e.id);
+  }
+
+  if (
+    byEdge.has(e.id) ||
+    plan.exterior.has(e.id)
+  ) continue;
+
+  // Reject edges intersecting the final
+  // composite fortress wall.
+
+  const intersectsWall = wall.some(
+    (p, i) =>
+      segIntersect(
+        graph.nodes[e.a],
+        graph.nodes[e.b],
+        p,
+        wall[(i + 1) % wall.length]
+      )
+  );
+
+  if (intersectsWall) {
+    exterior.add(e.id);
+    dockBlocked.add(e.id);
+  }
+}
+
+for (const i of gates.keys()) {
+  intents.push({
+    intentId: "gate_" + i + "_exit",
+
+    from: "gate_" + i + "_outer",
+
+    to: "exit_" + i,
+
+    gateIndex: i,
+
+    outward: true,
+  });
+}
+  
+  function routeExit({
+  intentId,
+  from,
+  to,
+  gateIndex: i,
+}) {
+  const gate = gates[i];
+
+  const exit = boundaryExits[i];
+
+  const startNode = gate.outerId;
+
+  const goalNode = exit.vertexId;
+
+  const route = dijkstraRoute({
+    graph,
+
+    startNode,
+    goalNode,
+
+    blockedEdgeIds: exterior,
+
+    weightFn: (id, u, v) =>
+      plan.rim.has(v) && v !== goalNode
+        ? Infinity
+        : roadWeight(id, u, v),
+  });
+
+  if (!route) {
+    throw Error(
+      "No exterior path for " + intentId
+    );
+  }
+
+  const polyline = pathNodesToPolyline({
+    graph,
+    nodePath: route.nodePath,
+  });
+
+  const road = {
+    intentId,
+    from,
+    to,
+
+    startNode,
+    goalNode,
+
+    ...route,
+
+    polyline,
+
+    trace: [
+      {
+        x: gate.x,
+        y: gate.y,
+      },
+
+      ...polyline,
+    ],
+
+    fromPoint: gate,
+
+    toPoint: exit.point,
+
+    startGate: i,
+
+    endGate: null,
+
+    portalGateId: i,
+
+    boundaryExitId: exit.exitId,
+
+    outward: true,
+
+    gateEdgeId: gate.edgeId,
+
+    gateEdgeT: gate.edgeT,
+
+    water: index.classify(route),
+
+    costModel: {
+      type: "fields_only_v1",
+      weights: costInputs.weights,
+      hasFields: costInputs.has,
+    },
+  };
+
+  assertPrimaryRoute(
+    mesh,
+    graph,
+    exterior,
+    road
+  );
+
+  const last = road.trace.at(-1);
+
+  if (
+    gate.exitVertexId !== goalNode ||
+
+    gatePortals[i].vertexId !== goalNode ||
+
+    last.x !== exit.point.x ||
+    last.y !== exit.point.y ||
+
+    road.water.contacts.length ||
+
+    route.nodePath
+      .slice(0, -1)
+      .some(v => plan.rim.has(v))
+  ) {
+    throw Error(
+      "Invalid exterior path for " +
+      intentId
+    );
+  }
+
+  snappedNodes[from] = startNode;
+
+  snappedNodes[to] = goalNode;
+
+  return road;
+}
   
   function routeIntent({
     intentId,
@@ -575,7 +753,9 @@ export function runPrimaryRoadsStage({
 
   const primaryRoadsMeta =
     intents.map(intent => {
-      const road = routeIntent(intent);
+      const road = intent.outward
+        ? routeExit(intent)
+        : routeIntent(intent);
 
       const {
         intentId,
