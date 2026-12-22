@@ -9,7 +9,6 @@
 import { buildRoadGraph } from "../roads/graph.js";
 import { extractBlocksFromRoadGraph } from "../roads/blocks.js";
 import { isFinitePoint } from "../../geom/primitives.js";
-import { generateSecondaryRoads } from "../generate_helpers/roads_stage.js";
 
 function asPolyline(points, kind, width, nodeKindA = "junction", nodeKindB = "junction") {
   if (!Array.isArray(points) || points.length < 2) return null;
@@ -54,18 +53,7 @@ export function runRoadGraphAndBlocksStage({
     );
   }
 
-  // 1) Secondary roads (legacy v0) from existing helper.
-  // generateSecondaryRoads expects rng as a function returning [0,1).
-  const secondaryRoadsLegacy = generateSecondaryRoads(
-    rng,
-    Array.isArray(gatesWarped) ? gatesWarped : [],
-    ring,
-    ring2
-  );
-
-  if (secondaryRoadsLegacy != null && !Array.isArray(secondaryRoadsLegacy)) {
-    throw new Error("[EMCG] Stage 170 produced invalid secondaryRoadsLegacy (expected array or null).");
-  }
+  const secondaryRoadsLegacy = [];
 
   // 2) Assemble polyline inputs for buildRoadGraph
   // Primary roads: keep their routed shape (multi-point polyline).
@@ -79,7 +67,7 @@ export function runRoadGraphAndBlocksStage({
       primaryRouting.byIntent[intentId];
 
     const pl = asPolyline(
-      road?.polyline,
+      road?.trace,
       "primary",
       2.0
     );
@@ -114,7 +102,7 @@ export function runRoadGraphAndBlocksStage({
   }
 
   // 3) Build a normalised road graph from polylines
-  const roadEps = Number.isFinite(ctx.params?.roadEps) ? ctx.params.roadEps : 2.0;
+  const roadEps = 1e-8;
   const roadGraph = buildRoadGraph(polylines, roadEps);
 
   // 4) Extract blocks as faces of the planar road graph
