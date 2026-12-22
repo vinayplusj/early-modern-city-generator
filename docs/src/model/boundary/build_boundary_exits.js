@@ -158,7 +158,17 @@ export function reserveApproaches({
       ?.point;
 
     assert(target, "Missing exit direction");
-
+    const c =
+      growth?.plan.roadCorridors.find(
+        x => x.gateIds.includes(i)
+      );
+    
+    const aim = c
+      ? {
+          x: c.point.x + 36 * c.outward.x,
+          y: c.point.y + 36 * c.outward.y,
+        }
+      : target;
     const choices = [];
 
     for (const id of exits) {
@@ -175,14 +185,14 @@ export function reserveApproaches({
       );
 
       const offset = Math.hypot(
-        v.x - target.x,
-        v.y - target.y
+        v.x - aim.x,
+        v.y - aim.y
       );
 
       choices.push({
         id,
         route,
-        score: length + offset,
+        score: length + (c ? 4 : 1) * offset,
         taken: used.has(id),
       });
     }
