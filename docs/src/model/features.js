@@ -318,7 +318,11 @@ export function makeRavelin(
   gate, cx, cy, wallR, ditchWidth, glacisWidth,
   newTownPoly, bastionCount,
   bastionPolys = null,
-  wallPoly = null
+  wallPoly = null,
+
+  fit = p => p,
+  
+  obstructs = () => false
 ) {
   const out0 = normalize({ x: gate.x - cx, y: gate.y - cy });
   const theta = bastionAngularOffset(bastionCount);
@@ -337,11 +341,15 @@ export function makeRavelin(
     const a = add(c0, mul(side, -baseW));
     const b = add(c0, mul(side, baseW));
     const tip = add(c0, mul(out, depth));
-    return [a, tip, b];
+    return fit([a, tip, b]);
   }
 
   function hitsFort(rv) {
-    if (!rv || rv.length < 3) return true;
+    if (
+      !rv ||
+      rv.length < 3 ||
+      obstructs(rv)
+    ) return true;
 
     if (bastionPolys && bastionPolys.length) {
       for (const b of bastionPolys) {
