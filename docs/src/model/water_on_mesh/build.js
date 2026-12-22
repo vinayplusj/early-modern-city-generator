@@ -79,7 +79,7 @@ export function buildWaterOnMesh({
   boundaryBinding,
   coastGeometry,
   dock = null,
-  lans,
+  land,
   waterModel,
 
   // Optional overrides (kept for compatibility)
