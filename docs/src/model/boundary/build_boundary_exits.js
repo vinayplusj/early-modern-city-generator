@@ -3,7 +3,14 @@
 // Build canonical outer-boundary exits for outward road continuation.
 // v1: gate-based radial exits only.
 
-import { isFinitePoint } from "../../geom/primitives.js";
+import {
+  pointSegmentDistance,
+  signedArea,
+} from "../../geom/poly.js";
+
+import {
+  dijkstraRoute,
+} from "../routing/shortest_path.js";
 import { assert } from "../util/assert.js";
 
 function unit(v) {
@@ -40,77 +47,240 @@ function raySegIntersection(p, d, a, b) {
   };
 }
 
-/**
- * Build canonical outer-boundary exits for gates.
- *
- * Output:
- * [{
- *   exitId,
- *   kind: "gate_radial",
- *   gateId,
- *   portalGateId,
- *   point,
- *   outerBoundarySegIndex,
- *   t,
- *   outward,
- *   sourcePoint
- * }]
- */
-export function buildBoundaryExits({
-  outerBoundary,
-  centre,
+export function reserveApproaches({
+  graph,
   gates,
-  gatePortals,
+  first,
+  centre,
+  outerBoundary,
+  exterior,
+  rim,
+  exits,
+  dock,
+  water,
 }) {
-  assert(Array.isArray(outerBoundary) && outerBoundary.length >= 3, "[EMCG][boundaryExits] outerBoundary invalid.");
-  assert(isFinitePoint(centre), "[EMCG][boundaryExits] centre invalid.");
-  assert(Array.isArray(gates), "[EMCG][boundaryExits] gates must be an array.");
-  assert(Array.isArray(gatePortals), "[EMCG][boundaryExits] gatePortals must be an array.");
+  const used = new Set();
+  const approaches = [];
 
-  const exits = [];
+  const nodes = graph.nodes;
 
-  for (let gateId = 0; gateId < gates.length; gateId++) {
-    const g = gates[gateId];
-    if (!isFinitePoint(g)) continue;
+  const bank =
+    water.riverOnMesh ??
+    water.shorelineOnMesh ??
+    [];
 
-    const outward = unit({ x: g.x - centre.x, y: g.y - centre.y });
+  // Prefer exits with visible clearance from water.
 
-    let best = null;
+  const near = new Set(
+    exits.filter(id =>
+      bank.some((p, j) =>
+        j > 0 &&
+        pointSegmentDistance(
+          nodes[id],
+          bank[j - 1],
+          p
+        ) < 14
+      )
+    )
+  );
 
-    for (let i = 0; i < outerBoundary.length; i++) {
-      const a = outerBoundary[i];
-      const b = outerBoundary[(i + 1) % outerBoundary.length];
-      if (!isFinitePoint(a) || !isFinitePoint(b)) continue;
+  function path(gate, end) {
+    return dijkstraRoute({
+      graph,
 
-      const hit = raySegIntersection(g, outward, a, b);
-      if (!hit) continue;
+      startNode: gate.outerId,
+      goalNode: end,
 
-      if (best == null || hit.tRay < best.tRay - 1e-9 || (Math.abs(hit.tRay - best.tRay) <= 1e-9 && i < best.outerBoundarySegIndex)) {
-        best = {
-          point: hit.point,
-          outerBoundarySegIndex: i,
-          t: hit.tSeg,
-          tRay: hit.tRay,
-        };
-      }
-    }
+      blockedEdgeIds: exterior,
 
-    if (!best) continue;
-
-  const portal = gatePortals[gateId] ?? null;
-
-    exits.push({
-      exitId: exits.length,
-      kind: "gate_radial",
-      gateId,
-      portalGateId: portal?.gateId ?? gateId,
-      point: best.point,
-      outerBoundarySegIndex: best.outerBoundarySegIndex,
-      t: best.t,
-      outward,
-      sourcePoint: { x: g.x, y: g.y },
+      weightFn: (id, from, to) =>
+        (
+          rim.has(to) ||
+          to === dock
+        ) && to !== end
+          ? Infinity
+          : graph.edges[id].length,
     });
   }
 
-  return exits;
+  function reserve(route) {
+    assert(route, "No dry approach");
+
+    for (const id of route.edgeIds) {
+      const e = graph.edges[id];
+
+      approaches.push([
+        nodes[e.a],
+        nodes[e.b],
+      ]);
+    }
+  }
+
+  // Preserve a clear route to the dock.
+
+  if (dock != null) {
+    reserve(path(gates[first], dock));
+  }
+
+  // Give the primary gate first choice.
+
+  for (const i of [first, ...gates.keys()]) {
+    const g = gates[i];
+
+    if (g.exitVertexId != null) continue;
+
+    approaches.push([
+      g,
+      nodes[g.outerId],
+    ]);
+
+    const dir = unit({
+      x: g.x - centre.x,
+      y: g.y - centre.y,
+    });
+
+    // The radial intersection supplies
+    // the preferred direction.
+
+    const target = outerBoundary
+      .map((a, j) =>
+        raySegIntersection(
+          g,
+          dir,
+          a,
+          outerBoundary[
+            (j + 1) % outerBoundary.length
+          ]
+        )
+      )
+      .filter(Boolean)
+      .sort((a, b) => a.tRay - b.tRay)[0]
+      ?.point;
+
+    assert(target, "Missing exit direction");
+
+    const choices = [];
+
+    for (const id of exits) {
+      const route = path(g, id);
+
+      if (!route) continue;
+
+      const v = nodes[id];
+
+      const length = route.edgeIds.reduce(
+        (sum, k) =>
+          sum + graph.edges[k].length,
+        0
+      );
+
+      const offset = Math.hypot(
+        v.x - target.x,
+        v.y - target.y
+      );
+
+      choices.push({
+        id,
+        route,
+        score: length + offset,
+        taken: used.has(id),
+      });
+    }
+
+    const best = choices.sort((a, b) =>
+      near.has(a.id) - near.has(b.id) ||
+      a.taken - b.taken ||
+      a.score - b.score ||
+      a.id - b.id
+    )[0];
+
+    assert(
+      best,
+      "No dry exit for gate " + i
+    );
+
+    g.exitVertexId = best.id;
+
+    used.add(best.id);
+
+    reserve(best.route);
+  }
+
+  return approaches;
+}
+
+export function buildBoundaryExits({
+  outerBoundary,
+  gates,
+  gatePortals,
+}) {
+  const sign = Math.sign(
+    signedArea(outerBoundary)
+  );
+
+  return gates.map((gate, gateId) => {
+    const portal = gatePortals[gateId];
+
+    const point = portal.exitPoint;
+
+    const i = outerBoundary.findIndex(
+      (a, j) =>
+        pointSegmentDistance(
+          point,
+          a,
+          outerBoundary[
+            (j + 1) % outerBoundary.length
+          ]
+        ) <= 1e-6
+    );
+
+    assert(
+      i >= 0 &&
+      portal.vertexId === gate.exitVertexId,
+      "Invalid exit binding"
+    );
+
+    const a = outerBoundary[i];
+
+    const b =
+      outerBoundary[
+        (i + 1) % outerBoundary.length
+      ];
+
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+
+    const t = (
+      (point.x - a.x) * dx +
+      (point.y - a.y) * dy
+    ) / (dx * dx + dy * dy);
+
+    return {
+      exitId: gateId,
+
+      gateId,
+
+      portalGateId: portal.gateId,
+
+      kind: "gate_mesh",
+
+      vertexId: portal.vertexId,
+
+      point,
+
+      outerBoundarySegIndex: i,
+
+      t: Math.min(1, Math.max(0, t)),
+
+      outward: unit({
+        x: sign * dy,
+        y: -sign * dx,
+      }),
+
+      sourcePoint: {
+        x: gate.x,
+        y: gate.y,
+      },
+    };
+  });
 }
