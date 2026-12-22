@@ -220,6 +220,7 @@ export function routeRiverOnMesh({
   dijkstra,
   pathNodesToPolyline,
   dock = null,
+  land = new Set(),
 }) {
   const {
     points,
@@ -262,6 +263,8 @@ export function routeRiverOnMesh({
   const costs = edges.map(e => {
     if (
       e.disabled ||
+      land.has(e.a) ||
+      land.has(e.b) ||
       cityMesh.edgeToHalfEdges[e.id].length !== 2
     ) {
       return Infinity;
