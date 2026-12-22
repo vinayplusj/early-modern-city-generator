@@ -111,6 +111,9 @@ function normalisePortal(portal) {
   return {
     gateId: Number.isInteger(portal.gateId) ? portal.gateId : null,
     point: clonePoint(portal.point),
+    vertexId: portal.vertexId,
+
+    exitPoint: clonePoint(portal.exitPoint),
     loopId: Number.isInteger(portal.loopId) ? portal.loopId : null,
     boundaryHalfEdgeId: Number.isInteger(portal.boundaryHalfEdgeId) ? portal.boundaryHalfEdgeId : null,
     t: Number.isFinite(portal.t) ? portal.t : null,
@@ -127,6 +130,7 @@ function normaliseBoundaryExit(exit) {
     gateId: Number.isInteger(exit.gateId) ? exit.gateId : null,
     portalGateId: Number.isInteger(exit.portalGateId) ? exit.portalGateId : null,
     point: clonePoint(exit.point),
+    vertexId: exit.vertexId,
     outerBoundarySegIndex: Number.isInteger(exit.outerBoundarySegIndex)
       ? exit.outerBoundarySegIndex
       : null,
@@ -223,6 +227,15 @@ export function buildGateAuthority({
       isFinitePoint(g.point) &&
       g.wall?.onWall === true &&
       g.portal?.gateId === g.gateId &&
+      Number.isInteger(g.portal?.vertexId) &&      
+      g.portal.vertexId ===
+        g.boundaryExit?.vertexId &&
+      
+      g.portal.exitPoint?.x ===
+        g.boundaryExit.point?.x &&
+      
+      g.portal.exitPoint?.y ===
+        g.boundaryExit.point?.y &&
       g.boundaryExit?.gateId === g.gateId
     );
 
