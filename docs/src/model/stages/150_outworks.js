@@ -18,6 +18,7 @@ import {
  * @returns {Array<Array<{x:number,y:number}>>} ravelins
  */
 export function runOutworksStage({
+  paths,
   gatesWarped,
   primaryGateWarped,
   cx,
