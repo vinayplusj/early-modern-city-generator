@@ -1,7 +1,6 @@
-// docs/src/model/wards/ward_role_outside.js
-//
-// Outside ward role assignment (distance-band based).
-// Extracted from ward_roles.js. Extraction only. No behaviour changes intended.
+// Stage 50 uses distance bands to plan the wall. After roads are routed,
+// Stage 145 assigns New Town from actual frontage and uses the bands
+// for the remaining outside wards.
 //
 // This module assigns roles to wards that are not plaza/citadel/inner.
 // It expects `outsideOrder` to already be a deterministic ordering (typically by distToCentre, id).
@@ -78,13 +77,23 @@ function roleCountsFromBands(bands, n) {
  * @param {Array<object>} args.wards - full wards array to mutate roles on
  * @param {Array<object>} args.outsideOrder - deterministic ordered list of ward objects (subset)
  * @param {object} args.params - params object that may include outsideBands
+ * @param {Set<number>|null} [args.newTownIds] - New Town ward IDs, once known
  * @param {Function} args.setRole - injected role setter: (wards, id, role) => void
  */
-export function assignOutsideRolesByBands({ wards, outsideOrder, params, setRole }) {
-  const outside = Array.isArray(outsideOrder) ? outsideOrder : [];
-  if (outside.length === 0) return;
+export function assignOutsideRolesByBands({ wards, outsideOrder, params, setRole, newTownIds = null }) {
+  let outside = Array.isArray(outsideOrder) ? outsideOrder : [];
+  let bands = normaliseOutsideBands(params?.outsideBands);
 
-  const bands = normaliseOutsideBands(params?.outsideBands);
+  // Stage 50 keeps the original provisional bands for district-driven
+  // wall geometry. Stage 145 alone determines final New Town membership.
+  if (newTownIds !== null) {
+    for (const id of newTownIds) setRole(wards, id, "new_town");
+    outside = outside.filter(w => !newTownIds.has(w.id));
+    const other = bands.filter(b => b.role !== "new_town");
+    if (!other.length) throw Error("[145] No remaining outside role bands");
+    bands = normaliseOutsideBands({ bands: other });
+  }
+  if (outside.length === 0) return;
   const counts = roleCountsFromBands(bands, outside.length);
 
   let k = 0;
