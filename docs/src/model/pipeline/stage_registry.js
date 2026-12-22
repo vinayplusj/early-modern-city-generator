@@ -18,8 +18,26 @@ import { runDistrictsStage } from "../stages/90_districts.js";
 import { runCitadelStage } from "../stages/100_citadel.js";
 import { runHullModelStage } from "../stages/105_hull_model.js";
 import { runWarpFieldStage } from "../stages/110_warp_field.js";
-import { runWarpDependentFortGeometryStage } from "../stages/120_warp_dependent_fort_geometry.js";
-import { runDocksStage } from "../stages/130_docks.js";
+import {
+  buildMoatworks,
+  runWarpDependentFortGeometryStage,
+} from "../stages/120_warp_dependent_fort_geometry.js";
+
+import {
+  runDocksStage,
+} from "../stages/130_docks.js";
+
+import {
+  runFortressWaterStage,
+} from "../water_on_mesh/fortress_clearance.js";
+
+import {
+  planMainRoad,
+} from "../routing/main_road.js";
+
+import {
+  runNewTownSelectionStage,
+} from "../stages/145_new_town_selection.js";
 import { runPrimaryRoadsStage } from "../stages/140_primary_roads.js";
 import { runOutworksStage } from "../stages/150_outworks.js";
 import { runMarketStage } from "../stages/160_market.js";
@@ -412,6 +430,12 @@ export const PIPELINE_STAGES = [
     },
   },
 
+  {
+    id: 118,
+    name: "mainRoadPlan",
+    run: planMainRoad,
+  },
+
   // Milestone 4.8E.
   // The final curtain is now available.
   // Keep the following two stages together.
@@ -432,6 +456,12 @@ export const PIPELINE_STAGES = [
     run(env) {
       runWardFieldMetricsStage(env);
     },
+  },
+
+  {
+    id: 118,
+    name: "mainRoadPlan",
+    run: planMainRoad,
   },
   
   {
@@ -578,6 +608,12 @@ export const PIPELINE_STAGES = [
             ctx.state.boundaryExits,
         });
     },
+  },
+
+    {
+    id: 145,
+    name: "newTownSelection",
+    run: runNewTownSelectionStage,
   },
 
   {
