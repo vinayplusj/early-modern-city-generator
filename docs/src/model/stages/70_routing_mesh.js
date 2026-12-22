@@ -25,6 +25,9 @@ import {
   WARD_MESH_EPS,
 } from "../mesh/voronoi_planar_graph/util.js";
 import { dockPlans } from "./docks.js";
+import {
+  pointInPolyOrOn,
+} from "../../geom/poly.js";
 
 function writeMeshToCtx(ctx, graph, waterModel) {
   if (!ctx) return;
@@ -123,6 +126,14 @@ export function runRoutingMeshStage({
 
   // 6. Select the dock before binding water.
   
+  const core =
+    ctx.state.wards.fortHulls.innerHull.outerLoop;
+  
+  const land = new Set(
+    graph.nodes
+      .filter(p => pointInPolyOrOn(p, core))
+      .map(p => p.id)
+  );
   let coastGeometry;
   
   for (const dock of dockPlans(
@@ -152,7 +163,7 @@ export function runRoutingMeshStage({
       coastGeometry,
       waterModel,
       dock,
-  
+      land,
       params: ctx.params,
     });
   
