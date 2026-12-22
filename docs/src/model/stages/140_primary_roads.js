@@ -258,10 +258,10 @@ export function runPrimaryRoadsStage({
   const sources =
     ctx.state.fieldsMeta.stage.sources.plaza;
 
-  const plaza = sources?.[0];
+  const plaza = ctx.state.gatePlan.plaza;
 
   if (
-    sources?.length !== 1 ||
+    !sources?.includes(plaza) ||
     !Number.isInteger(plaza) ||
     !graph.nodes[plaza] ||
     !isFinitePoint(anchors?.plaza)
@@ -306,298 +306,271 @@ export function runPrimaryRoadsStage({
 
   const byIntent = Object.create(null);
 
+  const plan = ctx.state.gatePlan;
+  
+  const interior = new Set([
+    ...plan.blocked,
+    ...index.dryBlocked,
+  ]);
+  
+  const dockBlocked = new Set(
+    index.dryBlocked
+  );
+  
+  const gates = anchors.gates;
+  
+  const byEdge = new Map(
+    gates.map(g => [g.edgeId, g])
+  );
+  
+  // Dock roads may leave the curtain
+  // only through a declared gate.
+  
+  for (const e of graph.edges) {
+    if (
+      graph.edgeCells[e.id].length !== 2 ||
+  
+      (
+        plan.crossings.has(e.id) &&
+        !byEdge.has(e.id)
+      ) ||
+  
+      [e.a, e.b].some(v =>
+        wet.has(v) &&
+        v !== anchors.docks?.vertexId
+      )
+    ) {
+      dockBlocked.add(e.id);
+    }
+  }
+  
+  // Connect every other gate
+  // to the primary gate.
+  
+  for (const i of gates.keys()) {
+    if (i !== gateId) {
+      intents.push({
+        intentId: "gate_" + i + "_primary",
+        from: "gate_" + i,
+        to: "gate",
+        gateIndex: i,
+      });
+    }
+  }
+  
   function routeIntent({
     intentId,
     from,
     to,
+    gateIndex = gateId,
   }) {
-    const inward = from === "gate";
-
+    const link = to === "gate";
+    const inward = from === "gate" || link;
+  
     const role = inward ? from : to;
-
+  
     const point = inward
-      ? gateForRoad
+      ? gates[gateIndex]
       : anchors[role];
-    if (!isFinitePoint(point)) {
-      throw new Error(
-        "[140] Missing anchor for " + intentId
-      );
-    }
-
+  
+    const dock = role === "docks";
+  
+    const deny = dock
+      ? dockBlocked
+      : interior;
+  
     const nearest = snapPointToGraph({
       point,
       ...snapCfg,
     });
-
-    const distance = id => {
-      const n = graph.nodes[id];
-
-      return Math.hypot(
-        n.x - point.x,
-        n.y - point.y
+  
+    const distance = id =>
+      Math.hypot(
+        graph.nodes[id].x - point.x,
+        graph.nodes[id].y - point.y
       );
-    };
-
-    let candidates = [nearest];
-
-    const conflict = used.has(nearest);
-
-    const dock = role === "docks";
-
-    let dryBlocked = index.dryBlocked;
-    
-    if (dock) {
+  
+    let candidates;
+  
+    if (inward) {
+      candidates = [point.innerId];
+  
+    } else if (dock) {
       if (
-        conflict ||
-    
         nearest !== point.vertexId ||
-    
         nearest !== waterModel.dockVertexId ||
-    
         !wet.has(nearest) ||
-    
         distance(nearest) > 1e-6
       ) {
-        throw new Error(
-          "[140] Dock vertex mismatch"
+        throw Error("Invalid dock");
+      }
+  
+      candidates = [nearest];
+  
+    } else {
+      const wardId =
+        ctx.state.coreSet.citadelWardId;
+  
+      const faceId =
+        ctx.state.fieldsMeta.wardIdToFaceId[wardId];
+  
+      const face = mesh.faces[faceId];
+  
+      candidates = face.vertexIds
+        .filter(v =>
+          !used.has(v) &&
+          !wet.has(v)
+        )
+        .sort((a, b) =>
+          distance(a) - distance(b) ||
+          a - b
         );
-      }
-    
-      dryBlocked = new Set(index.dryBlocked);
-    
-      for (const v of wet) {
-        if (v === nearest) continue;
-    
-        for (const { edgeId } of graph.adj[v]) {
-          dryBlocked.add(edgeId);
-        }
-      }
-    
-    } else if (conflict || wet.size) {
-      const face = role === "citadel"
-
-        ? mesh.faces[
-            ctx.state.fieldsMeta
-              .wardIdToFaceId[
-                ctx.state.coreSet
-                  .citadelWardId
-              ]
-          ]
-
-        : mesh.faces.find(f =>
-            pointInPolyOrOn(
-              point,
-
-              f.vertexIds.map(
-                i => mesh.vertices[i]
-              )
-            )
-          );
-
-      if (!face) {
-        throw new Error(
-          "[140] Missing face for " + role
-        );
-      }
-
-      const relocate =
-        wet.has(nearest) ||
-        index.side(nearest) !==
-          index.banks[face.id];
-
-      if (conflict || relocate) {
-        const ids =
-          !wet.size && role !== "citadel"
-
-            ? mesh.vertices.map(v => v.id)
-
-            : face.vertexIds;
-
-        candidates = ids
-
-          .filter(id =>
-            !used.has(id) &&
-            !wet.has(id)
-          )
-
-          .filter(id =>
-            relocate ||
-            distance(id) <=
-              snapCfg.maxSnapDist
-          )
-
-          .sort((a, b) =>
-            distance(a) - distance(b) ||
-            a - b
-          );
-
-        if (relocate) {
-          candidates =
-            candidates.slice(0, 1);
-        }
-      }
     }
-
-    let best = null;
-
+  
     for (const id of candidates) {
-      if (
-        !Number.isInteger(id) ||
-        !graph.nodes[id]
-      ) {
-        continue;
-      }
-
-      const startNode = inward ? id : plaza;
-      const goalNode = inward ? plaza : id;
-
-      const search = blockedEdgeIds =>
-        dijkstraRoute({
-          graph,
-          startNode,
-          goalNode,
-          weightFn: roadWeight,
-          blockedEdgeIds,
-        });
-
-      const dry =
-        dock || index.side(id) === index.home
-          ? search(dryBlocked)
-          : null;
-      
-      const route = dock
-        ? dry
-        : (dry ?? search(blocked));
-
+      const startNode = inward
+        ? id
+        : plaza;
+  
+      const goalNode = link
+        ? gateForRoad.innerId
+        : inward
+          ? plaza
+          : id;
+  
+      const route = dijkstraRoute({
+        graph,
+        startNode,
+        goalNode,
+        weightFn: roadWeight,
+        blockedEdgeIds: deny,
+      });
+  
       if (!route) continue;
-
-      const water = index.classify(
-        route,
-        dock ? id : null
-      );
-
-      if (
-        ctx.params.roadHardAvoidWater &&
-        water.unresolved
-      ) {
-        continue;
-      }
-
-      const waterLength = route.edgeIds.reduce(
-        (sum, e) =>
-          sum + (
-            waterOnly.has(e)
-              ? graph.edges[e].length
-              : 0
-          ),
-        0
-      );
-
-      if (
-        !best ||
-        waterLength < best.waterLength
-      ) {
-        best = {
-          id,
-          startNode,
-          goalNode,
-          route,
-          waterLength,
-          water,
-        };
-      }
-
-      // Candidates are already ordered
-      // by distance and vertex ID.
-      if (waterLength === 0) break;
-    }
-
-    if (!best) {
-      throw new Error(
-        "[140] No valid mesh route for " +
-        intentId
-      );
-    }
-
-    const {
-      id,
-      startNode,
-      goalNode,
-      route,
-      waterLength,
-      water,
-    } = best;
-
-    const { nodePath, edgeIds } = route;
-
-    const road = {
-      intentId,
-
-      from,
-      to,
-
-      fromPoint:
-        inward ? point : anchors.plaza,
-
-      toPoint:
-        inward ? anchors.plaza : point,
-
-      startNode,
-      goalNode,
-      nodePath,
-      edgeIds,
-
-      polyline: pathNodesToPolyline({
+  
+      const {
+        nodePath,
+        edgeIds,
+      } = route;
+  
+      const polyline = pathNodesToPolyline({
         graph,
         nodePath,
-      }),
-      portalGateId: inward
-        ? primaryGatePortal.gateId
-        : null,
-
-      boundaryExitId: inward
-        ? primaryBoundaryExit.exitId
-        : null,
-
-      water,
-
-      snap: {
-        distance: distance(id),
-
-        beyondSnapLimit:
-          distance(id) >
-            snapCfg.maxSnapDist,
-
-        role,
-
-        nearest,
-
-        selected: id,
-
-        reassigned: id !== nearest,
-
-        waterLength,
-      },
-
-      costModel: {
-        type: "fields_only_v1",
-        weights: costInputs.weights,
-        hasFields: costInputs.has,
-      },
-    };
-
-    assertPrimaryRoute(
-      mesh,
-      graph,
-      dock ? dryBlocked : blocked,
-      road
+      });
+  
+      // Preserve exact partial edges between
+      // wall intersections and mesh vertices.
+  
+      const trace = [];
+  
+      const xy = p => ({
+        x: p.x,
+        y: p.y,
+      });
+  
+      if (inward) {
+        trace.push(xy(point));
+      }
+  
+      for (let i = 0; i < polyline.length; i++) {
+        trace.push(polyline[i]);
+  
+        if (byEdge.has(edgeIds[i])) {
+          trace.push(
+            xy(byEdge.get(edgeIds[i]))
+          );
+        }
+      }
+  
+      if (link) {
+        trace.push(xy(gateForRoad));
+      }
+  
+      const road = {
+        intentId,
+        from,
+        to,
+  
+        startNode,
+        goalNode,
+  
+        nodePath,
+        edgeIds,
+        polyline,
+        trace,
+  
+        fromPoint: inward
+          ? point
+          : anchors.plaza,
+  
+        toPoint: link
+          ? gateForRoad
+          : inward
+            ? anchors.plaza
+            : point,
+  
+        startGate: inward
+          ? gateIndex
+          : null,
+  
+        endGate: link
+          ? gateId
+          : null,
+  
+        portalGateId: inward
+          ? gateIndex
+          : null,
+  
+        boundaryExitId: inward
+          ? boundaryExits.find(
+              e => e.gateId === gateIndex
+            ).exitId
+          : null,
+  
+        water: index.classify(
+          route,
+          dock ? id : null
+        ),
+  
+        snap: {
+          role,
+          nearest,
+          selected: id,
+          distance: distance(id),
+  
+          reassigned: id !== nearest,
+  
+          beyondSnapLimit:
+            distance(id) > snapCfg.maxSnapDist,
+  
+          waterLength: 0,
+        },
+  
+        costModel: {
+          type: "fields_only_v1",
+          weights: costInputs.weights,
+          hasFields: costInputs.has,
+        },
+      };
+  
+      assertPrimaryRoute(
+        mesh,
+        graph,
+        deny,
+        road
+      );
+  
+      used.add(id);
+  
+      snappedNodes[role] = id;
+  
+      return road;
+    }
+  
+    throw Error(
+      "[140] No valid mesh route for " +
+      intentId
     );
-
-    used.add(id);
-
-    snappedNodes[role] = id;
-
-    return road;
   }
 
   const primaryRoadsMeta =
@@ -644,7 +617,7 @@ export function runPrimaryRoadsStage({
 
     primaryRoads:
       primaryRoadsMeta.map(
-        r => r.polyline
+        r => r.trace
       ),
 
     snappedNodes,
