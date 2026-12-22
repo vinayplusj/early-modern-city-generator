@@ -343,76 +343,30 @@ export function runFieldsStage(env) {
   // 1) Resolve source vertex sets (plaza required, others optional)
   // ------------------------------------------------------------
 
-  let plazaSources = resolvePlazaSources({
-    ctx,
-    meshAccess,
-  });
-
-  assert(
-    plazaSources.length === 1,
-    "[112] Expected one plaza source"
-  );
-
-  const nearest = plazaSources[0];
-
-  const anchor = ctx.state.anchors?.plaza;
-
-  const wet = new Set(
-    routingMesh.waterAudit.sourceVertexIds
-  );
-
-  if (wet.has(nearest)) {
-    const wardId =
-      ctx.state.coreSet?.plazaWardId;
-
-    const face =
-      cityMesh.faces[wardMap?.[wardId]];
-
-    const dry = face?.vertexIds.filter(
-      id => !wet.has(id)
-    );
-
-    assert(
-      anchor && dry?.length,
-      "[112] No dry plaza source in the plaza ward"
-    );
-
-    plazaSources = getPlazaSourceVertexIds({
-      anchors: ctx.state.anchors,
-
-      meshAccess: {
-        ...meshAccess,
-        iterVertexIds: () => dry,
-      },
-    });
-  }
-
+  const wardId =
+    ctx.state.coreSet.plazaWardId;
+  
+  const faceId = wardMap[wardId];
+  
+  const plazaSources = [
+    ...cityMesh.faces[faceId].vertexIds,
+  ].sort((a, b) => a - b);
+  
   assertStrictAscendingIntIds(
     plazaSources,
     "plaza"
   );
-
+  
   stageMeta.sources.plaza = plazaSources;
-
-  Object.assign(
-    stageMeta.sourceResolution.plaza,
-    {
-      method: wet.has(nearest)
-        ? "nearest_dry_plaza_ward_vertex"
-        : anchor
-          ? "nearest_vertex_to_anchor"
-          : "explicit_vertex_id",
-
-      anchorUsed: anchor ?? null,
-
-      nearest,
-
-      selected: plazaSources[0],
-
-      reassigned:
-        nearest !== plazaSources[0],
-    }
-  );
+  
+  stageMeta.sourceResolution.plaza = {
+    method: "plaza_ward_boundary",
+  
+    wardId,
+    faceId,
+  
+    selected: ctx.state.gatePlan.plaza,
+  };
 
   // Milestone 4.8E.
   // The final warped curtain is authoritative.
