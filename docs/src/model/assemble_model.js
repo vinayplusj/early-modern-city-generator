@@ -199,6 +199,7 @@ export function assembleModel({
 
     primaryBoundaryExit:
       primaryRouting.primaryBoundaryExit,
+    growthPlan: primaryRouting.growthPlan,
     ring,
     ring2,
     secondaryRoads: secondaryRoadsArr,
