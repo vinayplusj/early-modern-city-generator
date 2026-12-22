@@ -15,6 +15,7 @@ Future Plans by Milestone Number
 * Output roads as mesh-referenced paths (edge lists + polyline) for stability.
 * Add choice for water location to be Mouth of a river and Confluence of Rivers.
 * Create Agricultural lands and Biomes beyond the Outer Boundary with primary roads extending as splines going through them
+* Bridge generation. River edges remain outside the fortress curtain walls.
 
 ---
 
