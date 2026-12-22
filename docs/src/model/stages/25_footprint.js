@@ -17,8 +17,26 @@
 // - Later assembly/render code reads fortifications.centre.
 // - Debug and later stages may read both ctx.state.corridorIntent and fortifications.corridorIntent.
 
-import { isFiniteDir, 
-        unitOrNull } from "../../geom/primitives.js";
+import {
+  isFiniteDir,
+  unitOrNull,
+  add,
+  sub,
+  mul,
+  perp,
+  dist,
+} from "../../geom/primitives.js";
+
+import {
+  areaAbs,
+  pointInPoly,
+  pointInPolyOrOn,
+  pointSegmentDistance,
+} from "../../geom/poly.js";
+
+import {
+  loopSelfIntersectionCount,
+} from "../../geom/loop_metrics.js";
 import { buildCorridorIntent } from "../features.js";
 import { rngFork } from "../rng/rng_fork.js";
 import { buildFootprintFromIntent } from "./10_fortifications.js";
@@ -78,6 +96,161 @@ function getStretchParams(ctx) {
   };
 }
 
+function expandFootprint(ctx, ring, origin) {
+  const {
+    plan,
+    seeds,
+    addWards,
+  } = ctx.params.growth;
+
+  const roads = plan.roadCorridors;
+
+  const water =
+    plan.waterCorridors[0]?.points ?? [];
+
+  // Distance to the actual water polyline.
+  const gap = p => water.reduce(
+    (d, q, i) => i
+      ? Math.min(
+          d,
+          pointSegmentDistance(
+            p,
+            water[i - 1],
+            q
+          )
+        )
+      : d,
+    Infinity
+  );
+
+  // Smooth, bounded expansion.
+  const falloff = x =>
+    Math.max(0, 1 - x * x) ** 2;
+
+  const next = ring.map((p, i) => {
+    const v = sub(p, origin);
+
+    const w = sub(
+      ring[(i + 1) % ring.length],
+      origin
+    );
+
+    // Preserve the original angular ordering.
+    if (!(v.x * w.y - v.y * w.x > 0)) {
+      throw Error("Invalid radial order");
+    }
+
+    const d = gap(p);
+
+    const h = Math.max(
+      32 * falloff((d - 50) / 50),
+
+      ...roads.map(c =>
+        (c.primary ? 56 : 44) *
+        falloff(dist(p, c.point) / 120)
+      )
+    );
+
+    return add(
+      p,
+      mul(
+        unitOrNull(v),
+        h * Math.min(1, d / 30)
+      )
+    );
+  });
+
+  if (
+    loopSelfIntersectionCount(next) ||
+    !(areaAbs(next) > areaAbs(ring))
+  ) {
+    throw Error("Invalid growth boundary");
+  }
+
+  // Preserve the original seeds and their order.
+  const fixed = ctx.state.growthSeeds =
+    seeds.map(p => ({ ...p }));
+
+  // Milestone 5.3B can stop here.
+  if (!addWards) return next;
+
+  // Additional seeds must occupy newly created land.
+  const allowed = p =>
+    !pointInPolyOrOn(p, ring) &&
+
+    pointInPoly(p, next) &&
+
+    gap(p) >= 14 &&
+
+    fixed.every(
+      q => dist(p, q) >= 24
+    ) &&
+
+    next.every((a, i) =>
+      pointSegmentDistance(
+        p,
+        a,
+        next[(i + 1) % next.length]
+      ) >= 8
+    );
+
+  // Add paired seeds on opposite sides of roads.
+  for (const c of [...roads].sort(
+    (a, b) => b.primary - a.primary
+  )) {
+    const axis = unitOrNull(
+      add(
+        c.outward,
+        mul(c.approachDirection, 0.4)
+      )
+    );
+
+    const centre = add(
+      c.point,
+      mul(axis, 16)
+    );
+
+    const pair = [-18, 18].map(t =>
+      add(
+        centre,
+        mul(perp(axis), t)
+      )
+    );
+
+    if (pair.every(allowed)) {
+      fixed.push(...pair);
+    }
+  }
+
+  // Additional waterfront wards.
+  for (const [i, p] of ring.entries()) {
+    const q = mul(
+      add(p, next[i]),
+      0.5
+    );
+
+    if (
+      gap(p) <= 85 &&
+
+      dist(p, q) >= 8 &&
+
+      allowed(q) &&
+
+      fixed.every(
+        s => dist(q, s) >= 44
+      )
+    ) {
+      fixed.push(q);
+    }
+  }
+
+  if (fixed.length === seeds.length) {
+    throw Error("No new dry sites");
+  }
+
+  return next;
+}
+
 export function runFootprintStage({ ctx, cx, cy, baseR, seed = null } = {}) {
   if (!ctx) throw new Error("[EMCG] Stage 25 requires ctx.");
   if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(baseR)) {
@@ -109,7 +282,10 @@ export function runFootprintStage({ ctx, cx, cy, baseR, seed = null } = {}) {
   const stretch = getStretchParams(ctx);
   const rng = rngFork(rootSeed, "stage:footprint");
 
-  const { footprint, centre } = buildFootprintFromIntent(
+  const {
+          footprint: original,
+          centre,
+        } = buildFootprintFromIntent(
     rng,
     cx,
     cy,
@@ -122,7 +298,14 @@ export function runFootprintStage({ ctx, cx, cy, baseR, seed = null } = {}) {
     }
   );
 
-  fort.footprint = footprint;
+  const footprint = ctx.params.growth
+  ? expandFootprint(
+      ctx,
+      original,
+      corridorCentre
+    )
+  : original;
+fort.footprint = footprint;
   fort.centre = centre;
   fort.corridorIntent = corridorIntent;
   fort.corridorCentre = corridorCentre;
