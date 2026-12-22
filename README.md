@@ -1,5 +1,5 @@
 # Early Modern Fantasy City Generator 
-City generator for early modern period (roughly 1500–1800) equivalent fantasy, inspired by [Watabou’s city generator](https://watabou.github.io/city-generator/), but with early modern shapes, planning, and defences that happenend as a result of gunpowder warfaer and rise of nations.
+City generator for early modern period (roughly 1500–1800) equivalent fantasy, inspired by [Watabou’s city generator](https://watabou.github.io/city-generator/), but with early modern shapes, planning, and defences that happened as a result of gunpowder warfare and rise of nations.
 Link to [WIP generator](https://vinayplusj.github.io/early-modern-city-generator/)
 
 Procedural generator with deterministic geometry, fortifications, ward generation, and a live browser run. Created in javascript as that is the language I am familiar with through my career in digital analytics. 
@@ -13,7 +13,7 @@ Future Plans by Milestone Number
 * Define required connections: gate↔plaza, plaza↔citadel, plaza↔docks (if present).
 * Route on `CityMesh` using a cost model (water, ditch/glacis, citadel avoidance, slope later).
 * Output roads as mesh-referenced paths (edge lists + polyline) for stability.
-* Move gates to “ward-edge ∩ curtain wall”
+* Add choice for water location to be Mouth of a river and Confluence of Rivers.
 * Create Agricultural lands and Biomes beyond the Outer Boundary with primary roads extending as splines going through them
 
 ---
@@ -21,6 +21,7 @@ Future Plans by Milestone Number
 ### 6 Region partition and extramural classification
 
 * Partition buildable area into regions using seeded growth on face adjacency (multi-source BFS with weights).
+* Add choice for water relationship to be Bay, Lagoon and Tied Island.
 * Explicitly enforce “new town = two adjacent wards.”
 * Classify and style outside-the-outer-hull regions (farms, woods, plains, slums) as lightweight fills.
 
