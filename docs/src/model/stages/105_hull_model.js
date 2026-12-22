@@ -48,7 +48,7 @@ export function runHullModelStage({ ctx, cx, cy }) {
     innerHullModel: legacyInnerHullModel,
   });
 
-  const innerHullModel = buildOptimisedInnerHullModel({
+  let innerHullModel = buildOptimisedInnerHullModel({
     cx,
     cy,
     wardsState,
@@ -58,7 +58,35 @@ export function runHullModelStage({ ctx, cx, cy }) {
     legacyHull: fortHulls.innerHull,
     outerHullModel: outerHullModelPass1,
   });
-
+  const fit = () => buildCitadelFit({
+    citadel,
+    wardsState,
+    coreSet,
+    innerHullModel,
+    anchors,
+  });
+  
+  let citadelFit = fit();
+  
+  if (!citadelFit) {
+    innerHullModel = {
+      ...legacyInnerHullModel,
+  
+      refinement: {
+        attempted: true,
+        accepted: false,
+        reason: "citadel_clearance",
+      },
+    };
+  
+    citadelFit = fit();
+  
+    if (!citadelFit) {
+      throw Error(
+        "No contained citadel star"
+      );
+    }
+  }
   // Second pass: rebuild the outer hull against the accepted inner hull.
   // This ensures the final outer model is tested against the final inner model,
   // not only the legacy inner shape.
@@ -116,14 +144,6 @@ export function runHullModelStage({ ctx, cx, cy }) {
     "[105] Invalid fortification band"
   );
   
-  const citadelFit = buildCitadelFit({
-    citadel,
-    wardsState,
-    coreSet,
-    innerHullModel,
-    anchors,
-  });
-
   if (Array.isArray(citadelFit?.poly) && citadelFit.poly.length >= 3) {
     ctx.state.citadel = citadelFit.poly;
   }
