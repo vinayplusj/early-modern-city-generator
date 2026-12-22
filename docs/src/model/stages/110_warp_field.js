@@ -35,6 +35,9 @@ import {
   resolveCompositeWallForDraw,
   buildStage110Return,
 } from "../generate_helpers/warpfield_pipeline.js";
+import {
+  planGates,
+} from "../generate_helpers/snap.js";
 
 /**
  * @param {object} args
@@ -220,7 +223,11 @@ export function runWarpFieldStage({
   // Resolve final attachment geometry before
   // computing dependent fortification outputs.
 
-  const {
+	ctx.state.gatePlan = planGates(
+	  ctx,
+	  wallCurtainForDraw
+	);
+	const {
     compositeWall,
     wallForDraw,
     bastionPolysForComposite,
@@ -228,10 +235,12 @@ export function runWarpFieldStage({
 	} = resolveCompositeWallForDraw({
 	  ctx,
 	
-	  densityOptions: {
-	    hull: outerHullLoop,
+	densityOptions: {
+	  reserved: ctx.state.gatePlan.reserved,
 	
-	    placement: bastionPlacement,
+	  hull: outerHullLoop,
+	
+	  placement: bastionPlacement,
 	
 	    soft: {
 	      targetN: bastionNDesired,
