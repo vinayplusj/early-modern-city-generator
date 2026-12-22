@@ -1,5 +1,5 @@
 # Early Modern Fantasy City Generator 
-City generator for early modern period (roughly 1500–1800) equivalent fantasy, inspired by [Watabou’s city generator](https://watabou.github.io/city-generator/), but with early modern shapes, planning, and defences that happened as a result of gunpowder warfare and rise of nations.
+City generator for early modern period (roughly 1500–1800) equivalent fantasy, inspired by [Watabou’s city generator](https://watabou.github.io/city-generator/), but with early modern shapes, plans, and defences that happened as a result of gunpowder warfare and rise of nations.
 Link to [WIP generator](https://vinayplusj.github.io/early-modern-city-generator/)
 
 Procedural generator with deterministic geometry, fortifications, ward generation, and a live browser run. Created in javascript as that is the language I am familiar with through my career in digital analytics. 
@@ -7,21 +7,21 @@ Procedural generator with deterministic geometry, fortifications, ward generatio
 Future Plans by Milestone Number
 ---
 
-### 5 Primary roads (intent + routing on mesh)
+### 5 Primary roads (intent + route on mesh)
 
 
 * Define required connections: gate↔plaza, plaza↔citadel, plaza↔docks (if present).
-* Route on `CityMesh` using a cost model (water, ditch/glacis, citadel avoidance, slope later).
+* Route on `CityMesh`: Use a cost model (water, ditch/glacis, citadel avoidance, slope later).
 * Output roads as mesh-referenced paths (edge lists + polyline) for stability.
 * Add choice for water location to be Mouth of a river and Confluence of Rivers.
-* Create Agricultural lands and Biomes beyond the Outer Boundary with primary roads extending as splines going through them
+* Create Agricultural lands and Biomes beyond the Outer Boundary with primary roads that extend as splines through Agricultural lands and Biomes
 * Bridge generation. River edges remain outside the fortress curtain walls.
 
 ---
 
 ### 6 Region partition and extramural classification
 
-* Partition buildable area into regions using seeded growth on face adjacency (multi-source BFS with weights).
+* Partition buildable area into regions through seeded growth on face adjacency (multi-source BFS with weights).
 * Add choice for water relationship to be Bay, Lagoon and Tied Island.
 * Explicitly enforce “new town = two adjacent wards.”
 * Classify and style outside-the-outer-hull regions (farms, woods, plains, slums) as lightweight fills.
@@ -44,9 +44,9 @@ Future Plans by Milestone Number
 
 ---
 
-### 9 Parcel carving (v1 + region-aware refinements)
+### 9 Parcel carve (v1 + region-aware refinements)
 
-* Carve parcels inside blocks with stable, deterministic splitting.
+* Carve parcels inside blocks with stable, deterministic split.
 * Enforce frontage to roads where possible.
 * Apply region-aware parcel heuristics (commercial near plaza, larger outskirts, irregular slums).
 
@@ -59,18 +59,18 @@ Future Plans by Milestone Number
 
 ---
 
-### 11 Labels and styling (v1 + improved placement)
+### 11 Labels and styles (v1 + improved placement)
 
 * Add readable labels (districts, gates, landmarks) with collision avoidance.
-* Improve label placement using a spine/medial approximation per region for irregular polygons.
-* Produce style presets (engineering plan, military map, merchant map) without changing geometry.
+* Improve label placement through a spine/medial approximation per region for irregular polygons.
+* Produce style presets (engineer plan, military map, merchant map) without change of geometry.
 
 
 ---
 
 ### 12 Export (SVG/PNG/JSON)
 
-* Export deterministic SVG with layer ids and styling.
+* Export deterministic SVG with layer ids and styles.
 * Export versioned JSON schema for mesh + derived layers.
 * Export PNG renders (from SVG or direct) with scale bar and legend.
 
