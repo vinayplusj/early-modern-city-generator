@@ -11,6 +11,13 @@
 // - Rendering remains read-only; all logic here or in geom/roads modules.
 
 import { createCtx } from "./ctx.js";
+import {
+  dist,
+} from "../geom/primitives.js";
+
+import {
+  pointInPolyOrOn,
+} from "../geom/poly.js";
 import { runPipeline } from "./pipeline/run_pipeline.js";
 
 // Canonical generation space.
@@ -74,6 +81,101 @@ function logBuildOnce(seed, width, height, site) {
   console.info("[EMCG] First run params:", { seed, width, height, site });
 }
 
+function checkGrowth(a, b) {
+  const near = (p, q) =>
+    dist(p, q) <= 1e-6;
+
+  // A polygon can have a different starting vertex
+  // while preserving its geometry.
+  const same = (u, v) =>
+    u.length === v.length &&
+    v.some((q, k) =>
+      near(u[0], q) &&
+      u.every((p, i) =>
+        near(
+          p,
+          v[(i + k) % v.length]
+        )
+      )
+    );
+
+  const ids = a.coreSet.outerIdsForHull;
+
+  if (
+    ids.join() !==
+      b.coreSet.outerIdsForHull.join() ||
+
+    ids.some(i =>
+      !same(
+        a.wards[i].poly,
+        b.wards[i].poly
+      )
+    ) ||
+
+    !same(a.wall, b.wall) ||
+
+    !same(a.wallCurtain, b.wallCurtain) ||
+
+    !same(a.citadel, b.citadel) ||
+
+    a.gates.length !== b.gates.length ||
+
+    a.gates.some(
+      (p, i) => !near(p, b.gates[i])
+    )
+  ) {
+    throw Error("Protected city changed");
+  }
+
+  // The primary road must reach new land.
+  const exit = b.primaryBoundaryExit.point;
+
+  if (
+    pointInPolyOrOn(
+      exit,
+      a.outerBoundary
+    ) ||
+
+    dist(
+      exit,
+      a.primaryBoundaryExit.point
+    ) > 120
+  ) {
+    throw Error(
+      "Primary road missed expansion"
+    );
+  }
+
+  const dock = b.anchors.docks;
+
+  if (
+    a.site.hasDock &&
+    (
+      !dock ||
+
+      !near(a.anchors.docks, dock) ||
+
+      dock.vertexId !== b.water.dockVertexId ||
+
+      dock.vertexId !==
+        b.primaryRoadsByIntent
+          .plaza_docks?.goalNode
+    )
+  ) {
+    throw Error("Dock changed");
+  }
+
+  if (
+    a.water.kind !== b.water.kind ||
+
+    !b.mesh.geometryAudit.ok ||
+
+    b.debug?.invariants?.ok === false
+  ) {
+    throw Error("Invalid rebuilt city");
+  }
+}
+
 export function generate(
   seed,
   bastionDensity,
@@ -88,7 +190,7 @@ export function generate(
 
   const waterKind = (site && typeof site.water === "string") ? site.water : "none";
   const hasDock = Boolean(site && site.hasDock) && waterKind !== "none";
-
+  function build(growth) {
   const ctx = createCtx({
     seed,
     w: width,
@@ -125,7 +227,62 @@ export function generate(
   // Provide warp parameters to stages via ctx.params (read by Stage 20 / Stage 110).
   ctx.params.warpFortParams = WARP_FORT;
   ctx.params.warpDebugEnabled = WARP_FORT.debug;
+  ctx.params.growth = growth;
   
   // Phase 1: run the full generator pipeline and return the assembled model.
   return runPipeline(ctx);
+  }
+  // First pass. Establish the original city.
+const base = build(null);
+
+const mode = site?.growth ?? "full";
+
+// Milestone 5.3A.
+if (mode === "plan") {
+  return base;
+}
+
+const input = {
+  plan: base.growthPlan,
+
+  seeds: base.wardSeeds,
+
+  dock: base.anchors.docks,
+
+  addWards: mode === "full",
+};
+
+try {
+  // Second pass. Rebuild the expanded city.
+  const city = build(input);
+
+  checkGrowth(base, city);
+
+  const added =
+    city.wards.length - base.wards.length;
+
+  return {
+    ...city,
+
+    growth: {
+      mode,
+      status: "applied",
+      added,
+    },
+  };
+} catch (e) {
+  // Preserve programming errors.
+  if (e.constructor !== Error) throw e;
+
+  // Retain the validated original city.
+  return {
+    ...base,
+
+    growth: {
+      mode,
+      status: "fallback",
+      reason: e.message,
+    },
+  };
+}
 }
