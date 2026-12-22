@@ -1,24 +1,26 @@
-// docs/src/render/stages/citadel.js
+import {
+  drawPoly,
+} from "../helpers/draw.js";
 
-import { drawPoly, drawCircle } from "../helpers/draw.js";
+export function drawCitadel(ctx, {
+  citadel,
+}) {
+  if (!citadel?.length) return;
 
-export function drawCitadel(ctx, { citadel, anchors }) {
-  if (!Array.isArray(citadel) || citadel.length < 3) return;
+  ctx.save();
 
-  ctx.fillStyle = "#101010";
+  ctx.lineJoin = "round";
+
   drawPoly(ctx, citadel, true);
+
+  ctx.fillStyle = "#C99174";
   ctx.fill();
 
-  ctx.strokeStyle = "#b5aea1";
-  ctx.lineWidth = 2;
-  drawPoly(ctx, citadel, true);
+  ctx.clip();
+
+  ctx.strokeStyle = "#58372C";
+  ctx.lineWidth = 3.6;
   ctx.stroke();
 
-  const p = anchors?.citadel;
-
-  if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) {
-    ctx.fillStyle = "#ffffff";
-    drawCircle(ctx, p, 2.5);
-    ctx.fill();
-  }
+  ctx.restore();
 }
