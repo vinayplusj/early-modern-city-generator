@@ -127,7 +127,7 @@ export function runRoutingMeshStage({
   // 6. Select the dock before binding water.
   
   const core =
-    ctx.state.wards.fortHulls.innerHull.outerLoop;
+    ctx.state.wards.fortHulls.outerHull.outerLoop;
   
   const land = new Set(
     graph.nodes
