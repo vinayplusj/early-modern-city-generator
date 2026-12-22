@@ -30,7 +30,12 @@ import {
 } from "../../geom/poly.js";
 import { buildRoutingCostInputs } from "../roads/routing_cost_inputs.js";
 import { applyDeterministicEdgeFlags } from "../mesh/voronoi_planar_graph/water_flags.js";
-import { isFinitePoint } from "../../geom/primitives.js";
+import {
+  isFinitePoint,
+  dist,
+  sub,
+  unitOrNull,
+} from "../../geom/primitives.js";
 import {
   assertWaterReferences,
 } from "../mesh/city_mesh/invariants.js";
@@ -118,6 +123,105 @@ function assertPrimaryRoute(
       );
     }
   }
+}
+
+function buildGrowthPlan(roads, exits, main, water) {
+  const groups = new Map();
+  const seen = new Set();
+
+  const routes = roads
+    .filter(r => r.outward === true)
+    .sort((a, b) => a.startGate - b.startGate);
+
+  for (const r of routes) {
+    const e = exits.find(
+      x => x.exitId === r.boundaryExitId
+    );
+
+    if (
+      !e ||
+      seen.has(e.gateId) ||
+      r.startGate !== e.gateId ||
+      r.goalNode !== e.vertexId ||
+      dist(r.trace.at(-1), e.point) > 1e-6
+    ) {
+      throw Error(
+        "[140] Invalid growth route " + r.intentId
+      );
+    }
+
+    seen.add(e.gateId);
+
+    // Estimate the direction of the final road approach.
+    const prev = r.trace.findLast(
+      p => dist(p, e.point) >= 20
+    ) ?? r.trace.at(-2);
+
+    const dir = unitOrNull(
+      sub(e.point, prev)
+    );
+
+    if (!dir) {
+      throw Error("[140] Invalid approach");
+    }
+
+    const id = e.vertexId;
+
+    // Multiple gates can share one physical exit.
+    if (!groups.has(id)) {
+      groups.set(id, {
+        vertexId: id,
+        gateIds: [],
+
+        primary: id === main.vertexId,
+
+        point: { ...e.point },
+        outward: { ...e.outward },
+
+        outerBoundarySegIndex:
+          e.outerBoundarySegIndex,
+
+        t: e.t,
+
+        approachDirection: dir,
+      });
+    }
+
+    const c = groups.get(id);
+
+    c.gateIds.push(e.gateId);
+
+    // Give the primary road precedence.
+    if (e.gateId === main.gateId) {
+      c.approachDirection = dir;
+    }
+  }
+
+  const path =
+    water.riverOnMesh ??
+    water.shorelineOnMesh;
+
+  return {
+    version: 1,
+
+    roadCorridors: [...groups.values()]
+      .sort((a, b) => a.vertexId - b.vertexId),
+
+    waterCorridors: path
+      ? [{
+          kind: water.kind,
+
+          points: path.map(
+            ({ x, y }) => ({ x, y })
+          ),
+        }]
+      : [],
+
+    provenance: {
+      sourceStage: 140,
+      source: "primaryRoadsMeta",
+    },
+  };
 }
 
 export function runPrimaryRoadsStage({
@@ -790,11 +894,18 @@ for (const i of gates.keys()) {
 
   return {
     intents,
-
+  
     byIntent,
-
+  
     primaryRoadsMeta,
-
+  
+    growthPlan: buildGrowthPlan(
+      primaryRoadsMeta,
+      boundaryExits,
+      primaryBoundaryExit,
+      waterModel
+    ),
+  
     primaryRoads:
       primaryRoadsMeta.map(
         r => r.trace
