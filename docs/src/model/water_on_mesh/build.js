@@ -79,6 +79,7 @@ export function buildWaterOnMesh({
   boundaryBinding,
   coastGeometry,
   dock = null,
+  lans,
   waterModel,
 
   // Optional overrides (kept for compatibility)
@@ -156,6 +157,7 @@ export function buildWaterOnMesh({
 
     const path = routeRiverOnMesh({
       dock,
+      land,
       graph,
       cityMesh,
       boundaryBinding,
