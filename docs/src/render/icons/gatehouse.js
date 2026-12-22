@@ -8,13 +8,18 @@ import { add, mul, perp, normalize } from "../../geom/primitives.js";
 export function drawGatehouse(ctx, gate, centre, size) {
   if (!gate || !centre) return;
 
-  const out = normalize({ x: gate.x - centre.x, y: gate.y - centre.y });
+  const out = normalize(
+    gate.normal ?? {
+      x: gate.x - centre.x,
+      y: gate.y - centre.y,
+    }
+  );
   const side = normalize(perp(out));
 
   const w = size * 1.2;
   const d = size * 0.7;
 
-  const p = add(gate, mul(out, size * 0.35));
+  const p = gate;
 
   const tl = add(add(p, mul(side, -w)), mul(out, -d));
   const tr = add(add(p, mul(side, w)), mul(out, -d));
