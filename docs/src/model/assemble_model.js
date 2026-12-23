@@ -73,7 +73,7 @@ export function assembleModel({
   secondaryRoads,
   secondaryRoadsLegacy,
   roadGraph,
-
+  bridges,
   // New Town
   newTown,
 
@@ -205,7 +205,7 @@ export function assembleModel({
     secondaryRoads: secondaryRoadsArr,
     secondaryRoadsLegacy,
     roadGraph,
-
+    bridges,
     // New Town
     newTown,
 
