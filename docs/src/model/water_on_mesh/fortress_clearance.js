@@ -1,4 +1,6 @@
-// Milestone 5.4. Stage 111.
+// Stage 111. Validate the visible extent of each final water path.
+import { completeRiver } from "./river_features.js";
+import { riverPaths, waterPaths } from "./paths.js";
 
 import {
   pointInPolyOrOn,
