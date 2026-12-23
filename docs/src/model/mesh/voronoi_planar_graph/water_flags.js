@@ -103,7 +103,7 @@ export function applyDeterministicEdgeFlags({ edges, nodes, waterModel, anchors,
 
     const wf = computeWaterFlagForEdge(e, nodes, waterModel, p);
     e.flags.isWater = Boolean(wf && wf.isWater);
-    if (wf && wf.waterKind) e.flags.waterKind = wf.waterKind;
+    e.flags.waterKind = wf?.waterKind ?? null;
     // Allowed crossings: mark deterministically by edge id sets.
     // This does not imply a bridge exists geometrically yet; it is a routing permission hook.
     const isBridge = bridgeSet ? bridgeSet.has(e.id) : false;

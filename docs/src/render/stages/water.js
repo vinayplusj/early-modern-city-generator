@@ -42,7 +42,8 @@ export function drawWater(ctx, { water }) {
 
   ctx.globalAlpha = 0.45;
   ctx.strokeStyle = "#71AFCC";
-  ctx.lineWidth = coast ? 22 : 12;
+  ctx.lineWidth =
+    water.bankWidth ?? (coast ? 22 : 12);
   ctx.stroke();
 
   ctx.globalAlpha = 1;

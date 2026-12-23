@@ -8,7 +8,99 @@ import { resampleClosedPolyline } from "../generate_helpers/warp_stage.js";
 import { buildGatePortals } from "../mesh/city_mesh/build_gate_portals.js";
 import { buildBoundaryExits } from "../boundary/build_boundary_exits.js";
 import { buildGateAuthority } from "../gates/gate_authority.js";
+// Stage 111 and Stage 120 share the same moat geometry.
 
+export function buildMoatworks({
+  ctx,
+  cx,
+  cy,
+}) {
+  const warpWall = ctx.state.warp.warpWall;
+
+  const wallR = ctx.state.fortifications.wallR;
+
+  const fortR = (
+    warpWall &&
+    warpWall.params &&
+    Number.isFinite(warpWall.params.bandOuter)
+  )
+    ? warpWall.params.bandOuter
+    : wallR;
+
+  const ditchWidth = fortR * 0.035;
+
+  const glacisWidth = fortR * 0.08;
+
+  const wallForMoatworksRaw =
+    ctx.state.warp.wallForDraw;
+
+  if (
+    !warpWall?.compositeAudit?.ok ||
+    !Array.isArray(wallForMoatworksRaw) ||
+    wallForMoatworksRaw.length < 3
+  ) {
+    throw new Error(
+      "[Warp120] Missing validated wall"
+    );
+  }
+
+  const moatN =
+    Number.isFinite(
+      ctx?.params?.warpFort?.moatVertexN
+    )
+      ? Math.max(
+          120,
+          ctx.params.warpFort.moatVertexN | 0
+        )
+      : 360;
+
+  const wallForMoatworks =
+    (
+      Array.isArray(wallForMoatworksRaw) &&
+      wallForMoatworksRaw.length >= 3
+    )
+      ? resampleClosedPolyline(
+          wallForMoatworksRaw,
+          moatN
+        )
+      : wallForMoatworksRaw;
+
+  // Measure the ditch from the visible wall edge.
+
+  const skin =
+    (warpWall.drawComposite?.width ?? 6) / 2;
+
+  const ditchOuter = offsetRadial(
+    wallForMoatworks,
+    cx,
+    cy,
+    skin + ditchWidth
+  );
+
+  const ditchInner = offsetRadial(
+    wallForMoatworks,
+    cx,
+    cy,
+    skin + ditchWidth * 0.35
+  );
+
+  const glacisOuter = offsetRadial(
+    wallForMoatworks,
+    cx,
+    cy,
+    skin + ditchWidth + glacisWidth
+  );
+
+  return {
+    fortR,
+    ditchWidth,
+    glacisWidth,
+    ditchOuter,
+    ditchInner,
+    glacisOuter,
+    wallForMoatworks,
+  };
+}
 /**
  * @param {object} args
  * @returns {object}
@@ -38,12 +130,16 @@ export function runWarpDependentFortGeometryStage({
   gates,
   primaryGate,
 }) {
-  const fortR = (warpWall && warpWall.params && Number.isFinite(warpWall.params.bandOuter))
-    ? warpWall.params.bandOuter
-    : wallR;
-
-  let ditchWidth = fortR * 0.035;
-  let glacisWidth = fortR * 0.08;
+  const {
+    fortR,
+    ditchWidth,
+    glacisWidth,
+    ditchOuter,
+    ditchInner,
+    glacisOuter,
+    wallForMoatworks,
+  } = ctx.state.moatworks ??
+    buildMoatworks({ ctx, cx, cy });
   ctx.params.minWallClear = ditchWidth * 1.25;
 
   // Curtain wall (pre-bastion) is wallWarped.
@@ -51,34 +147,6 @@ export function runWarpDependentFortGeometryStage({
   const wallCurtainForDraw = (Array.isArray(wallWarped) && wallWarped.length >= 3)
     ? wallWarped
     : wallBase;
-  
-  const wallForMoatworksRaw =
-    ctx.state.warp.wallForDraw;
-
-  if (
-    !warpWall?.compositeAudit?.ok ||
-    !Array.isArray(wallForMoatworksRaw) ||
-    wallForMoatworksRaw.length < 3
-  ) {
-    throw new Error(
-      "[Warp120] Missing validated wall"
-    );
-  }
-  
-  // Densify to avoid chord “shortcuts” across tight curvature at bastion shoulders/tips.
-  const moatN =
-    Number.isFinite(ctx?.params?.warpFort?.moatVertexN)
-      ? Math.max(120, ctx.params.warpFort.moatVertexN | 0)
-      : 360;
-  
-  const wallForMoatworks =
-    (Array.isArray(wallForMoatworksRaw) && wallForMoatworksRaw.length >= 3)
-      ? resampleClosedPolyline(wallForMoatworksRaw, moatN)
-      : wallForMoatworksRaw;
-  
-  const ditchOuter  = offsetRadial(wallForMoatworks, cx, cy, ditchWidth);
-  const ditchInner  = offsetRadial(wallForMoatworks, cx, cy, ditchWidth * 0.35);
-  const glacisOuter = offsetRadial(wallForMoatworks, cx, cy, ditchWidth + glacisWidth);
   
   // Rings are also fort geometry; keep them consistent with the visible wall trace.
   // If this causes artefacts, switch these two back to wallCurtainForDraw.

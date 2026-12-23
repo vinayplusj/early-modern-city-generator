@@ -151,7 +151,7 @@ export function drawWallsAndRingsAndWarp(ctx, {
     ctx.save();
     ctx.strokeStyle = wallStroke;
     ctx.lineWidth = wallWidth;
-    ctx.miterLimit = 2.5;
+    ctx.lineJoin = "round";
     drawPoly(ctx, wall, true);
     ctx.stroke();
     ctx.restore();

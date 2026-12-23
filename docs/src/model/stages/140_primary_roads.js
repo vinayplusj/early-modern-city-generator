@@ -13,22 +13,25 @@
 // - The final mesh topology remains unchanged.
 
 import {
+  roadCosts,
+} from "../routing/main_road.js";
+
+import {
   buildPrimaryRoadIntents,
 } from "../generate_helpers/roads_stage.js";
-import { snapPointToGraph } from "../mesh/voronoi_planar_graph/snap.js";
+
+import {
+  snapPointToGraph,
+} from "../mesh/voronoi_planar_graph/snap.js";
+
 import {
   dijkstraRoute,
   pathNodesToPolyline,
 } from "../routing/shortest_path.js";
-import {
-  buildBlockedEdgeSet,
-  buildRoadWaterIndex,
-} from "../routing/blocked_edges.js";
 
 import {
-  segIntersect,
-} from "../../geom/poly.js";
-import { buildRoutingCostInputs } from "../roads/routing_cost_inputs.js";
+  buildBlockedEdgeSet,
+} from "../routing/blocked_edges.js";
 import { applyDeterministicEdgeFlags } from "../mesh/voronoi_planar_graph/water_flags.js";
 import {
   isFinitePoint,
@@ -203,7 +206,7 @@ function buildGrowthPlan(roads, exits, main, water) {
 
   return {
     version: 1,
-
+    primaryGateId: main.gateId,
     roadCorridors: [...groups.values()]
       .sort((a, b) => a.vertexId - b.vertexId),
 
@@ -235,25 +238,10 @@ export function runPrimaryRoadsStage({
   boundaryExits,
 }) {
   // ---------------- Road weight + blocking (FIELDS ONLY) ----------------
-  const costInputs = buildRoutingCostInputs(ctx);
-  
-  // Dijkstra calls:
-  // weightFn(edgeId, fromNode, toNode)
-
-  function roadWeight(edgeId, u, v) {
-    const edge = graph.edges[edgeId];
-
-    if (!edge || edge.disabled) {
-      return Infinity;
-    }
-
-    const meanPenalty = (
-      costInputs.vertexPenalty(u) +
-      costInputs.vertexPenalty(v)
-    ) / 2;
-
-    return edge.length * meanPenalty;
-  }
+  const {
+    inputs: costInputs,
+    weight: roadWeight,
+  } = roadCosts(ctx);
 
   // ---------------- Snap endpoints (stable order; splitEdges mutates graph) ----------------
   const snapCfg = {
@@ -375,25 +363,27 @@ export function runPrimaryRoadsStage({
     );
   }
 
-  const waterOnly = buildBlockedEdgeSet(
-    graph,
-    {
-      ...ctx.params,
-      roadHardAvoidWater: true,
-      roadHardAvoidCitadel: false,
-    }
-  );
+  const plan = ctx.state.gatePlan;
+
+  const main = plan.mainRoad;
+
+  if (
+    main.gateId !== gateId ||
+    main.citadelSteps < 2
+  ) {
+    throw Error(
+      "[140] Inconsistent primary gate"
+    );
+  }
+
+  const {
+    dockBlocked,
+    index,
+    blocked: exterior,
+  } = main;
 
   const wet = new Set(
     waterAudit.sourceVertexIds
-  );
-
-  const index = buildRoadWaterIndex(
-    graph,
-    wet,
-    plaza,
-    blocked,
-    waterOnly
   );
 
   const used = new Set([plaza]);
@@ -410,43 +400,16 @@ export function runPrimaryRoadsStage({
 
   const byIntent = Object.create(null);
 
-  const plan = ctx.state.gatePlan;
-  
   const interior = new Set([
     ...plan.blocked,
     ...index.dryBlocked,
   ]);
-  
-  const dockBlocked = new Set(
-    index.dryBlocked
-  );
-  
+
   const gates = anchors.gates;
-  
+
   const byEdge = new Map(
     gates.map(g => [g.edgeId, g])
   );
-  
-  // Dock roads may leave the curtain
-  // only through a declared gate.
-  
-  for (const e of graph.edges) {
-    if (
-      graph.edgeCells[e.id].length !== 2 ||
-  
-      (
-        plan.crossings.has(e.id) &&
-        !byEdge.has(e.id)
-      ) ||
-  
-      [e.a, e.b].some(v =>
-        wet.has(v) &&
-        v !== anchors.docks?.vertexId
-      )
-    ) {
-      dockBlocked.add(e.id);
-    }
-  }
   
   // Connect every other gate
   // to the primary gate.
@@ -461,47 +424,6 @@ export function runPrimaryRoadsStage({
       });
     }
   }
-const exterior = new Set([
-  ...plan.exterior,
-  ...index.dryBlocked,
-]);
-
-const wall = ctx.state.warp.wallForDraw;
-
-for (const e of graph.edges) {
-  // Only the dedicated dock route may
-  // terminate at a water vertex.
-
-  if (
-    wet.has(e.a) ||
-    wet.has(e.b)
-  ) {
-    exterior.add(e.id);
-  }
-
-  if (
-    byEdge.has(e.id) ||
-    plan.exterior.has(e.id)
-  ) continue;
-
-  // Reject edges intersecting the final
-  // composite fortress wall.
-
-  const intersectsWall = wall.some(
-    (p, i) =>
-      segIntersect(
-        graph.nodes[e.a],
-        graph.nodes[e.b],
-        p,
-        wall[(i + 1) % wall.length]
-      )
-  );
-
-  if (intersectsWall) {
-    exterior.add(e.id);
-    dockBlocked.add(e.id);
-  }
-}
 
 for (const i of gates.keys()) {
   intents.push({
@@ -531,19 +453,7 @@ for (const i of gates.keys()) {
 
   const goalNode = exit.vertexId;
 
-  const route = dijkstraRoute({
-    graph,
-
-    startNode,
-    goalNode,
-
-    blockedEdgeIds: exterior,
-
-    weightFn: (id, u, v) =>
-      plan.rim.has(v) && v !== goalNode
-        ? Infinity
-        : roadWeight(id, u, v),
-  });
+  const route = main.routes[i];
 
   if (!route) {
     throw Error(
@@ -565,7 +475,8 @@ for (const i of gates.keys()) {
     goalNode,
 
     ...route,
-
+    reroutedForFrontage:
+      i === gateId && main.rerouted,
     polyline,
 
     trace: [
@@ -720,7 +631,7 @@ for (const i of gates.keys()) {
           ? plaza
           : id;
   
-      const route = dijkstraRoute({
+      const route = dock ? main.dockRoute : dijkstraRoute({
         graph,
         startNode,
         goalNode,

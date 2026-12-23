@@ -1,37 +1,79 @@
-// docs/src/render/stages/boundary_newtown.js
+export function drawBoundaryAndNewTown(
+  ctx,
+  { newTown }
+) {
+  if (!(newTown?.poly?.length >= 3)) {
+    return;
+  }
 
-import {
-  drawPoly,
-} from "../helpers/draw.js";
-export function drawBoundaryAndNewTown(ctx, { outerBoundary, newTown }) {
-  // Outer boundary is already stroked in footprint_debug stage.
-  // This stage handles the New Town polygon + streets + main avenue.
+  ctx.save();
 
-  if (newTown && newTown.poly && newTown.poly.length >= 3) {
-    ctx.fillStyle = "#333333";
-    drawPoly(ctx, newTown.poly, true);
-    ctx.fill();
+  ctx.beginPath();
 
-    // Streets
-    if (newTown.streets && newTown.streets.length) {
-      ctx.save();
-      ctx.globalAlpha = 0.75;
-      ctx.strokeStyle = "#c9b07b";
-      ctx.lineWidth = 1.5;
-      for (const s of newTown.streets) {
-        if (!s || s.length < 2) continue;
-        ctx.beginPath();
-        ctx.moveTo(s[0].x, s[0].y);
-        ctx.lineTo(s[1].x, s[1].y);
-        ctx.stroke();
-      }
-      ctx.restore();
+  // Draw the district boundary and any interior holes.
+
+  for (const loop of [
+    newTown.poly,
+    ...(newTown.holes ?? []),
+  ]) {
+    if (loop.length < 3) continue;
+
+    ctx.moveTo(
+      loop[0].x,
+      loop[0].y
+    );
+
+    for (let i = 1; i < loop.length; i++) {
+      ctx.lineTo(
+        loop[i].x,
+        loop[i].y
+      );
     }
 
-    // Outline
-    ctx.strokeStyle = "#3a3a3a";
-    ctx.lineWidth = 2;
-    drawPoly(ctx, newTown.poly, true);
+    ctx.closePath();
+  }
+
+  // Translucent New Town fill.
+
+  ctx.fillStyle = "rgba(193, 118, 67, 0.20)";
+
+  ctx.fill("evenodd");
+
+  // District outline.
+
+  ctx.strokeStyle = "rgba(143, 79, 44, 0.82)";
+
+  ctx.lineJoin = "round";
+
+  ctx.lineWidth = 1.7;
+
+  ctx.stroke();
+
+  // Preserve any existing New Town street geometry.
+
+  for (const street of newTown.streets ?? []) {
+    if (!street || street.length < 2) continue;
+
+    ctx.beginPath();
+
+    ctx.moveTo(
+      street[0].x,
+      street[0].y
+    );
+
+    for (let i = 1; i < street.length; i++) {
+      ctx.lineTo(
+        street[i].x,
+        street[i].y
+      );
+    }
+
+    ctx.strokeStyle = "#c9b07b";
+
+    ctx.lineWidth = 1.5;
+
     ctx.stroke();
   }
+
+  ctx.restore();
 }
