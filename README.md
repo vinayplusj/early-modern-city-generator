@@ -21,10 +21,12 @@ Future Plans by Milestone Number
 
 ### 6 Region partition and extramural classification
 
+* Bridges should be a part of the city Mesh.
 * Partition buildable area into regions through seeded growth on face adjacency (multi-source BFS with weights).
 * Add choice for coast relationship to be Foreland (current default), Bay, Lagoon and Tied Island.
-* Explicitly enforce “new town = adjacent wards not on Outer Boundary”
+* Explicitly enforce “new town = adjacent wards not on Outer Boundary of city”
 * Classify and style outside-the-outer-hull regions (farms, woods, plains, slums) as lightweight fills.
+* If River connects to the Coast on a foreland, the 2 wards on either side of confluence should become a Delta with Farmlands.
 
 ---
 
