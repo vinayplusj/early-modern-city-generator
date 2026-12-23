@@ -445,7 +445,7 @@ export function checkHullModelInvariants({
   }
 
   // ---- Coast-neighbour curve contract ----
-  if (waterKind === "coast") {
+  if (waterKind === "coast" || waterKind === "river_mouth") {
     pushIfFalse(
       errors,
       !!hullBundle.coastGeometry,
