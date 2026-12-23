@@ -78,6 +78,7 @@ function getInputs() {
     site: {
       water,
       hasDock: water !== "none" && dock,
+      agriculture: document.getElementById("agriculture").checked,
       bridges: document.getElementById("bridges").checked,
     },
   };
@@ -134,12 +135,11 @@ function renderCurrentModel() {
   if (!model) return;
 
   const { w, h } = resizeCanvasToDevicePixels();
-  const view = computeViewTransform(
-    w,
-    h,
-    model.outerBoundary
-  );
-
+  // Only change the view. Field coordinates are independent of the canvas.
+  const extent = model.agriculture
+    ? model.outerBoundary.concat(model.agriculture.envelope)
+    : model.outerBoundary;
+  const view = computeViewTransform(w, h, extent);
   ctx.save();
 
   ctx.setTransform(
@@ -213,6 +213,7 @@ document.getElementById("gateDensity")
   .addEventListener("change", regenerate);
 
 document.getElementById("water").addEventListener("change", regenerate);
+document.getElementById("agriculture").addEventListener("change", regenerate);
 document.getElementById("bridges").addEventListener("change", regenerate);
 document.getElementById("dock").addEventListener("change", () => {
   regenerate();
