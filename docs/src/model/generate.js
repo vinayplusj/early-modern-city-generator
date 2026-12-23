@@ -10,6 +10,7 @@
 // - All per-run arrays (polylines, landmarks, etc.) are created INSIDE generate().
 // - Rendering remains read-only; all logic here or in geom/roads modules.
 
+import { buildAgriculturalBelt } from "./agriculture/belt.js";
 import { createCtx } from "./ctx.js";
 import {
   dist,
@@ -63,7 +64,7 @@ const WARP_FORT = {
 // ---------------- Build / version stamp ----------------
 // Update this string when you make meaningful changes.
 export const GENERATOR_BUILD = {
-  version: "5.7",
+  version: "5.8",
   buildDate: "2026-12-23",
   commit: "manual",
 };
@@ -176,7 +177,19 @@ function checkGrowth(a, b) {
   }
 }
 
-export function generate(
+// Finish the countryside only after the growth checks select a city.
+// A field calculation cannot trigger a fallback to a different city.
+export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site = {}) {
+  const city = generateCity(seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site);
+  const enabled = site?.agriculture !== false;
+  return {
+    ...city,
+    site: { ...city.site, agriculture: enabled },
+    agriculture: enabled ? buildAgriculturalBelt(city, seed) : null,
+  };
+}
+
+function generateCity(
   seed,
   bastionDensity,
   bastionTargetN,
