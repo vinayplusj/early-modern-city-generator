@@ -21,7 +21,7 @@ import {
   buildMoatworks,
   runWarpDependentFortGeometryStage,
 } from "../stages/120_warp_dependent_fort_geometry.js";
-
+import { baseWaterKind, waterPaths } from "../water_on_mesh/paths.js";
 import {
   runDocksStage,
 } from "../stages/130_docks.js";
@@ -61,7 +61,7 @@ export const PIPELINE_STAGES = [
       const { ctx } = env;
       runSiteWaterIntentStage({
         ctx,
-        waterKind: env.waterKind,
+        waterKind: baseWaterKind(env.waterKind),
         seed: env.seed ?? ctx.seed ?? null,
       });
     },
@@ -209,7 +209,7 @@ export const PIPELINE_STAGES = [
       }
 
       const waterRes = runWaterStage({
-        waterKind: env.waterKind,
+        waterKind: baseWaterKind(env.waterKind),
         rng: env.rng.water,
         outerBoundary,
         cx: env.cx,
@@ -638,9 +638,7 @@ export const PIPELINE_STAGES = [
         paths: [
           ...ctx.state.primaryRouting.primaryRoads,
         
-          ctx.state.waterModel.riverOnMesh,
-        
-          ctx.state.waterModel.shorelineOnMesh,
+          ...waterPaths(ctx.state.waterModel).map(path => path.points),
         ].filter(p => p?.length),
         gatesWarped: fortGeom.gatesWarped,
         primaryGateWarped: fortGeom.primaryGateWarped,
