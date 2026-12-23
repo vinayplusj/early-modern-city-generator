@@ -10,7 +10,8 @@
 // - All per-run arrays (polylines, landmarks, etc.) are created INSIDE generate().
 // - Rendering remains read-only; all logic here or in geom/roads modules.
 
-import { buildAgriculturalBelt } from "./agriculture/belt.js";
+import { buildBiomes } from "./biomes/regions.js";
+import { assignFieldUses, buildFieldLayout } from "./agriculture/belt.js";
 import { createCtx } from "./ctx.js";
 import {
   dist,
@@ -64,7 +65,7 @@ const WARP_FORT = {
 // ---------------- Build / version stamp ----------------
 // Update this string when you make meaningful changes.
 export const GENERATOR_BUILD = {
-  version: "5.8",
+  version: "5.9",
   buildDate: "2026-12-23",
   commit: "manual",
 };
@@ -181,11 +182,18 @@ function checkGrowth(a, b) {
 // A field calculation cannot trigger a fallback to a different city.
 export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site = {}) {
   const city = generateCity(seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site);
-  const enabled = site?.agriculture !== false;
+  const agriculture = buildFieldLayout(city, seed);
+  return withBiome({ ...city, seed, agriculture }, site?.biome);
+}
+
+// A change of biome reuses the entire city and its fixed field layout.
+export function withBiome(city, selection) {
+  const biomes = buildBiomes(city, city.agriculture, city.seed, selection);
   return {
     ...city,
-    site: { ...city.site, agriculture: enabled },
-    agriculture: enabled ? buildAgriculturalBelt(city, seed) : null,
+    site: { ...city.site, agriculture: true, biome: biomes.mode },
+    biomes,
+    agriculture: assignFieldUses(city.agriculture, biomes),
   };
 }
 

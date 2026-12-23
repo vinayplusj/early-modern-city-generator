@@ -6,11 +6,13 @@ if (window.__EMCG_BOOTED__) {
 window.__EMCG_BOOTED__ = 1;
 
 console.log("BOOT COUNT", window.__EMCG_BOOTED__);
-
 import {
   generate,
+  withBiome,
   MODEL_SPACE,
 } from "./model/generate.js";
+import { BIOME_NAMES } from "./model/biomes/regions.js";
+import { BIOME_COLOURS } from "./render/stages/biomes.js";
 import { render } from "./render/render.js";
 
 const canvas = document.getElementById("c");
@@ -78,7 +80,7 @@ function getInputs() {
     site: {
       water,
       hasDock: water !== "none" && dock,
-      agriculture: document.getElementById("agriculture").checked,
+      biome: document.getElementById("biome").value,
       bridges: document.getElementById("bridges").checked,
     },
   };
@@ -136,9 +138,7 @@ function renderCurrentModel() {
 
   const { w, h } = resizeCanvasToDevicePixels();
   // Only change the view. Field coordinates are independent of the canvas.
-  const extent = model.agriculture
-    ? model.outerBoundary.concat(model.agriculture.envelope)
-    : model.outerBoundary;
+  const extent = model.outerBoundary.concat(model.biomes.envelope);
   const view = computeViewTransform(w, h, extent);
   ctx.save();
 
@@ -163,6 +163,18 @@ function renderCurrentModel() {
     modelWidth: MODEL_SPACE.width,
     modelHeight: MODEL_SPACE.height,
   };
+}
+
+function updateBiomeLegend(layer, counts) {
+  const items = layer.kinds.map(kind => {
+    const item = document.createElement("span");
+    item.style.setProperty("--swatch", BIOME_COLOURS[kind]);
+    item.textContent = BIOME_NAMES[kind];
+    return item;
+  });
+  const totals = document.createElement("strong");
+  totals.textContent = `Cropland ${counts.cropland} · Pasture ${counts.pasture} · Orchards ${counts.orchard}`;
+  document.getElementById("biomeLegend").replaceChildren(...items, totals);
 }
 
 function regenerate() {
@@ -198,8 +210,12 @@ function regenerate() {
   const { ok, built, expected } = model.debug.bridges;
   document.getElementById("bridgeStatus").textContent = ok ? "" :
     `Placed ${built} of ${expected} bridges. No further safe crossing was found.`;
-  window.model = model;
+  displayModel();
+}
 
+function displayModel() {
+  updateBiomeLegend(model.biomes, model.agriculture.counts);
+  window.model = model;
   renderCurrentModel();
 }
 
@@ -213,7 +229,10 @@ document.getElementById("gateDensity")
   .addEventListener("change", regenerate);
 
 document.getElementById("water").addEventListener("change", regenerate);
-document.getElementById("agriculture").addEventListener("change", regenerate);
+document.getElementById("biome").addEventListener("change", event => {
+  model = withBiome(model, event.target.value);
+  displayModel();
+});
 document.getElementById("bridges").addEventListener("change", regenerate);
 document.getElementById("dock").addEventListener("change", () => {
   regenerate();

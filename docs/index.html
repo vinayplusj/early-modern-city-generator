@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Early Modern Fantasy City Generator (Milestone 5.8)</title>
+  <title>Early Modern Fantasy City Generator (Milestone 5.9)</title>
   <style>
     body { margin: 0; display: flex; flex-direction: column; height: 100dvh; font-family: Tahoma, NotoSans, Verdana, Source Sans Pro, system-ui, -apple-system; background: #111; color: #eee; }
     header { display: flex; gap: 12px; align-items: center; padding: 12px 14px; background: #1a1a1a; position: sticky; top: 0; }
@@ -12,6 +12,10 @@
     button:hover { background: #262626; }
     .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
     canvas { display: block; width: 100%; flex: 1; min-height: 200px; }
+    #biomeLegend { display: flex; gap: 8px 18px; flex-wrap: wrap; justify-content: center; background: #1a1a1a; padding: 9px 14px; font-size: 13px; }
+    #biomeLegend strong { color: #e8dab2; font-weight: 500; }
+    #biomeLegend span { display: inline-flex; align-items: center; gap: 7px; }
+    #biomeLegend span::before { content: ""; width: 14px; height: 11px; border-radius: 2px; background: var(--swatch); }
     .label { opacity: 0.9; font-size: 14px; }
   </style>
   <link rel="icon" href="./favicon.ico">
@@ -48,13 +52,23 @@
     <input id="dock" type="checkbox" disabled />
     <label class="label" for="bridges">Bridges</label>
     <input id="bridges" type="checkbox" checked disabled />
-    <label class="label" for="agriculture">Farmland</label>
-    <input id="agriculture" type="checkbox" checked />
+    <label class="label" for="biome">Biome</label>
+    <select id="biome">
+      <option value="auto" selected>Automatic</option>
+      <option value="broadleaf_forest">Broadleaf forest</option>
+      <option value="coniferous_forest">Coniferous forest</option>
+      <option value="grassland">Grassland</option>
+      <option value="wetland">Wetland</option>
+      <option value="mountain">Mountains</option>
+      <option value="desert">Desert</option>
+      <option value="tundra">Tundra</option>
+    </select>
     <output id="bridgeStatus" class="label" aria-live="polite"></output>
 
   </header>
 
   <canvas id="c"></canvas>
+  <footer id="biomeLegend" aria-label="Biomes on this map" aria-live="polite"></footer>
   <script type="importmap">
   {
     "imports": {

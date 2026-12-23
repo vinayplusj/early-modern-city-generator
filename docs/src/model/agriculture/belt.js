@@ -1,7 +1,7 @@
 // Milestone 5.8. The final city owns its boundary. All new vertices are
 // in model space and belong to a separate layer outside that boundary.
 import { add, dist, lerp, mul, normalize, perp, sub } from "../../geom/primitives.js";
-import { areaAbs, centroid, polyIntersectsPoly } from "../../geom/poly.js";
+import { areaAbs, centroid, pointSegmentDistance, polyIntersectsPoly } from "../../geom/poly.js";
 import { rngFork } from "../rng/rng_fork.js";
 import { withinDistance } from "../water_on_mesh/fortress_clearance.js";
 import { waterPaths } from "../water_on_mesh/paths.js";
@@ -43,7 +43,7 @@ function clipSide(poly, distances, sign, width) {
   return result.filter((p, i) => dist(p, result[(i+1) % result.length]) > EPS);
 }
 
-function cutStrip(poly, {start, axis, halfWidth}) {
+export function cutStrip(poly, {start, axis, halfWidth}) {
   // Ignore the continuation of the ray on the opposite side of the city.
   if (poly.every(p => dot(sub(p, start), axis) < -halfWidth)) return [poly];
   const normal = perp(axis);
@@ -53,7 +53,7 @@ function cutStrip(poly, {start, axis, halfWidth}) {
     .filter(part => part.length >= 3);
 }
 
-function exclusions(city, corridors) {
+export function exclusions(city, corridors) {
   const {water} = city;
   const strips = corridors.map(c => ({...c, axis: normalize(sub(c.end, c.start))}));
   const coast = water.shorelineOnMesh;
@@ -100,7 +100,7 @@ function parcels(a, b, c, d, rng) {
   return plots;
 }
 
-export function buildAgriculturalBelt(city, seed) {
+export function buildFieldLayout(city, seed) {
   const rim = city.outerBoundary, centre = city.anchors.centre;
   const corridors = reserveCorridors(city);
   const {strips, dry} = exclusions(city, corridors);
@@ -111,7 +111,6 @@ export function buildAgriculturalBelt(city, seed) {
   const outline = rim.map((p,i) => extend(i, 0.6*depths[i] +
     0.2*(depths[(i+1)%rim.length] + depths[(i+rim.length-1)%rim.length])));
   const fields = [];
-  const areas = {cropland: 0, pasture: 0, orchard: 0};
   for (let i = 0; i < rim.length; i++) {
     const j = (i+1)%rim.length;
     const a = extend(i, 1.8), b = extend(j, 1.8);
@@ -121,18 +120,67 @@ export function buildAgriculturalBelt(city, seed) {
       let pieces = [plot];
       for (const strip of strips) pieces = pieces.flatMap(p => cutStrip(p, strip));
       const pattern = rngFork(seed, "agriculture:plot:"+i+":"+slot);
-      const choice = pattern();
-      const use = choice < 0.56 ? "cropland" : choice < 0.82 ? "pasture" : "orchard";
+      // Keep the same random draw on every biome change.
+      const useRoll = pattern();
       const bearing = angle + (pattern() < 0.46 ? Math.PI/2 : 0) + (pattern()-0.5)*0.36;
       const tone = Math.floor(3*pattern());
       for (const poly of pieces) {
         const area = areaAbs(poly);
         const perimeter = poly.reduce((s, p, k) => s + dist(p, poly[(k+1)%poly.length]), 0);
         if (area < 210 || area < 3.4*perimeter || !dry(poly) || polyIntersectsPoly(poly, rim)) continue;
-        fields.push({id: fields.length, sector: i, use, poly, area, centre: centroid(poly), bearing, tone});
-        areas[use] += area;
+        fields.push({id: fields.length, sector: i, useRoll, poly, area, centre: centroid(poly), bearing, tone});
       }
     }
   }
-  return {fields, corridors, envelope: outline, areas, totalArea: areas.cropland + areas.pasture + areas.orchard};
+  return {fields, corridors, envelope: outline};
+}
+
+// These are map design choices. Use the first entry as the fallback.
+export const FIELD_USES = {
+  broadleaf_forest: ["pasture", "cropland", "orchard"],
+  coniferous_forest: ["pasture", "cropland"],
+  grassland: ["pasture", "cropland", "orchard"],
+  wetland: ["pasture", "cropland"],
+  mountain: ["pasture"],
+  desert: ["pasture"],
+  tundra: ["pasture"],
+};
+
+// Fields and biomes occupy separate rings. Link a field to the closest
+// patch in the same sector. Water can remove every patch in a sector.
+function neighbour(field, candidates) {
+  let best = null, distance = Infinity;
+  for (const region of candidates) {
+    const poly = region.poly;
+    for (let i = 0; i < poly.length; i++) {
+      const d = pointSegmentDistance(field.centre, poly[i], poly[(i+1)%poly.length]);
+      if (d < distance) {
+        best = region;
+        distance = d;
+      }
+    }
+  }
+  return best;
+}
+
+export function assignFieldUses(layout, biomes) {
+  const sectors = new Map();
+  for (const r of biomes.regions) {
+    if (!sectors.has(r.sector)) sectors.set(r.sector, []);
+    sectors.get(r.sector).push(r);
+  }
+  const areas = {cropland: 0, pasture: 0, orchard: 0};
+  const counts = {cropland: 0, pasture: 0, orchard: 0};
+  const fields = layout.fields.map(field => {
+    const region = neighbour(field, sectors.get(field.sector) ?? biomes.regions);
+    const allowed = FIELD_USES[region.kind];
+    const roll = field.useRoll;
+    const preferred = roll < 0.56 ? "cropland" : roll < 0.82 ? "pasture" : "orchard";
+    const use = allowed.includes(preferred) ? preferred : allowed[0];
+    areas[use] += field.area;
+    counts[use]++;
+    return {...field, biome: region.kind, biomeRegionId: region.id, use};
+  });
+  return {...layout, fields, areas, counts,
+    totalArea: areas.cropland + areas.pasture + areas.orchard};
 }
