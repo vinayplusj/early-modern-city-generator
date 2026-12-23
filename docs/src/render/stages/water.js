@@ -14,7 +14,7 @@ function stroke(ctx, points, colour, width, alpha = 1) {
   ctx.stroke();
 }
 
-export function drawWater(ctx, { water, layer }) {
+export function drawWater(ctx, { water, layer, shore }) {
   if (!water || water.kind === "none") return;
   const coast = layer ? layer === "shoreline" : water.kind === "coast";
   const path = coast ? water.shorelineOnMesh : water.riverOnMesh;
@@ -43,7 +43,8 @@ export function drawWater(ctx, { water, layer }) {
 
   const bankWidth = coast ? water.shorelineWidth ?? 22 : water.bankWidth ?? 12;
   const bank = "#71AFCC", stream = "#337EAB";
-  stroke(ctx, path, bank, bankWidth, 0.45);
+  const display = coast && shore ? shore : path;
+  stroke(ctx, display, bank, bankWidth, 0.45);
   if (!coast && water.tributary) {
     const join = water.riverVertexIds.indexOf(water.junctionVertexId);
     stroke(ctx, water.tributary.points, bank, 10, 0.45);
@@ -51,7 +52,7 @@ export function drawWater(ctx, { water, layer }) {
     stroke(ctx, path.slice(0, join + 1), stream, 5);
     stroke(ctx, path.slice(join), stream, 7);
   } else {
-    stroke(ctx, path, stream, coast ? 8 : 5);
+    stroke(ctx, display, stream, coast ? 8 : 5);
   }
   ctx.restore();
 }

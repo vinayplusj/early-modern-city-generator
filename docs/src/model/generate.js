@@ -16,7 +16,7 @@ import { createCtx } from "./ctx.js";
 import {
   dist,
 } from "../geom/primitives.js";
-
+import { buildCountryside } from "./countryside.js";
 import {
   pointInPolyOrOn,
 } from "../geom/poly.js";
@@ -65,7 +65,7 @@ const WARP_FORT = {
 // ---------------- Build / version stamp ----------------
 // Update this string when you make meaningful changes.
 export const GENERATOR_BUILD = {
-  version: "5.9",
+  version: "5.10",
   buildDate: "2026-12-23",
   commit: "manual",
 };
@@ -183,7 +183,9 @@ function checkGrowth(a, b) {
 export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site = {}) {
   const city = generateCity(seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site);
   const agriculture = buildFieldLayout(city, seed);
-  return withBiome({ ...city, seed, agriculture }, site?.biome);
+  const model = withBiome({ ...city, seed, agriculture }, site?.biome);
+  const countryside = buildCountryside(model);
+  return { ...model, countryside };
 }
 
 // A change of biome reuses the entire city and its fixed field layout.

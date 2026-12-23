@@ -14,6 +14,7 @@
 // 8) landmarks (square + market + docks) LAST so they are always visible
 // 9) centre marker (reference)
 
+import { drawPoly } from "./helpers/draw.js";
 import { drawBackground } from "./stages/background.js";
 import { drawBiomes } from "./stages/biomes.js";
 import { drawAgriculture } from "./stages/agriculture.js";
@@ -146,10 +147,23 @@ export function render(ctx, model) {
   const primaryGate = A.primaryGate || null;
 
   drawBackground(ctx);
-  drawBiomes(ctx, model.biomes, water);
-  drawAgriculture(ctx, model.agriculture, water);
+  // One clip for both belts. The old radial sea polygon is still used
+  // for mesh validation. Applying it again here would leave two wedges.
+  const coast = model.countryside?.coast;
+  ctx.save();
+  if (coast) {
+    drawPoly(ctx, coast.land);
+    ctx.clip();
+    ctx.fillStyle = "#dfd5ad";
+    ctx.fill();
+  }
+  const ground = { ...water, coast: coast ? null : water.coast,
+    outerBanks: model.countryside?.banks };
+  drawBiomes(ctx, model.biomes, ground);
+  drawAgriculture(ctx, model.agriculture, ground);
+  ctx.restore();
   if (water?.shorelineOnMesh) {
-    drawWater(ctx, { water, layer: "shoreline" });
+    drawWater(ctx, { water, layer: "shoreline", shore: coast?.line });
   }
 
   drawFootprintAndDebugOverlays(ctx, {
@@ -241,7 +255,7 @@ export function render(ctx, model) {
 
   // Roads
   drawRoadGraph(ctx, {
-    roadGraph,
+    roadGraph: model.countryside?.graph ?? roadGraph,
   });
 
   drawBridges(ctx, model.bridges);
