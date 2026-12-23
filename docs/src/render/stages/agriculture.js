@@ -8,6 +8,13 @@ const PALETTE = {
   pasture: ["#c8d4a6", "#bdc798", "#cbd098"],
 };
 
+// Grazing land follows the local terrain. Fences still mark every plot.
+const GRAZING = {
+  tundra: ["#b6c4b1", "#c5cdb5", "#b9c2b4"],
+  desert: ["#d4bc84", "#cebb87", "#dcc78e"],
+  mountain: ["#adb68e", "#c1c399", "#b4bc9c"],
+};
+
 function furrows(ctx, radius) {
   ctx.lineWidth = 1.2;
   ctx.strokeStyle = "rgba(132, 82, 31, 0.36)";
@@ -37,7 +44,7 @@ function orchard(ctx, radius) {
 
 // The envelope includes the coast for framing. Clip the neutral ground
 // to the land side of the exact sea polygon before painting the fields.
-function drawGround(ctx, belt, water) {
+export function drawGround(ctx, belt, water) {
   ctx.save();
   drawPoly(ctx, belt.envelope);
   ctx.clip();
@@ -82,7 +89,8 @@ export function drawAgriculture(ctx, belt, water) {
   for (const f of belt.fields) {
     const {centre, poly, use, tone, bearing} = f;
     drawPoly(ctx, poly);
-    ctx.fillStyle = PALETTE[use][tone];
+    const palette = use === "pasture" ? GRAZING[f.biome] ?? PALETTE.pasture : PALETTE[use];
+    ctx.fillStyle = palette[tone];
     ctx.fill();
     if (use !== "pasture") {
       ctx.save();
