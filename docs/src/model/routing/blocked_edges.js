@@ -6,8 +6,8 @@
 // Water contract (Milestone 5 direction):
 // - If params.roadHardAvoidWater is true, edges flagged as water are blocked
 //   UNLESS explicitly allowed as crossings (bridge/ford).
-// - Today the repo has no bridge/ford generator yet, so by default all water edges
-//   will be blocked when hardAvoidWater is enabled.
+// - Stage 175 adds transverse spans to roadGraph after primary routing.
+//   River edges still follow the channel and cannot carry road traffic.
 // - Future stages can enable crossings by setting either:
 //   - edge.flags.allowWaterCrossing = true, or
 //   - edge.flags.isBridge = true / edge.flags.isFord = true, or

@@ -253,7 +253,7 @@ export function runPipeline(ctx) {
     primaryGateWarped: fortGeom.primaryGateWarped,
 
     // Site / water
-    site: { water: waterKind, hasDock },
+    site: { water: waterKind, hasDock, bridges: debug.bridges.enabled },
     waterModel: S.routingMesh.waterModel ?? S.waterModel,
 
     // Milestone 4.8 contract outputs
@@ -272,7 +272,7 @@ export function runPipeline(ctx) {
     secondaryRoads: S.secondaryRoadsLegacy ?? null,
     secondaryRoadsLegacy: S.secondaryRoadsLegacy ?? null,
     roadGraph: S.roadGraph ?? null,
-
+    bridges: S.bridges,
     // New Town / boundary / markers
     newTown: S.newTown.newTown,
     outerBoundary: S.outerBoundary,

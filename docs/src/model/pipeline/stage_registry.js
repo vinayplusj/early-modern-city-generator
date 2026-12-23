@@ -2,6 +2,7 @@
 // Contract (Phase 4.6+): stages read inputs from `env` (runtime) and publish outputs to `env.ctx.state`.
 // No stage-to-stage data is passed via `env.*`.
 
+import { runBridgeStage } from "../stages/175_bridges.js";
 import { runSiteWaterIntentStage } from "../stages/05_site_water_intent.js";
 import { runFortificationsStage } from "../stages/10_fortifications.js";
 import { runNewTownStage } from "../stages/20_new_town.js";
@@ -761,6 +762,12 @@ export const PIPELINE_STAGES = [
     },
   },
 
+  {
+    id: 175,
+    name: "bridges",
+    run: runBridgeStage,
+  },
+  
   {
     id: 900,
     name: "debugInvariants",

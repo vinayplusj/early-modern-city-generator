@@ -20,6 +20,7 @@ import { drawFootprintAndDebugOverlays } from "./stages/footprint_debug.js";
 import { drawBoundaryAndNewTown } from "./stages/boundary_newtown.js";
 import { drawMoatworksAndRavelins } from "./stages/moatworks_ravelins.js";
 import { drawWallsAndRingsAndWarp } from "./stages/walls_rings_warp.js";
+import { drawBridges } from "./stages/bridges.js";
 import { drawRoadGraph } from "./stages/roads.js";
 import { drawGatesAndPrimaryGate } from "./stages/gates.js";
 import { drawCitadel } from "./stages/citadel.js";
@@ -240,6 +241,8 @@ export function render(ctx, model) {
     roadGraph,
   });
 
+  drawBridges(ctx, model.bridges);
+  
   // Optional debug: mesh-referenced primary routing (Stage 140 enriched output).
   // This is gated behind model.debug.showPrimaryRoadsMeta or globalThis.__EMCG_DEBUG_PRIMARY_META__.
   drawPrimaryRoadsMetaDebug(ctx, {

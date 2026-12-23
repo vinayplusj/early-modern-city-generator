@@ -78,17 +78,19 @@ function getInputs() {
     site: {
       water,
       hasDock: water !== "none" && dock,
+      bridges: document.getElementById("bridges").checked,
     },
   };
 }
 
-function syncDockControl() {
+function syncWaterControls() {
   const water = String(document.getElementById("water").value || "none");
   const dockEl = document.getElementById("dock");
 
   const enabled = water !== "none";
   dockEl.disabled = !enabled;
-
+  document.getElementById("bridges").disabled =
+    !["river", "river_mouth", "confluence"].includes(water);
   // If there is no water, docks cannot exist.
   if (!enabled) dockEl.checked = false;
 }
@@ -164,7 +166,7 @@ function renderCurrentModel() {
 }
 
 function regenerate() {
-  syncDockControl();
+  syncWaterControls();
 
   const {
     seed,
@@ -193,6 +195,9 @@ function regenerate() {
     site
   );
 
+  const { ok, built, expected } = model.debug.bridges;
+  document.getElementById("bridgeStatus").textContent = ok ? "" :
+    `Placed ${built} of ${expected} bridges. No further safe crossing was found.`;
   window.model = model;
 
   renderCurrentModel();
@@ -207,10 +212,8 @@ document.getElementById("bastionDensity").addEventListener("change", () => {
 document.getElementById("gateDensity")
   .addEventListener("change", regenerate);
 
-document.getElementById("water").addEventListener("change", () => {
-  syncDockControl();
-  regenerate();
-});
+document.getElementById("water").addEventListener("change", regenerate);
+document.getElementById("bridges").addEventListener("change", regenerate);
 document.getElementById("dock").addEventListener("change", () => {
   regenerate();
 });

@@ -63,8 +63,8 @@ const WARP_FORT = {
 // ---------------- Build / version stamp ----------------
 // Update this string when you make meaningful changes.
 export const GENERATOR_BUILD = {
-  version: "5.6",
-  buildDate: "2026-12-22",
+  version: "5.7",
+  buildDate: "2026-12-23",
   commit: "manual",
 };
 
@@ -195,7 +195,7 @@ export function generate(
     seed,
     w: width,
     h: height,
-    site: { water: waterKind, hasDock },
+    site: { water: waterKind, hasDock, bridges: site?.bridges !== false },
     params: {
       bastions: bastionTargetN,          // keep existing stages working
       gates: gateCount,                  // numeric fallback (backward compatible)
