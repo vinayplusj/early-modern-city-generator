@@ -58,7 +58,7 @@ export function checkFieldInvariants({ errors, fieldsMeta, wardFieldMeta, waterK
     return;
   }
 
-  const hasWater = waterKind === "river" || waterKind === "coast";
+  const hasWater = waterKind !== "none" && Boolean(waterKind);
   const stageMeta = getFieldStageMeta(fieldsMeta);
   const fieldStats = getFieldStatsMap(fieldsMeta);
 
