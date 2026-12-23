@@ -72,7 +72,7 @@ export function drawGround(ctx, belt, water) {
     ctx.lineTo(c.end.x, c.end.y);
     ctx.lineCap = "round";
     ctx.strokeStyle = "rgba(113,175,204,0.45)";
-    ctx.lineWidth = c.kind === "tributary" ? 10 : 12;
+    ctx.lineWidth = water.outerBanks?.[c.vertexId] ?? (c.kind === "tributary" ? 10 : 12);
     ctx.stroke();
     ctx.strokeStyle = "#337eab";
     ctx.lineWidth = width;
