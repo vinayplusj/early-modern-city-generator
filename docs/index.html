@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Early Modern Fantasy City Generator (Milestone 5.6)</title>
+  <title>Early Modern Fantasy City Generator (Milestone 5.7)</title>
   <style>
-    body { margin: 0; font-family: Tahoma, NotoSans, Verdana, Source Sans Pro, system-ui, -apple-system; background: #111; color: #eee; }
+    body { margin: 0; display: flex; flex-direction: column; height: 100dvh; font-family: Tahoma, NotoSans, Verdana, Source Sans Pro, system-ui, -apple-system; background: #111; color: #eee; }
     header { display: flex; gap: 12px; align-items: center; padding: 12px 14px; background: #1a1a1a; position: sticky; top: 0; }
     button, input, select { background: #222; color: #eee; border: 1px solid #333; padding: 8px 10px; border-radius: 8px; }
     button { cursor: pointer; }
     button:hover { background: #262626; }
     .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-    canvas { display: block; width: 100vw; height: calc(100vh - 60px); }
+    canvas { display: block; width: 100%; flex: 1; min-height: 200px; }
     .label { opacity: 0.9; font-size: 14px; }
   </style>
   <link rel="icon" href="./favicon.ico">
@@ -44,8 +44,11 @@
       <option value="confluence">Confluence of rivers</option>    
     </select>
         
-  <label class="label" for="dock">Dock:</label>
+    <label class="label" for="dock">Dock:</label>
     <input id="dock" type="checkbox" disabled />
+    <label class="label" for="bridges">Bridges</label>
+    <input id="bridges" type="checkbox" checked disabled />
+    <output id="bridgeStatus" class="label" aria-live="polite"></output>
 
   </header>
 
