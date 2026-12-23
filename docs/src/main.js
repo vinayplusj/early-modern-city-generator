@@ -138,7 +138,8 @@ function renderCurrentModel() {
 
   const { w, h } = resizeCanvasToDevicePixels();
   // Only change the view. Field coordinates are independent of the canvas.
-  const extent = model.outerBoundary.concat(model.biomes.envelope);
+  const extent = model.outerBoundary.concat(model.biomes.envelope,
+    model.countryside.coast?.line ?? []);
   const view = computeViewTransform(w, h, extent);
   ctx.save();
 
@@ -208,8 +209,12 @@ function regenerate() {
   );
 
   const { ok, built, expected } = model.debug.bridges;
-  document.getElementById("bridgeStatus").textContent = ok ? "" :
-    `Placed ${built} of ${expected} bridges. No further safe crossing was found.`;
+  const warnings = [];
+  if (!ok) warnings.push(`Placed ${built} of ${expected} bridges. No further safe crossing was found.`);
+  if (model.countryside.blocked.length) {
+    warnings.push("No safe road extension at exit " + model.countryside.blocked.join(", ") + ".");
+  }
+  document.getElementById("bridgeStatus").textContent = warnings.join(" ");
   displayModel();
 }
 
