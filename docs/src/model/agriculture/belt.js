@@ -1,0 +1,138 @@
+// Milestone 5.8. The final city owns its boundary. All new vertices are
+// in model space and belong to a separate layer outside that boundary.
+import { add, dist, lerp, mul, normalize, perp, sub } from "../../geom/primitives.js";
+import { areaAbs, centroid, polyIntersectsPoly } from "../../geom/poly.js";
+import { rngFork } from "../rng/rng_fork.js";
+import { withinDistance } from "../water_on_mesh/fortress_clearance.js";
+import { waterPaths } from "../water_on_mesh/paths.js";
+
+const EPS = 1e-7;
+const dot = (a, b) => a.x * b.x + a.y * b.y;
+const mix = (a, b, t) => ({ x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t) });
+const copy = ({x, y}) => ({x, y});
+
+// Leave open strips from the actual rim vertices, including the far ends
+// of bridge approaches. These are reservations, not extra road edges.
+function reserveCorridors(city) {
+  const { water, anchors, boundaryExits, bridges } = city;
+  const corridors = [];
+  function reserve(kind, vertexId, point, halfWidth) {
+    const axis = normalize(sub(point, anchors.centre));
+    corridors.push({kind, vertexId, start: copy(point), end: add(point, mul(axis, 160)), halfWidth});
+  }
+  for (const exit of boundaryExits) reserve("gate", exit.vertexId, exit.point, 6);
+  for (const b of bridges) reserve("bridge", b.exitVertexId, city.mesh.graph.nodes[b.exitVertexId], 5);
+  if (water.riverOnMesh) {
+    for (const i of [0, -1]) reserve("river", water.riverVertexIds.at(i), water.riverOnMesh.at(i), 11);
+  }
+  const t = water.tributary;
+  if (t) reserve("tributary", t.vertexIds[0], t.points[0], 9);
+  return corridors;
+}
+
+// Keep the part of a convex plot beyond the given side of a strip.
+// Interpolate at each crossing so a field can survive on either side.
+function clipSide(poly, distances, sign, width) {
+  const result = [];
+  for (let i = 0; i < poly.length; i++) {
+    const j = (i+1) % poly.length;
+    const a = sign * distances[i] - width, b = sign * distances[j] - width;
+    if (a >= 0) result.push(poly[i]);
+    if ((a < 0) !== (b < 0)) result.push(mix(poly[i], poly[j], a / (a-b)));
+  }
+  return result.filter((p, i) => dist(p, result[(i+1) % result.length]) > EPS);
+}
+
+function cutStrip(poly, {start, axis, halfWidth}) {
+  // Ignore the continuation of the ray on the opposite side of the city.
+  if (poly.every(p => dot(sub(p, start), axis) < -halfWidth)) return [poly];
+  const normal = perp(axis);
+  const d = poly.map(p => dot(sub(p, start), normal));
+  if (Math.min(...d) >= halfWidth || Math.max(...d) <= -halfWidth) return [poly];
+  return [1, -1].map(sign => clipSide(poly, d, sign, halfWidth))
+    .filter(part => part.length >= 3);
+}
+
+function exclusions(city, corridors) {
+  const {water} = city;
+  const strips = corridors.map(c => ({...c, axis: normalize(sub(c.end, c.start))}));
+  const coast = water.shorelineOnMesh;
+  // The sea polygon follows radial lines at the two ends of the shore.
+  if (coast) for (const start of [coast[0], coast.at(-1)]) {
+    strips.push({start, axis: normalize(sub(start, city.anchors.centre)), halfWidth: 13});
+  }
+  const banks = [];
+  for (const {role, points} of waterPaths(water)) {
+    const pad = role === "shoreline" ? 12 : 7;
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i-1], b = points[i];
+      banks.push({a, b, pad, left: Math.min(a.x,b.x)-pad, right: Math.max(a.x,b.x)+pad,
+        top: Math.min(a.y,b.y)-pad, bottom: Math.max(a.y,b.y)+pad});
+    }
+  }
+  function dry(poly) {
+    if (water.coast?.polygon && polyIntersectsPoly(poly, water.coast.polygon)) return false;
+    const x = poly.map(p => p.x), y = poly.map(p => p.y);
+    const l = Math.min(...x), r = Math.max(...x), t = Math.min(...y), b = Math.max(...y);
+    for (const bank of banks) {
+      if (r < bank.left || l > bank.right || t > bank.bottom || b < bank.top) continue;
+      if (poly.some((p, i) => withinDistance(p, poly[(i+1)%poly.length], bank.a, bank.b, bank.pad))) {
+        return false;
+      }
+    }
+    return true;
+  }
+  return {strips, dry};
+}
+
+// Split a quadrilateral into one or two rows and vary the cross fences.
+// Each child stays in its parent sector, even along a concave stretch.
+function parcels(a, b, c, d, rng) {
+  const u = mix(a, d, 0.37 + 0.24*rng()), v = mix(b, c, 0.37 + 0.24*rng());
+  const rows = rng() < 0.18 ? [[a,b,c,d]] : [[a,b,v,u],[u,v,c,d]];
+  const plots = [];
+  for (const [p,q,r,s] of rows) {
+    if (dist(p,q) > 62 || (dist(p,q) > 46 && rng() < 0.32)) {
+      const j = mix(p, q, 0.4 + 0.2*rng()), k = mix(s, r, 0.4 + 0.2*rng());
+      plots.push([p,j,k,s], [j,q,r,k]);
+    } else plots.push([p,q,r,s]);
+  }
+  return plots;
+}
+
+export function buildAgriculturalBelt(city, seed) {
+  const rim = city.outerBoundary, centre = city.anchors.centre;
+  const corridors = reserveCorridors(city);
+  const {strips, dry} = exclusions(city, corridors);
+  const rng = rngFork(seed, "agriculture:depth");
+  const depths = rim.map(() => 67 + 60*rng());
+  const along = rim.map(p => normalize(sub(p, centre)));
+  const extend = (i, depth) => add(rim[i], mul(along[i], depth));
+  const outline = rim.map((p,i) => extend(i, 0.6*depths[i] +
+    0.2*(depths[(i+1)%rim.length] + depths[(i+rim.length-1)%rim.length])));
+  const fields = [];
+  const areas = {cropland: 0, pasture: 0, orchard: 0};
+  for (let i = 0; i < rim.length; i++) {
+    const j = (i+1)%rim.length;
+    const a = extend(i, 1.8), b = extend(j, 1.8);
+    const angle = Math.atan2(b.y-a.y, b.x-a.x);
+    const plots = parcels(a, b, outline[j], outline[i], rngFork(seed, "agriculture:sector:"+i));
+    for (const [slot, plot] of plots.entries()) {
+      let pieces = [plot];
+      for (const strip of strips) pieces = pieces.flatMap(p => cutStrip(p, strip));
+      const pattern = rngFork(seed, "agriculture:plot:"+i+":"+slot);
+      const choice = pattern();
+      const use = choice < 0.56 ? "cropland" : choice < 0.82 ? "pasture" : "orchard";
+      const bearing = angle + (pattern() < 0.46 ? Math.PI/2 : 0) + (pattern()-0.5)*0.36;
+      const tone = Math.floor(3*pattern());
+      for (const poly of pieces) {
+        const area = areaAbs(poly);
+        const perimeter = poly.reduce((s, p, k) => s + dist(p, poly[(k+1)%poly.length]), 0);
+        if (area < 210 || area < 3.4*perimeter || !dry(poly) || polyIntersectsPoly(poly, rim)) continue;
+        fields.push({id: fields.length, sector: i, use, poly, area, centre: centroid(poly), bearing, tone});
+        areas[use] += area;
+      }
+    }
+  }
+  return {fields, corridors, envelope: outline, areas, totalArea: areas.cropland + areas.pasture + areas.orchard};
+}
