@@ -1,3 +1,5 @@
+import { collectWardNeighbours } from "./ward_water_boundaries.js";
+
 // Milestone 5.4. Routing and final classification use the same test.
 
 export function newTownFrontage(
@@ -108,36 +110,13 @@ export function newTownFrontage(
     return null;
   }
 
-  // Build adjacency between eligible wards.
-  // Two wards must share a positive-length dry edge.
-
+  // Use the same dry neighbours in the Main Road search and the final
+  // district. Standalone frontage tests can supply just the two graphs.
+  const land = state.routingMesh.wardBoundaries?.wards ??
+    collectWardNeighbours(state.routingMesh);
   const links = new Map();
-
   for (const id of frontage.keys()) {
-    const face =
-      state.fieldsMeta.wardIdToFaceId[id];
-
-    const neighbours = new Set();
-
-    for (const e of graph.cells[face].edgeIds) {
-      const edge = graph.edges[e];
-
-      if (
-        edge.disabled ||
-        edge.flags.isWater ||
-        !(edge.length > 0)
-      ) continue;
-
-      for (const other of graph.edgeCells[e]) {
-        const w = wardOf(other);
-
-        if (w !== id && frontage.has(w)) {
-          neighbours.add(w);
-        }
-      }
-    }
-
-    links.set(id, neighbours);
+    links.set(id, land[id].landNeighbours.filter(w => frontage.has(w)));
   }
 
   // Prefer pairs with the longest shared Main Road.
