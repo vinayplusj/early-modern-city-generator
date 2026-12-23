@@ -2,29 +2,32 @@
 City generator for early modern period (roughly 1500–1800) equivalent fantasy, inspired by [Watabou’s city generator](https://watabou.github.io/city-generator/), but with early modern shapes, plans, and defences that happened as a result of gunpowder warfare and rise of nations.
 Link to [WIP generator](https://vinayplusj.github.io/early-modern-city-generator/)
 
-Procedural generator with deterministic geometry, fortifications, ward generation, and a live browser run. Created in javascript as that is the language I am familiar with through my career in digital analytics. 
+Procedural generator with deterministic geometry, fortifications, ward generation, and a live browser run. Created in javascript as I am familiar with it through my career in digital analytics. 
 
 Future Plans by Milestone Number
 ---
 
 ### 5 Primary roads (intent + route on mesh)
 
-
 * Define required connections: gate↔plaza, plaza↔citadel, plaza↔docks (if present).
 * Route on `CityMesh`: Use a cost model (water, ditch/glacis, citadel avoidance, slope later).
 * Output roads as mesh-referenced paths (edge lists + polyline) for stability.
 * Add choice for water location to be Mouth of a river and Confluence of Rivers.
-* Create Agricultural lands and Biomes beyond the Outer Boundary with primary roads that extend as splines through Agricultural lands and Biomes
 * Bridge generation. River edges remain outside the fortress curtain walls.
+* Create Agricultural lands and Biomes beyond the Outer Boundary
+* Primary roads extend as splines through Agricultural lands and Biomes
 
 ---
 
 ### 6 Region partition and extramural classification
 
-* Partition buildable area into regions through seeded growth on face adjacency (multi-source BFS with weights).
-* Add choice for coast relationship to be Foreland (current default), Bay, Lagoon and Tied Island.
-* Explicitly enforce “new town = adjacent wards not on Outer Boundary”
 * Classify and style outside-the-outer-hull regions (farms, woods, plains, slums) as lightweight fills.
+* If River mouth vertex has >180 degree angle, the 2 wards next to confluence vertex become a Delta with Farmlands.
+* Add choices for coast relationship: Bay, Lagoon, Island and Tied Island.
+* Explicitly enforce “new town = adjacent wards not on Outer Boundary of city”
+* Wards to get larger the farther they are from the Fortress.
+* Bridges to be a part of the city Mesh.
+* Partition buildable area into regions through seeded growth on face adjacency (multi-source BFS with weights).
 
 ---
 
@@ -64,7 +67,6 @@ Future Plans by Milestone Number
 * Add readable labels (districts, gates, landmarks) with collision avoidance.
 * Improve label placement through a spine/medial approximation per region for irregular polygons.
 * Produce style presets (engineer plan, military map, merchant map) without change of geometry.
-
 
 ---
 
