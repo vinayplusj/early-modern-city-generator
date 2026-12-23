@@ -105,23 +105,17 @@ function expandFootprint(ctx, ring, origin) {
 
   const roads = plan.roadCorridors;
 
-  const water =
-    plan.waterCorridors[0]?.points ?? [];
-
-  // Distance to the actual water polyline.
-  const gap = p => water.reduce(
-    (d, q, i) => i
-      ? Math.min(
-          d,
-          pointSegmentDistance(
-            p,
-            water[i - 1],
-            q
-          )
-        )
-      : d,
-    Infinity
-  );
+  // Keep separate paths separate. A line from a river outlet to the
+  // first point of a tributary would create an artificial growth barrier.
+  const gap = p => {
+    let nearest = Infinity;
+    for (const { points } of plan.waterCorridors) {
+      for (let i = 1; i < points.length; i++) {
+        nearest = Math.min(nearest, pointSegmentDistance(p, points[i - 1], points[i]));
+      }
+    }
+    return nearest;
+  };
 
   // Smooth, bounded expansion.
   const falloff = x =>
