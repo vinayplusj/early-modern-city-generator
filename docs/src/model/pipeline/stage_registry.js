@@ -1,5 +1,3 @@
-// docs/src/model/pipeline/stage_registry.js
-//
 // Purpose: centralize stage ordering WITHOUT changing stage code.
 // Contract (Phase 4.6+): stages read inputs from `env` (runtime) and publish outputs to `env.ctx.state`.
 // No stage-to-stage data is passed via `env.*`.
@@ -18,6 +16,7 @@ import { runDistrictsStage } from "../stages/90_districts.js";
 import { runCitadelStage } from "../stages/100_citadel.js";
 import { runHullModelStage } from "../stages/105_hull_model.js";
 import { runWarpFieldStage } from "../stages/110_warp_field.js";
+import { buildWardBoundaries } from "../wards/ward_water_boundaries.js";
 import {
   buildMoatworks,
   runWarpDependentFortGeometryStage,
@@ -436,6 +435,8 @@ export const PIPELINE_STAGES = [
     run(env) {
       env.ctx.state.moatworks = buildMoatworks(env);
       runFortressWaterStage(env);
+      const mesh = env.ctx.state.routingMesh;
+      mesh.wardBoundaries = buildWardBoundaries(mesh);
     },
   },
 
