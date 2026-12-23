@@ -4,7 +4,7 @@
 // Expects a model object from docs/src/model/generate.js.
 //
 // Draw order (important for visibility):
-// 1) background + water + footprint + outer boundary
+// 1) background + farmland + water + footprint + outer boundary
 // 2) New Town polygon + streets
 // 3) glacis + ditch rings + ravelins
 // 4) walls + rings
@@ -15,6 +15,7 @@
 // 9) centre marker (reference)
 
 import { drawBackground } from "./stages/background.js";
+import { drawAgriculture } from "./stages/agriculture.js";
 import { drawWater } from "./stages/water.js";
 import { drawFootprintAndDebugOverlays } from "./stages/footprint_debug.js";
 import { drawBoundaryAndNewTown } from "./stages/boundary_newtown.js";
@@ -144,7 +145,7 @@ export function render(ctx, model) {
   const primaryGate = A.primaryGate || null;
 
   drawBackground(ctx);
-  
+  drawAgriculture(ctx, model.agriculture, water);  
   if (water?.shorelineOnMesh) {
     drawWater(ctx, { water, layer: "shoreline" });
   }
