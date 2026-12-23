@@ -431,9 +431,12 @@ export const PIPELINE_STAGES = [
   },
 
   {
-    id: 118,
-    name: "mainRoadPlan",
-    run: planMainRoad,
+    id: 111,
+    name: "fortressWater",
+    run(env) {
+      env.ctx.state.moatworks = buildMoatworks(env);
+      runFortressWaterStage(env);
+    },
   },
 
   // Milestone 4.8E.
