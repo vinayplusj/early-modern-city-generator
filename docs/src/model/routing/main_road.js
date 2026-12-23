@@ -140,7 +140,8 @@ export function planMainRoad({ ctx }) {
     wet,
     plan.plaza,
     hard,
-    waterOnly
+    waterOnly,
+    s.routingMesh.wardBoundaries.components.length
   );
 
   const blocked = new Set([

@@ -438,14 +438,14 @@ export function runFieldsStage(env) {
         : (ctx.state.waterModel ? ctx.state.waterModel : null);
     stageMeta.sourceResolution.water.edgeCounts = {
       shoreline: (wm && Array.isArray(wm.shorelineEdgeIds)) ? wm.shorelineEdgeIds.length : 0,
-      river: (wm && Array.isArray(wm.riverEdgeIds)) ? wm.riverEdgeIds.length : 0,
+      river: (wm && Array.isArray(wm.mesh.riverEdgeIds)) ? wm.mesh.riverEdgeIds.length : 0,
     };
 
     const graph = (ctx.state.routingMesh && ctx.state.routingMesh.graph) ? ctx.state.routingMesh.graph : null;
 
     const edgeIds = []
       .concat((wm && Array.isArray(wm.shorelineEdgeIds)) ? wm.shorelineEdgeIds : [])
-      .concat((wm && Array.isArray(wm.riverEdgeIds)) ? wm.riverEdgeIds : []);
+      .concat((wm && Array.isArray(wm.mesh.riverEdgeIds)) ? wm.mesh.riverEdgeIds : []);
 
     if (!waterVertexIdsExplicit && graph && edgeIds.length > 0) {
       waterVertexIdsDerived = deriveVertexIdsFromGraphEdgeIds({
@@ -459,7 +459,7 @@ export function runFieldsStage(env) {
       stageMeta.sources.waterVertexIdsDerived = waterVertexIdsDerived;
       stageMeta.sources.waterVertexIdsDerivedFrom = {
         shorelineEdgeIds: (wm && Array.isArray(wm.shorelineEdgeIds)) ? wm.shorelineEdgeIds.length : 0,
-        riverEdgeIds: (wm && Array.isArray(wm.riverEdgeIds)) ? wm.riverEdgeIds.length : 0,
+        riverEdgeIds: (wm && Array.isArray(wm.mesh.riverEdgeIds)) ? wm.mesh.riverEdgeIds.length : 0,
       };
     }
   } catch (e) {

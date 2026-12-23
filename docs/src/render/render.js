@@ -144,8 +144,8 @@ export function render(ctx, model) {
 
   drawBackground(ctx);
   
-  if (water?.kind === "coast") {
-    drawWater(ctx, { water });
+  if (water?.shorelineOnMesh) {
+    drawWater(ctx, { water, layer: "shoreline" });
   }
 
   drawFootprintAndDebugOverlays(ctx, {
@@ -215,8 +215,8 @@ export function render(ctx, model) {
       ctx.restore();
     }
   }  
-  if (water?.kind === "river") {
-    drawWater(ctx, { water });
+  if (water?.riverOnMesh) {
+    drawWater(ctx, { water, layer: "river" });
   }
   
   drawBoundaryAndNewTown(ctx, { outerBoundary, newTown });

@@ -15,7 +15,7 @@
 import {
   roadCosts,
 } from "../routing/main_road.js";
-
+import { waterPaths } from "../water_on_mesh/paths.js";
 import {
   buildPrimaryRoadIntents,
 } from "../generate_helpers/roads_stage.js";
@@ -200,25 +200,16 @@ function buildGrowthPlan(roads, exits, main, water) {
     }
   }
 
-  const path =
-    water.riverOnMesh ??
-    water.shorelineOnMesh;
-
   return {
     version: 1,
     primaryGateId: main.gateId,
     roadCorridors: [...groups.values()]
       .sort((a, b) => a.vertexId - b.vertexId),
 
-    waterCorridors: path
-      ? [{
-          kind: water.kind,
-
-          points: path.map(
-            ({ x, y }) => ({ x, y })
-          ),
-        }]
-      : [],
+    waterCorridors: waterPaths(water).map(({ role, points }) => ({
+      kind: role === "shoreline" ? "coast" : "river",
+      points: points.map(({ x, y }) => ({ x, y })),
+    })),
 
     provenance: {
       sourceStage: 140,

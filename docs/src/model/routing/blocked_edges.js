@@ -63,7 +63,8 @@ export function buildRoadWaterIndex(
   wet,
   plaza,
   blocked,
-  waterOnly
+  waterOnly,
+  expectedComponents
 ) {
   if (wet.has(plaza)) {
     throw new Error(
@@ -121,7 +122,7 @@ export function buildRoadWaterIndex(
   }
 
   const expected =
-    edges.some(river) ? 2 : 1;
+    expectedComponents ?? (edges.some(river) ? 2 : 1);
 
   if (count !== expected) {
     throw new Error(

@@ -1,5 +1,6 @@
 // docs/src/model/water_on_mesh/build.js
 
+import { riverPaths } from "./paths.js";
 import { polylineLengthSq } from "./util.js";
 import {
   routeRiverOnMesh,
@@ -177,21 +178,26 @@ export function buildWaterOnMesh({
     out.riverFit = path.fit;
   }
 
+  return indexWaterEdges(out, p);
+}
+
+export function indexWaterEdges(out, p) {
+  const riverIds = riverPaths(out).flatMap(path => path.edgeIds);
   // Deterministic membership lists.
   const unique = ids =>
     [...new Set(ids)].sort((a, b) => a - b);
 
-  const old = wm.mesh ?? {};
+  const old = out.mesh ?? {};
 
   out.mesh = {
     ...old,
 
-    riverEdgeIds: unique(out.riverEdgeIds),
+    riverEdgeIds: unique(riverIds),
 
     coastEdgeIds: unique(out.shorelineEdgeIds),
 
     waterEdgeIds: unique([
-      ...out.riverEdgeIds,
+      ...riverIds,
       ...out.shorelineEdgeIds,
     ]),
 

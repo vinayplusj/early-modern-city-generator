@@ -22,8 +22,8 @@ Future Plans by Milestone Number
 ### 6 Region partition and extramural classification
 
 * Partition buildable area into regions through seeded growth on face adjacency (multi-source BFS with weights).
-* Add choice for water relationship to be Bay, Lagoon and Tied Island.
-* Explicitly enforce “new town = two adjacent wards.”
+* Add choice for coast relationship to be Foreland (current default), Bay, Lagoon and Tied Island.
+* Explicitly enforce “new town = adjacent wards not on Outer Boundary”
 * Classify and style outside-the-outer-hull regions (farms, woods, plains, slums) as lightweight fills.
 
 ---

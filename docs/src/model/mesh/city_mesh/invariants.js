@@ -4,6 +4,7 @@
 // These checks are intentionally strict and throw on failure.
 // Keep them deterministic and side-effect free.
 
+import { baseWaterKind, riverPaths } from "../../water_on_mesh/paths.js";
 import { assert } from "../../util/assert.js";
 import {
   dist,
@@ -620,6 +621,12 @@ export function assertWaterReferences(
   water
 ) {
   const { kind, mesh } = water;
+  const main = baseWaterKind(kind) === "river";
+  const coastal = kind === "coast" || kind === "river_mouth";
+  assert(main || coastal || kind === "none", "Unsupported water kind");
+  assert(Boolean(water.tributary) === (kind === "confluence"),
+    "Missing or unexpected tributary");
+  const types = new Map();
 
   const wet = new Set();
   const vertices = new Set();
@@ -637,24 +644,10 @@ export function assertWaterReferences(
     );
   }
 
-  function check(type, ids, points, index) {
-    // Validate the relationship between
-    // water type, polyline and traversal.
-
-    assert(
-      kind === type
-        ? ids.length > 0 &&
-          points?.length === ids.length + 1
-        : ids.length === 0 &&
-          points === null,
-
-      "Invalid " + type + " path"
-    );
-
-    assert(
-      matches(index, new Set(ids)),
-      "Stale " + type + " index"
-    );
+  function check(type, ids, points, required) {
+    assert(Array.isArray(ids) && (required ?
+      ids.length > 0 && points?.length === ids.length + 1 :
+      ids.length === 0 && points === null), "Invalid " + type + " path");
 
     for (const [i, id] of ids.entries()) {
       const e = graph.edges[id];
@@ -712,6 +705,8 @@ export function assertWaterReferences(
         "Wrong endpoints on water edge " + id
       );
 
+      assert(!wet.has(id), "Repeated water edge " + id);
+      types.set(id, type);
       wet.add(id);
 
       vertices.add(e.a);
@@ -719,72 +714,56 @@ export function assertWaterReferences(
     }
   }
 
-  check(
-    "river",
-    water.riverEdgeIds,
-    water.riverOnMesh,
-    mesh.riverEdgeIds
-  );
+  check("river", water.riverEdgeIds, water.riverOnMesh, main);
+  if (water.tributary) {
+    check("river", water.tributary.edgeIds, water.tributary.points, true);
+  }
+  const rivers = new Set(wet);
+  check("coast", water.shorelineEdgeIds, water.shorelineOnMesh, coastal);
+  assert(matches(mesh.riverEdgeIds, rivers), "Stale river index");
+  assert(matches(mesh.coastEdgeIds, new Set(water.shorelineEdgeIds)), "Stale coast index");
 
-  check(
-    "coast",
-    water.shorelineEdgeIds,
-    water.shorelineOnMesh,
-    mesh.coastEdgeIds
-  );
-  // Milestone 4.8D.
-  // A river must be a simple interior path.
-
-  if (kind === "river") {
-    const path = water.riverVertexIds;
-
-    const rim = new Set(
-      cityMesh.boundaryLoops[0].vertexIds
-    );
-
-    assert(
-      path.length === water.riverEdgeIds.length + 1 &&
-
-      new Set(path).size === path.length,
-
-      "River repeats a vertex"
-    );
-
-    for (const [i, v] of path.entries()) {
-      const endpoint =
-        i === 0 ||
-        i === path.length - 1;
-
-      assert(
-        rim.has(v) === endpoint &&
-
-        cityMesh.vertices[v] &&
-
-        dist(
-          cityMesh.vertices[v],
-          water.riverOnMesh[i]
-        ) <= POINT_EPS,
-
-        "Invalid river vertex " + v
-      );
-
+  const rim = new Set(cityMesh.boundaryLoops[0].vertexIds);
+  const trunk = new Set(water.riverVertexIds);
+  for (const [branch, path] of riverPaths(water).entries()) {
+    const ids = path.vertexIds;
+    assert(ids.length === path.edgeIds.length + 1 && new Set(ids).size === ids.length,
+      "Invalid river vertex count or repeated vertex");
+    for (const [i, v] of ids.entries()) {
+      // The tributary has a single rim source and ends inside the city mesh.
+      const onRim = i === 0 || (!branch && i === ids.length - 1);
+      assert(rim.has(v) === onRim && cityMesh.vertices[v] &&
+        dist(cityMesh.vertices[v], path.points[i]) <= POINT_EPS,
+        "Invalid river vertex " + v);
+      if (branch) {
+        assert(trunk.has(v) === (i === ids.length - 1),
+          "Tributary must touch the main channel exactly once");
+      }
       if (i === 0) continue;
-
-      const id = water.riverEdgeIds[i - 1];
-
-      const e = graph.edges[id];
-
-      const u = path[i - 1];
-
-      assert(
-        cityMesh.edgeToHalfEdges[id].length === 2 &&
-
-        e.a === Math.min(u, v) &&
-        e.b === Math.max(u, v),
-
-        "Invalid interior river edge " + id
-      );
+      const id = path.edgeIds[i - 1], e = graph.edges[id], u = ids[i - 1];
+      assert(cityMesh.edgeToHalfEdges[id].length === 2 &&
+        e.a === Math.min(u, v) && e.b === Math.max(u, v),
+        "Invalid interior river edge " + id);
     }
+  }
+
+  if (kind === "confluence") {
+    const v = water.junctionVertexId;
+    assert(v === water.tributary.vertexIds.at(-1) && v !== water.dockVertexId &&
+      graph.adj[v].filter(e => rivers.has(e.edgeId)).length === 3,
+      "Invalid three-way river junction");
+  }
+  if (kind === "river_mouth") {
+    const outlet = water.mouthVertexId;
+    const contacts = new Set();
+    for (const id of water.shorelineEdgeIds) {
+      const { a, b } = graph.edges[id];
+      if (trunk.has(a)) contacts.add(a);
+      if (trunk.has(b)) contacts.add(b);
+    }
+    assert(outlet === water.riverVertexIds.at(-1) && contacts.size === 1 &&
+      contacts.has(outlet) && graph.adj[outlet].filter(e => types.get(e.edgeId) === "coast").length === 2,
+      "River must end between two shoreline edges at one mouth");
   }
   // Validate the union of water edges.
 
@@ -815,7 +794,7 @@ export function assertWaterReferences(
 
       (
         !wet.has(e.id) ||
-        e.flags.waterKind === kind
+        e.flags.waterKind === types.get(e.id)
       ),
 
       "Invalid water flag or disabled edge " + e.id
