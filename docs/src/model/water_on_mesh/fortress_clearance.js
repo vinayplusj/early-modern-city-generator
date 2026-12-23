@@ -275,6 +275,8 @@ export function runFortressWaterStage({
     }
   }
 
+  if (kind === "river") water = completeRiver(ctx, water, safe);
+
   water.moatEdgeIds = sharedMoatEdges(
     water,
     s.moatworks
@@ -285,18 +287,13 @@ export function runFortressWaterStage({
       ? water.riverOnMesh
       : water.shorelineOnMesh;
 
-  if (
-    !path ||
-    path.length < 2 ||
-
-    path.some(
-      (p, i) =>
-        i && !safe(path[i - 1], p)
-    )
-  ) {
-    throw Error(
-      "[111] " + kind + " bank intersects fortress"
-    );
+  const paths = waterPaths(water);
+  const safeCoast = water.shorelineOnMesh ? wallGuard(s.warp, "coast") : null;
+  for (const { role, points } of paths) {
+    const clear = role === "shoreline" ? safeCoast : safe;
+    if (points.length < 2 || points.some((p, i) => i && !clear(points[i - 1], p))) {
+      throw Error("[111] " + role + " bank intersects fortress");
+    }
   }
 
   const mesh = s.routingMesh;
@@ -314,26 +311,28 @@ export function runFortressWaterStage({
 
   water.bankWidth = BANK_WIDTH[kind];
 
-  water.shoreline = path;
+  water.shoreline = water.shorelineOnMesh ?? path;
 
   if (kind === "river") {
     water.river = {
       ...water.river,
       polyline: path,
     };
-  } else {
+  }
+  if (water.shorelineOnMesh) {
+    const coast = water.shorelineOnMesh;
     // Extend the sea outwards from the shoreline.
 
     const { x, y } = s.anchors.centre;
 
-    const far = path
+    const far = coast
       .map(p => ({
         x: 2 * p.x - x,
         y: 2 * p.y - y,
       }))
       .reverse();
 
-    const polygon = path.concat(far);
+    const polygon = coast.concat(far);
 
     if (
       pointInPolyOrOn(
@@ -343,7 +342,7 @@ export function runFortressWaterStage({
 
       polygon.some(
         (p, i) =>
-          !safe(
+          !safeCoast(
             p,
             polygon[(i + 1) % polygon.length]
           )
@@ -359,8 +358,32 @@ export function runFortressWaterStage({
       polygon,
     };
 
-    mesh.coastGeometry.bankPoint =
-      water.bankPoint;
+    if (water.kind === "river_mouth") {
+      const mouth = mesh.graph.nodes[water.mouthVertexId];
+      const geometry = {
+        kind: "coast_curve",
+        source: "outerBoundary_seaward_segment",
+        fitMode: "outer_boundary_neighbour_curve",
+        curve: coast,
+        bankPoint: { x: mouth.x, y: mouth.y },
+        boundaryEdgeIds: water.shorelineEdgeIds.slice(),
+        diagnostics: {
+          attempted: true,
+          accepted: true,
+          neighboursOuterBoundary: true,
+          curveLiesOnOuterBoundary: true,
+          intersectsOuterBoundaryAsPolygon: false,
+          isPolygon: false,
+          seedSource: "mouthVertexId",
+          curvePointCount: coast.length,
+          outerBoundaryPointCount: s.outerBoundary.length,
+        },
+      };
+      s.coastGeometry = s.hullModel.coastGeometry = mesh.coastGeometry = geometry;
+      water.shorelineWidth = BANK_WIDTH.coast;
+    } else {
+      mesh.coastGeometry.bankPoint = water.bankPoint;
+    }
   }
 
   // Refresh water classifications in both graphs.
@@ -446,9 +469,9 @@ export function runFortressWaterStage({
 
   debug.fortressWater = {
     ok: true,
-    kind,
+    kind: water.kind,
     bankWidth: water.bankWidth,
-    segments: path.length - 1,
+    segments: paths.reduce((n, p) => n + p.edgeIds.length, 0),
   };
 }
 
@@ -460,11 +483,7 @@ function sharedMoatEdges(
 ) {
   const shared = [];
 
-  if (water.kind !== "river") {
-    return shared;
-  }
-
-  const line = water.riverOnMesh;
+  if (!water.riverOnMesh) return shared;
 
   const radius = BANK_WIDTH.river / 2;
 
@@ -472,32 +491,17 @@ function sharedMoatEdges(
     pointInPolyOrOn(p, ditchOuter) &&
     !pointInPolyOrOn(p, ditchInner);
 
-  for (
-    const [i, id] of water.riverEdgeIds.entries()
-  ) {
-    const a = line[i];
-
-    const b = line[i + 1];
-
-    if (
-      inMoat(a) ||
-      inMoat(b) ||
-
-      [ditchOuter, ditchInner].some(
-        ring =>
-          ring.some(
-            (p, j) =>
-              withinDistance(
-                a,
-                b,
-                p,
-                ring[(j + 1) % ring.length],
-                radius
-              )
-          )
-      )
-    ) {
-      shared.push(id);
+  for (const { edgeIds, points } of riverPaths(water)) {
+    for (const [i, id] of edgeIds.entries()) {
+      const a = points[i], b = points[i + 1];
+      if (inMoat(a) || inMoat(b) ||
+          [ditchOuter, ditchInner].some(ring =>
+            ring.some((p, j) => withinDistance(
+              a, b, p, ring[(j + 1) % ring.length], radius
+            ))
+          )) {
+        shared.push(id);
+      }
     }
   }
 
