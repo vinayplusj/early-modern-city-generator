@@ -286,7 +286,10 @@ if (mode === "plan") {
 
 const input = {
   plan: base.growthPlan,
-
+  protectedCells:
+    base.coreSet.outerIdsForHull.map(
+      id => base.wards[id]
+    ),
   seeds: base.wardSeeds,
 
   dock: base.anchors.docks,
