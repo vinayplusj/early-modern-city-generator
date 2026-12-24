@@ -7,7 +7,6 @@
 import { mulberry32 } from "../rng/mulberry32.js";
 import { rngFork } from "../rng/rng_fork.js";
 import { assembleModel } from "../assemble_model.js";
-import { PIPELINE_STAGES } from "./stage_registry.js";
 import { isPoint } from "../../geom/primitives.js";
 import { PIPELINE_STAGES, SPLIT_STAGES } from "./stage_registry.js";
 
