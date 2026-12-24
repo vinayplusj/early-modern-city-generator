@@ -5,8 +5,8 @@ import { rngFork } from "./rng/rng_fork.js";
 import { signedArea, areaAbs, centroid, pointInPoly, pointSegmentDistance } from "../geom/poly.js";
 import { dist } from "../geom/primitives.js";
 import { indexWaterEdges } from "./water_on_mesh/build.js";
-import { generateWorldWater } from "./geography/world_water.js";
-import { warpWorldWater, auditWorldWaterClearance } from "./geography/warp_water.js";
+import { generateWorldWater } from "./terrain/world_water.js";
+import { warpWorldWater, auditWorldWaterClearance } from "./terrain/warp_water.js";
 
 const EPS = 1e-7;
 const key = p => Math.round(p.x/EPS)+":"+Math.round(p.y/EPS);
