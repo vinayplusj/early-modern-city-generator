@@ -23,7 +23,7 @@ function edgeKinds({ envelope, regions, kinds }) {
   });
 }
 
-export function buildLandscape(model, ctx) {
+export function buildLandscape(model, ctx, projection) {
   const { biomes, countryside, water } = model;
   const centre = model.anchors.centre;
   // main.js uses a positive uniform scale and translation.
@@ -73,7 +73,8 @@ export function buildLandscape(model, ctx) {
   for (const road of countryside.roads) {
     const tip = road.path.at(-1), id = roads.nodes.length;
     roads.nodes.push({...tip, id}, {...outward(tip), id: id + 1});
-    roads.edges.push({a: id, b: id + 1, kind: road.kind});
+    roads.edges.push({a: id, b: id + 1, kind: road.kind,
+      path: projection?.line([tip,outward(tip)])});
   }
   const detail = Math.max(1, Math.ceil(Math.sqrt((right-left)*(bottom-top)) / 3600));
   return { coast, roads, biomes: {
