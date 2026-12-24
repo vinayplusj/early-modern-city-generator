@@ -65,7 +65,7 @@ const WARP_FORT = {
 // ---------------- Build / version stamp ----------------
 // Update this string when you make meaningful changes.
 export const GENERATOR_BUILD = {
-  version: "5.11",
+  version: "5.12",
   buildDate: "2026-12-23",
   commit: "manual",
 };
@@ -178,14 +178,31 @@ function checkGrowth(a, b) {
   }
 }
 
-// Finish the countryside only after the growth checks select a city.
-// A field calculation cannot trigger a fallback to a different city.
+// Try fewer outer seeds first. Keep the same seed and fortress settings.
 export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site = {}) {
-  const city = generateCity(seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site);
-  const agriculture = buildFieldLayout(city, seed);
-  const model = withBiome({ ...city, seed, agriculture }, site?.biome);
-  const countryside = buildCountryside(model);
-  return { ...model, countryside };
+  let failure;
+  for (const [spiral, boundary, radius] of [
+    [36,10,0.86], [37,9,0.85], [34,10,0.88], [38,9,0.84], [35,11,0.89],
+    [32,9,0.83], [34,8,0.87], [33,10,0.82], [31,9,0.88],
+  ]) {
+    try {
+      const compact = {spiral, boundary, radius};
+      const city = generateCity(seed, bastionDensity, bastionTargetN,
+        gateCount, gateDensity, site, compact);
+      if (!city.debug.invariants.ok || !city.debug.bridges.ok ||
+          !city.debug.fortressWater.ok || !city.mesh.waterAudit.ok ||
+          !city.mesh.geometryAudit.ok) throw Error("Invalid compact layout");
+      const agriculture = buildFieldLayout(city, seed);
+      const model = withBiome({ ...city, seed, agriculture }, site?.biome);
+      const countryside = buildCountryside(model);
+      if (countryside.blocked.length) throw Error("Blocked exterior road");
+      return { ...model, countryside, compact };
+    } catch (error) {
+      if (error.constructor !== Error) throw error;
+      failure = error;
+    }
+  }
+  throw failure;
 }
 
 // A change of biome reuses the entire city and its fixed field layout.
@@ -205,7 +222,8 @@ function generateCity(
   bastionTargetN,
   gateCount,
   gateDensity,
-  site = {}
+  site,
+  compact
 ) {
   const width = MODEL_SPACE.width;
   const height = MODEL_SPACE.height;
@@ -220,6 +238,7 @@ function generateCity(
     h: height,
     site: { water: waterKind, hasDock, bridges: site?.bridges !== false },
     params: {
+      compact,
       bastions: bastionTargetN,          // keep existing stages working
       gates: gateCount,                  // numeric fallback (backward compatible)
     

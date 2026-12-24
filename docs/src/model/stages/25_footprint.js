@@ -283,7 +283,7 @@ export function runFootprintStage({ ctx, cx, cy, baseR, seed = null } = {}) {
     rng,
     cx,
     cy,
-    baseR,
+    baseR * (ctx.params.compact?.radius ?? 0.86),
     corridorIntent,
     {
       stretchStrength: stretch.stretchStrength,
