@@ -146,6 +146,17 @@ function choose(sites, obs, starts, connected, bridges) {
   return best;
 }
 
+// Keep the transport layer distinct from face ownership and dry adjacency.
+export function reserveBridgeSites({ctx}) {
+  const s=ctx.state;
+  const layer=s.routingMesh.cityMesh.transport={candidates:[],bridges:[]};
+  if (!ctx.site.bridges || !s.waterModel.riverEdgeIds.length) return;
+  const m={mesh:s.routingMesh,wards:s.wards.wardsWithRoles,water:s.waterModel,
+    wall:s.warp.wallForDraw,wallCurtain:s.warp.wallCurtainForDraw,
+    ditchOuter:s.moatworks.ditchOuter,ravelins:[],roadGraph:{edges:[],nodes:[]}};
+  layer.candidates=crossings(m,obstacles(m));
+}
+
 export function buildBridgeNetwork(m) {
   const banks = m.mesh.wardBoundaries;
   const home = banks.wards[m.coreSet.citadelWardId].componentId;
@@ -160,7 +171,9 @@ export function buildBridgeNetwork(m) {
   });
   if (banks.components.length === 1) return finish();
   const obs = obstacles(m);
-  const sites = crossings(m, obs);
+  const reserved=m.mesh.cityMesh.transport?.candidates;
+  const available=reserved && new Set(reserved.map(s=>s.edgeId));
+  const sites = crossings(m, obs).filter(s=>!available || available.has(s.edgeId));
   const starts = nodes.filter(p => p.kind === "junction" &&
     !obs.insideFort(p) && clear(p, p, obs.water, 1.5) && clear(p, p, obs.walls, 2));
   function node(p, kind) {
