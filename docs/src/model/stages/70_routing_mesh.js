@@ -140,7 +140,6 @@ export function runRoutingMeshStage({
   if (ctx.params.splitWards) {
     ({waterModel,coastGeometry}=bindFixed(ctx,graph,waterModel));
   } else for (const dock of dockPlans(
-  for (const dock of dockPlans(
     ctx,
     graph,
     cityMesh,
