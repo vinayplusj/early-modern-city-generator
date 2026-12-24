@@ -3,13 +3,13 @@ import { rngFork } from "../../model/rng/rng_fork.js";
 import { drawGround } from "./agriculture.js";
 
 export const BIOME_COLOURS = Object.freeze({
-  broadleaf_forest: "#8eaf73",
-  coniferous_forest: "#71947b",
-  grassland: "#c7d68e",
-  wetland: "#96c1ae",
-  mountain: "#b6aca0",
-  desert: "#edcd8d",
-  tundra: "#c9d2ca",
+  broadleaf_forest: "#5e992e",
+  coniferous_forest: "#408052",
+  grassland: "#adcc3d",
+  wetland: "#59b38a",
+  mountain: "#b39a7d",
+  desert: "#ffdd99",
+  tundra: "#e6ffe8",
 });
 
 function shape(ctx, fill, points) {
