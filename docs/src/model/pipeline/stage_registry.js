@@ -852,12 +852,17 @@ export const SPLIT_STAGES = [
 
   {id:25, name:"innerCity", run:prepareInner},
 
-  {id:29, name:"naturalWater",
-   run:prepareNaturalWater},
-
-  {id:30, name:"fixedBanks", run:prepareWater},
-
-  {id:50, name:"outerCells", run:outerWards},
+  {id: 29, name: "naturalWater",
+   run: prepareNaturalWater},
+  
+  {id: 30, name: "fixedBanks",
+   run: prepareWater},
+  
+  {id: 31, name: "naturalLandComponents",
+   run: prepareNaturalLandComponents},
+  
+  {id: 50, name: "outerCells",
+   run: outerWards},
 
   ...PIPELINE_STAGES.filter(
     item => item.id >= 60 && item.id <= 111
