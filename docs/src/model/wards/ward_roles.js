@@ -125,6 +125,7 @@ export function assignWardRoles({
   fields,
   fieldsMeta,
   meshAccess,
+  innerOnly = false,
  }) {
   const p = normaliseParams(params);
 
@@ -314,6 +315,43 @@ export function assignWardRoles({
   // Now that innerIdxs is final, assign inner roles and compute innerWards.
   const innerWards = innerIdxs.map((i) => wardsCopy[i]).filter(Boolean);
   for (const w of innerWards) setRole(wardsCopy, w.id, "inner");
+
+   if (innerOnly) {
+    const source = [...new Set(fortHulls.outerIdsForHull)].sort((a,b) => a-b);
+    const byId = new Map(wardsCopy.map(w => [w.id, w]));
+    const ids = new Map(source.map((id, i) => [id, i]));
+    function remap(id) {
+      if (!ids.has(id)) throw new Error("Missing protected ward " + id);
+      return ids.get(id);
+    }
+    const cells = source.map((sourceId, id) => {
+      const w = byId.get(sourceId);
+      const role = ["plaza", "citadel", "inner"].includes(w.role) ? w.role : "fortress_ring";
+      return { ...w, sourceId, id, role };
+    });
+    const hulls = {};
+    for (const key of ["coreIds", "ring1Ids", "coreIdsForHull",
+                       "ring1IdsForHull", "outerIdsForHull"]) {
+      hulls[key] = fortHulls[key].map(remap);
+    }
+    for (const [name, members] of [
+      ["innerHull", hulls.coreIdsForHull], ["outerHull", hulls.outerIdsForHull]
+    ]) {
+      const hull = buildDistrictLoopsFromWards(cells, members);
+      if (!hull.outerLoop || hull.loops.length !== 1 || hull.holeCount) {
+        throw new Error("Invalid protected loop " + name);
+      }
+      hull._memberIdsForHull = members.slice();
+      hulls[name] = hull;
+    }
+    return {
+      wards: cells, fortHulls: hulls,
+      indices: {
+        plaza: remap(plazaWard.id), citadel: remap(citadelId),
+        inner: innerWards.map(w => remap(w.id)), outside: []
+      }
+    };
+  }
 
   // Optional: export to debug (recommended).
   if (typeof window !== "undefined") {
