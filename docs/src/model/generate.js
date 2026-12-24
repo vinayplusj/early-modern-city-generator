@@ -182,8 +182,8 @@ function checkGrowth(a, b) {
 export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site = {}) {
   let failure;
   for (const [spiral, boundary, radius] of [
-    [36,10,0.86], [37,9,0.85], [34,10,0.88], [38,9,0.84], [35,11,0.89],
-    [32,9,0.83], [34,8,0.87], [33,10,0.82], [31,9,0.88],
+    [26,10,0.86], [27,9,0.85], [24,10,0.88], [28,9,0.84], [25,11,0.89],
+    [22,9,0.83], [24,8,0.87], [23,10,0.82], [21,9,0.88],
   ]) {
     try {
       const compact = {spiral, boundary, radius};
