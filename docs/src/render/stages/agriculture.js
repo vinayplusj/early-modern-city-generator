@@ -2,46 +2,6 @@
 // the parcels and row directions. Rendering consumes no random numbers.
 import { drawPoly } from "../helpers/draw.js";
 
-const PALETTE = {
-  cropland: ["#dabc76", "#e3cb8f", "#d0a46c"],
-  orchard: ["#adc18a", "#b9c68f", "#a7b884"],
-  pasture: ["#c8d4a6", "#bdc798", "#cbd098"],
-};
-
-// Grazing land follows the local terrain. Fences still mark every plot.
-const GRAZING = {
-  tundra: ["#b6c4b1", "#c5cdb5", "#b9c2b4"],
-  desert: ["#d4bc84", "#cebb87", "#dcc78e"],
-  mountain: ["#adb68e", "#c1c399", "#b4bc9c"],
-};
-
-function furrows(ctx, radius) {
-  ctx.lineWidth = 1.2;
-  ctx.strokeStyle = "rgba(132, 82, 31, 0.36)";
-  ctx.beginPath();
-  for (let i = -radius; i <= radius; i += 5) {
-    ctx.moveTo(-radius, i);
-    ctx.lineTo(radius, i);
-  }
-  ctx.stroke();
-}
-
-function orchard(ctx, radius) {
-  for (const [offset, colour] of [[1.3, "#89975f"], [0, "#527349"]]) {
-    ctx.fillStyle = colour;
-    ctx.beginPath();
-    const rows = Math.ceil(radius / 9);
-    for (let row = -rows; row <= rows; row++) {
-      for (let col = -rows; col <= rows; col++) {
-        const x = 9*col + (row%2)*4.5, y = 9*row + offset;
-        ctx.moveTo(x+2.15, y);
-        ctx.arc(x, y, 2.15, 0, Math.PI*2);
-      }
-    }
-    ctx.fill();
-  }
-}
-
 // The envelope includes the coast for framing. Clip the neutral ground
 // to the land side of the exact sea polygon before painting the fields.
 export function drawGround(ctx, belt, water, projection) {
