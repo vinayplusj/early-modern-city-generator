@@ -148,14 +148,8 @@ export function runHullModelStage({ ctx, cx, cy }) {
     ctx.state.citadel = citadelFit.poly;
   }
 
-   // The inner pass precedes the routing mesh.
-  const coastGeometry = ctx.state.routingMesh?.coastGeometry ?? null;
-  
-  // Coast geometry was established and bound
-  // to the final CityMesh during Stage 70.
-
-  const coastGeometry =
-    ctx.state.routingMesh.coastGeometry;
+// The inner pass precedes the routing mesh.
+const coastGeometry = ctx.state.routingMesh?.coastGeometry ?? null;
 
   const hullModel = {
     coreSet,
