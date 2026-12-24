@@ -73,8 +73,8 @@ export function runWarpFieldStage({
 
   if (ctx.state?.routingMesh?.waterAudit?.ok !== true) {
     throw new Error("[110] The indexed water audit must pass before fortress warp");
-  }
-// Keep behaviour: generator stores warp config on ctx.params.warpFort.
+  }	
+  // Keep behaviour: generator stores warp config on ctx.params.warpFort.
   ctx.params.warpFort = warpFortParams;
   const bastionSoft = (ctx.params && ctx.params.bastionSoft) ? ctx.params.bastionSoft : null;
   const targetN = bastionSoft && Number.isFinite(bastionSoft.targetN) ? Math.max(0, bastionSoft.targetN | 0) : null;

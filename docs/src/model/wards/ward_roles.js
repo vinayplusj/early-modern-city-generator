@@ -316,7 +316,7 @@ export function assignWardRoles({
   const innerWards = innerIdxs.map((i) => wardsCopy[i]).filter(Boolean);
   for (const w of innerWards) setRole(wardsCopy, w.id, "inner");
 
-   if (innerOnly) {
+  if (innerOnly) {
     const source = [...new Set(fortHulls.outerIdsForHull)].sort((a,b) => a-b);
     const byId = new Map(wardsCopy.map(w => [w.id, w]));
     const ids = new Map(source.map((id, i) => [id, i]));
@@ -353,7 +353,7 @@ export function assignWardRoles({
     };
   }
 
-  // Optional: export to debug (recommended).
+ // Optional: export to debug (recommended).
   if (typeof window !== "undefined") {
     window.__wardDebug = window.__wardDebug || {};
     window.__wardDebug.last = window.__wardDebug.last || {};
