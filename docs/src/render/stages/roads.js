@@ -54,6 +54,11 @@ export function drawRoadGraph(ctx, { roadGraph }) {
 
   const nodeById = new Map(roadGraph.nodes.map((n) => [n.id, n]));
 
+  function traceEdge(path) {
+    ctx.moveTo(path[0].x, path[0].y);
+    for (const p of path.slice(1)) ctx.lineTo(p.x, p.y);
+  }
+
   // Secondary first
   ctx.save();
   ctx.globalAlpha = 0.85;
@@ -69,8 +74,7 @@ export function drawRoadGraph(ctx, { roadGraph }) {
 
   ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
+    traceEdge(e.path ?? [a,b]);
     ctx.stroke();
   }
   ctx.restore();
@@ -90,8 +94,7 @@ export function drawRoadGraph(ctx, { roadGraph }) {
 
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
+    traceEdge(e.path ?? [a,b]);
     ctx.stroke();
   }
   ctx.restore();
