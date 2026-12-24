@@ -51,12 +51,12 @@ function classifier(seed, mode, water, corridors, centre) {
 export function buildBiomes(city, agriculture, seed, selection = "auto") {
   const mode = biomeMode(selection);
   const centre = city.anchors.centre;
-  const rim = city.outerBoundary;
+
   const edge = agriculture.envelope;
 
   // Extend copies, leaving the original field and road reservations intact.
   const corridors = agriculture.corridors.map(c => ({
-    ...c, end: add(c.start, mul(normalize(sub(c.end, c.start)), 320)),
+    ...c, end: add(c.start, mul(normalize(sub(c.end, c.start)), dist(c.start, c.end) + 180)),
   }));
   const {strips, dry} = exclusions(city, corridors);
   const classify = classifier(seed, mode, city.water, corridors, centre);
@@ -65,9 +65,7 @@ export function buildBiomes(city, agriculture, seed, selection = "auto") {
   for (const [i, p] of edge.entries()) {
     const axis = normalize(sub(p, centre));
     const advance = n => add(p, mul(axis,n));
-    // Stage 111 bounds the sea at twice the radius of each shore vertex.
-    const room = 1.96*dist(rim[i], centre) - dist(p, centre);
-    const depth = Math.min(room, 94 + 55*random());
+    const depth = 94 + 55*random();
     inner.push(advance(1.5));
     middle.push(advance(depth*(0.32 + 0.36*random())));
     envelope.push(advance(depth));
