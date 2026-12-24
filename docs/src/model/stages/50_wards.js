@@ -7,7 +7,7 @@ import { assignWardRoles } from "../wards/ward_roles.js";
 
 const DEFAULT_WARDS_PARAMS = Object.freeze({
   // Spiral seeds (core density).
-  seedCount: 30,
+  seedCount: 20,
 
   spiralScale: 0,           // filled at runtime from baseR
   jitterRadius: 0,          // filled at runtime from baseR
