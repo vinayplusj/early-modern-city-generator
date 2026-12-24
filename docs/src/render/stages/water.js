@@ -14,7 +14,7 @@ function stroke(ctx, points, colour, width, alpha = 1) {
   ctx.stroke();
 }
 
-export function drawWater(ctx, { water, layer, shore }) {
+export function drawWater(ctx, { water, layer, shore, projection, geometry }) {
   if (!water || water.kind === "none") return;
   const coast = layer ? layer === "shoreline" : water.kind === "coast";
   const path = coast ? water.shorelineOnMesh : water.riverOnMesh;
@@ -35,7 +35,7 @@ export function drawWater(ctx, { water, layer, shore }) {
     const wash = ctx.createRadialGradient(mouth.x, mouth.y, 0, mouth.x, mouth.y, radius);
     wash.addColorStop(0, "#337EAB");
     wash.addColorStop(1, "rgba(51,126,171,0)");
-    trace(ctx, water.coast.polygon);
+    trace(ctx, projection ? projection.ring(water.coast.polygon) : water.coast.polygon);
     ctx.closePath();
     ctx.fillStyle = wash;
     ctx.fill();
@@ -43,14 +43,14 @@ export function drawWater(ctx, { water, layer, shore }) {
 
   const bankWidth = coast ? water.shorelineWidth ?? 22 : water.bankWidth ?? 12;
   const bank = "#71AFCC", stream = "#337EAB";
-  const display = coast && shore ? shore : path;
+  const display = coast ? shore ?? path : geometry?.river ?? path;
   stroke(ctx, display, bank, bankWidth, 0.45);
   if (!coast && water.tributary) {
     const join = water.riverVertexIds.indexOf(water.junctionVertexId);
-    stroke(ctx, water.tributary.points, bank, 10, 0.45);
-    stroke(ctx, water.tributary.points, stream, 4);
-    stroke(ctx, path.slice(0, join + 1), stream, 5);
-    stroke(ctx, path.slice(join), stream, 7);
+    stroke(ctx, geometry?.tributary ?? water.tributary.points, bank, 10, 0.45);
+    stroke(ctx, geometry?.tributary ?? water.tributary.points, stream, 4);
+    stroke(ctx, geometry?.upstream ?? path.slice(0, join + 1), stream, 5);
+    stroke(ctx, geometry?.downstream ?? path.slice(join), stream, 7);
   } else {
     stroke(ctx, display, stream, coast ? 8 : 5);
   }
