@@ -27,6 +27,8 @@ import {
   runDocksStage,
 } from "../stages/130_docks.js";
 
+import {reserveBridgeSites} from "../roads/bridges.js";
+import {prepareInner,prepareWater,outerWards} from "../split_wards.js";
 import {
   runFortressWaterStage,
 } from "../water_on_mesh/fortress_clearance.js";
@@ -826,4 +828,15 @@ export const PIPELINE_STAGES = [
       });
     },
   },
+];
+
+const stage = id => PIPELINE_STAGES.find(item => item.id === id);
+export const SPLIT_STAGES = [
+  stage(5),stage(10),stage(20),
+  {id:25,name:"innerCity",run:prepareInner},
+  {id:30,name:"fixedBanks",run:prepareWater},
+  {id:50,name:"outerCells",run:outerWards},
+  ...PIPELINE_STAGES.filter(item=>item.id>=60 && item.id<=111),
+  {id:111.5,name:"bridgeCandidates",run:reserveBridgeSites},
+  ...PIPELINE_STAGES.filter(item=>item.id>111)
 ];
