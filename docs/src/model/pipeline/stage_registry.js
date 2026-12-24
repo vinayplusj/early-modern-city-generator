@@ -837,23 +837,36 @@ export const PIPELINE_STAGES = [
   },
 ];
 
-const stage = id => PIPELINE_STAGES.find(item => item.id === id);
+const stage = id =>
+  PIPELINE_STAGES.find(item => item.id === id);
+
 export const SPLIT_STAGES = [
   stage(5),
   stage(10),
   stage(20),
-{id:21, name:"innerSeeds", run:prepareInnerSeeds},
 
-{id:22, name:"preliminaryWater",
- run:preparePreliminaryWater},
+  {id:21, name:"innerSeeds", run:prepareInnerSeeds},
 
-{id:25, name:"innerCity", run:prepareInner},
+  {id:22, name:"preliminaryWater",
+   run:preparePreliminaryWater},
 
-{id:29, name:"naturalWater",
- run:prepareNaturalWater},
+  {id:25, name:"innerCity", run:prepareInner},
 
-{id:30, name:"fixedBanks", run:prepareWater},
+  {id:29, name:"naturalWater",
+   run:prepareNaturalWater},
 
-{id:50, name:"outerCells", run:outerWards},
+  {id:30, name:"fixedBanks", run:prepareWater},
+
+  {id:50, name:"outerCells", run:outerWards},
+
+  ...PIPELINE_STAGES.filter(
+    item => item.id >= 60 && item.id <= 111
+  ),
+
+  {id:111.5, name:"bridgeCandidates",
+   run:reserveBridgeSites},
+
+  ...PIPELINE_STAGES.filter(
+    item => item.id > 111
   )
 ];
