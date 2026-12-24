@@ -17,6 +17,7 @@
 import { drawPoly } from "./helpers/draw.js";
 import { drawBackground } from "./stages/background.js";
 import { drawBiomes } from "./stages/biomes.js";
+import { buildLandscape } from "./stages/landscape.js";
 import { drawAgriculture } from "./stages/agriculture.js";
 import { drawWater } from "./stages/water.js";
 import { drawFootprintAndDebugOverlays } from "./stages/footprint_debug.js";
@@ -147,25 +148,20 @@ export function render(ctx, model) {
   const primaryGate = A.primaryGate || null;
 
   drawBackground(ctx);
-  // One clip for both belts. The old radial sea polygon is still used
-  // for mesh validation. Applying it again here would leave two wedges.
-  const coast = model.countryside?.coast;
+  const view = buildLandscape(model, ctx);
   ctx.save();
-  if (coast) {
-    drawPoly(ctx, coast.land);
+  if (view.coast) {
+    drawPoly(ctx, view.coast.land);
     ctx.clip();
-    ctx.fillStyle = "#dfd5ad";
-    ctx.fill();
   }
-  const ground = { ...water, coast: coast ? null : water.coast,
-    outerBanks: model.countryside?.banks };
-  drawBiomes(ctx, model.biomes, ground);
+  const ground = { ...water, coast: null, outerBanks: model.countryside.banks };
+  drawBiomes(ctx, view.biomes, ground);
   drawAgriculture(ctx, model.agriculture, ground);
+  drawRoadGraph(ctx, { roadGraph: view.roads });
   ctx.restore();
-  if (water?.shorelineOnMesh) {
-    drawWater(ctx, { water, layer: "shoreline", shore: coast?.line });
+  if (view.coast) {
+    drawWater(ctx, { water, layer: "shoreline", shore: view.coast.line });
   }
-
   drawFootprintAndDebugOverlays(ctx, {
     footprint,
     outerBoundary,

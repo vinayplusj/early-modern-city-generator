@@ -3,71 +3,139 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Early Modern Fantasy City Generator (Milestone 5.9)</title>
+  <title>Early Modern Fantasy City Generator (Milestone 5.11)</title>
   <style>
-    body { margin: 0; display: flex; flex-direction: column; height: 100dvh; font-family: Tahoma, NotoSans, Verdana, Source Sans Pro, system-ui, -apple-system; background: #111; color: #eee; }
-    header { display: flex; gap: 12px; align-items: center; padding: 12px 14px; background: #1a1a1a; position: sticky; top: 0; }
-    button, input, select { background: #222; color: #eee; border: 1px solid #333; padding: 8px 10px; border-radius: 8px; }
-    button { cursor: pointer; }
-    button:hover { background: #262626; }
-    .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-    canvas { display: block; width: 100%; flex: 1; min-height: 200px; }
-    #biomeLegend { display: flex; gap: 8px 18px; flex-wrap: wrap; justify-content: center; background: #1a1a1a; padding: 9px 14px; font-size: 13px; }
-    #biomeLegend strong { color: #e8dab2; font-weight: 500; }
-    #biomeLegend span { display: inline-flex; align-items: center; gap: 7px; }
-    #biomeLegend span::before { content: ""; width: 14px; height: 11px; border-radius: 2px; background: var(--swatch); }
-    .label { opacity: 0.9; font-size: 14px; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; overflow: hidden; color: #fffdf0; background: #92ad8a;
+      font: 14px/1.3 "Segoe UI", Tahoma, "Noto Sans", "DejaVu Sans", sans-serif;
+    }
+    #c {
+      position: fixed; inset: 0; display: block;
+      width: 100%; height: 100vh; height: 100dvh;
+    }
+    #controls, #biomeLegend {
+      position: fixed; left: 0; right: 0; z-index: 1;
+      background: rgba(18, 33, 32, 0.69);
+      -webkit-backdrop-filter: blur(3px);
+      backdrop-filter: blur(3px);
+      overflow: auto; overscroll-behavior: contain;
+    }
+    #controls {
+      top: 0; max-height: 38vh; max-height: 38dvh;
+      padding: 10px 16px 12px; border-bottom: 1px solid #fff4c54d;
+    }
+    .inputs {
+      display: grid; align-items: end; justify-content: center; gap: 12px;
+      grid-template-columns: minmax(86px, 118px) minmax(88px, 116px)
+        minmax(94px, 122px) minmax(165px, 207px) minmax(150px, 195px)
+        max-content minmax(105px, 130px);
+    }
+    label { font-size: 13px; }
+    .inputs > label { display: grid; gap: 4px; min-width: 0; }
+    button, select, input[type=number] {
+      width: 100%; min-width: 0; height: 35px; border-radius: 6px;
+      border: 1px solid #c7daca75; padding: 0 8px;
+      font: inherit; color: #fffef4; background: #102421b8; color-scheme: dark;
+    }
+    select option { color: #fffef4; background: #172e2b; }
+    .checks { display: grid; gap: 5px; align-self: center; }
+    .checks label { display: grid; grid-template-columns: auto 1fr; gap: 7px; align-items: center; }
+    input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: #f2d58b; }
+    button {
+      background: #f3d693; color: #202d28; border-color: #ffeac4;
+      font-weight: bold; cursor: pointer;
+    }
+    button:hover { background: #ffe7ad; }
+    :focus-visible { outline: 2px solid #ffe5a0; outline-offset: 2px; }
+    #bridgeStatus:not(:empty) {
+      display: block; margin-top: 8px; color: #ffe6ad; text-align: center;
+    }
+    #biomeLegend {
+      bottom: 0; max-height: 22vh; max-height: 22dvh;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+      border-top: 1px solid #fff4c54d;
+      padding: 8px 7px; font-size: 13px; text-align: center;
+    }
+    #biomeLegend > * { margin: 3px 9px; }
+    #biomeLegend span { display: inline-grid; grid-auto-flow: column; align-items: center; gap: 7px; }
+    #biomeLegend span::before {
+      content: ""; width: 14px; height: 12px; border: 1px solid #fff7d982;
+      border-radius: 3px; background: var(--swatch);
+    }
+    #biomeLegend strong { color: #ffe5a5; font-weight: 500; }
+    @media (max-width: 910px) {
+      .inputs { grid-template-columns: 1fr 1fr 1fr 1.4fr; gap: 8px 12px; }
+      .inputs > label:last-of-type { grid-column: span 2; }
+    }
+    @media (max-width: 610px) {
+      #controls, #biomeLegend { padding: 8px 10px; }
+      .inputs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
+      .inputs > label:last-of-type { grid-column: auto; }
+      button { grid-column: 1 / -1; }
+      .checks { grid-template-columns: repeat(auto-fit, minmax(71px, 1fr)); gap: 5px; }
+      label, #biomeLegend { font-size: 12px; }
+      #biomeLegend > * { margin: 2px 6px; }
+    }
+    @media (max-height: 640px) {
+      #controls, #biomeLegend { padding-block: 5px; }
+      .inputs { row-gap: 4px; }
+      .inputs > label { gap: 2px; }
+      button, select, input[type=number] { height: 30px; }
+    }
   </style>
   <link rel="icon" href="./favicon.ico">
 </head>
 <body>
-  <header class="row">
-    <button id="regen">Regenerate</button>
-    <span class="label">Seed:</span>
-    <input id="seed" type="number" min="1" step="1" value="1331" />
-    <span class="label">Bastions:</span>
-    <select id="bastionDensity">
-      <option value="low">Low</option>
-      <option value="medium" selected>Medium</option>
-      <option value="high">High</option>
-    </select>
-    
-  <span class="label">Gate density:</span>
-  <select id="gateDensity">
-    <option value="low">Low</option>
-    <option value="medium" selected>Medium</option>
-    <option value="high">High</option>
-  </select>
-  
-  <span class="label">Water:</span>
-  <select id="water">
-      <option value="none" selected>None</option>
-      <option value="river">River</option>
-      <option value="coast">Coast</option>
-      <option value="river_mouth">River mouth</option>
-      <option value="confluence">Confluence of rivers</option>    
-    </select>
-        
-    <label class="label" for="dock">Dock:</label>
-    <input id="dock" type="checkbox" disabled />
-    <label class="label" for="bridges">Bridges</label>
-    <input id="bridges" type="checkbox" checked disabled />
-    <label class="label" for="biome">Biome</label>
-    <select id="biome">
-      <option value="auto" selected>Automatic</option>
-      <option value="broadleaf_forest">Broadleaf forest</option>
-      <option value="coniferous_forest">Coniferous forest</option>
-      <option value="grassland">Grassland</option>
-      <option value="wetland">Wetland</option>
-      <option value="mountain">Mountains</option>
-      <option value="desert">Desert</option>
-      <option value="tundra">Tundra</option>
-    </select>
-    <output id="bridgeStatus" class="label" aria-live="polite"></output>
-
+  <canvas id="c" aria-label="City and surrounding countryside"></canvas>
+  <header id="controls">
+    <div class="inputs">
+      <label>Seed
+        <input id="seed" type="number" min="1" step="1" value="1331" />
+      </label>
+      <label>Bastions
+        <select id="bastionDensity">
+          <option value="low">Low</option>
+          <option value="medium" selected>Medium</option>
+          <option value="high">High</option>
+        </select>
+      </label>
+      <label>Gate density
+        <select id="gateDensity">
+          <option value="low">Low</option>
+          <option value="medium" selected>Medium</option>
+          <option value="high">High</option>
+        </select>
+      </label>
+      <label>Water
+        <select id="water">
+          <option value="none" selected>None</option>
+          <option value="river">River</option>
+          <option value="coast">Coast</option>
+          <option value="river_mouth">River mouth</option>
+          <option value="confluence">Confluence of rivers</option>
+        </select>
+      </label>
+      <label>Biome
+        <select id="biome">
+          <option value="auto" selected>Automatic</option>
+          <option value="broadleaf_forest">Broadleaf forest</option>
+          <option value="coniferous_forest">Coniferous forest</option>
+          <option value="grassland">Grassland</option>
+          <option value="wetland">Wetland</option>
+          <option value="mountain">Mountains</option>
+          <option value="desert">Desert</option>
+          <option value="tundra">Tundra</option>
+        </select>
+      </label>
+      <div class="checks">
+        <label><input id="dock" type="checkbox" disabled /> Dock</label>
+        <label><input id="bridges" type="checkbox" checked disabled /> Bridges</label>
+      </div>
+      <button id="regen" type="button">Regenerate</button>
+    </div>
+    <output id="bridgeStatus" aria-live="polite"></output>
   </header>
-
-  <canvas id="c"></canvas>
   <footer id="biomeLegend" aria-label="Biomes on this map" aria-live="polite"></footer>
   <script type="importmap">
   {

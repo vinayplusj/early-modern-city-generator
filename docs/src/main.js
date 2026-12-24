@@ -17,6 +17,8 @@ import { render } from "./render/render.js";
 
 const canvas = document.getElementById("c");
 const ctx = canvas.getContext("2d");
+const controls = document.getElementById("controls");
+const legend = document.getElementById("biomeLegend");
 
 function resizeCanvasToDevicePixels() {
   const rect = canvas.getBoundingClientRect();
@@ -105,7 +107,7 @@ function computeViewTransform(
     canvasH,
     boundary
   ) {
-    const pad = 12;
+    const pad = 48;
   
     let left = 0;
     let top = 0;
@@ -137,10 +139,13 @@ function renderCurrentModel() {
   if (!model) return;
 
   const { w, h } = resizeCanvasToDevicePixels();
-  // Only change the view. Field coordinates are independent of the canvas.
-  const extent = model.outerBoundary.concat(model.biomes.envelope,
-    model.countryside.coast?.line ?? []);
-  const view = computeViewTransform(w, h, extent);
+  // Fit the city and fields in the clear space. Terrain fills the entire canvas.
+  const ratio = h / Math.max(1, canvas.getBoundingClientRect().height);
+  const above = Math.ceil(controls.getBoundingClientRect().height * ratio);
+  const below = Math.ceil(legend.getBoundingClientRect().height * ratio);
+  const extent = model.outerBoundary.concat(model.agriculture.envelope);
+  const view = computeViewTransform(w, Math.max(1, h - above - below), extent);
+  view.ty += above;
   ctx.save();
 
   ctx.setTransform(
@@ -243,18 +248,17 @@ document.getElementById("dock").addEventListener("change", () => {
   regenerate();
 });
 
-// Debounced resize (prevents 3–5 regen calls during layout settle)
-let resizeTimer = null;
-
-window.addEventListener("resize", () => {
+// A warning, a wrapped legend or a font change can resize just one panel.
+let resizeTimer;
+function scheduleRender() {
   clearTimeout(resizeTimer);
-
-  resizeTimer = setTimeout(() => {
-    // Resize is a rendering event only.
-    // Never regenerate city geometry here.
-    renderCurrentModel();
-  }, 100);
-});
+  resizeTimer = setTimeout(renderCurrentModel, 80);
+}
+window.addEventListener("resize", scheduleRender);
+if (typeof ResizeObserver === "function") {
+  const observer = new ResizeObserver(scheduleRender);
+  for (const element of [canvas, controls, legend]) observer.observe(element);
+}
 
 // Initial render
 regenerate();

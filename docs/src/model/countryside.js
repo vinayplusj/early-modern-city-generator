@@ -37,7 +37,7 @@ function cubic(path, a, b, end, n=16) {
   path.push(end);
 }
 
-function arm(points, hit, neighbour, side, protectedPoints) {
+function arm(points, hit, neighbour, side, protectedPoints, reach) {
   const {axis,point:tip,length:L}=hit, origin=points[0];
   const wet=mul(perp(axis),side);
   const at=(t,w=0)=>move(move(origin,axis,t*L),wet,w);
@@ -56,15 +56,25 @@ function arm(points, hit, neighbour, side, protectedPoints) {
   const path=[join];
   const rise=dist(origin,join);
   if (trim) cubic(path,move(origin,along,rise*0.24),at(0.045),at(0.23));
-  // Turn gently into the outer rim. Stay inside the reserved beach at
-  // the tip, so no field or biome needs to be removed from the model.
-  const tangent=normalize(sub(neighbour,tip));
   cubic(path,at(0.43),at(0.52,11),at(0.74,11));
-  cubic(path,at(0.94,11),move(tip,tangent,-7),tip);
+  if (reach > 0) {
+    // Stay inside the reserved beach. Sample from a fixed origin so
+    // resizing only reveals more of the same shore.
+    path.push(at(1, 11));
+    for (let d = 24; d < reach + 24; d += 24) {
+      const offset = 5.5 + 3.5 * Math.cos(d / 65) + 2 * Math.cos(d / 39);
+      path.push(move(move(tip, axis, d), wet, offset));
+    }
+  } else {
+    // Retain the rounded cap for the finite countryside data.
+    const tangent=normalize(sub(neighbour,tip));
+    cubic(path,at(0.94,11),move(tip,tangent,-7),tip);
+  }
   return {path,keep: Math.max(1,trim)};
 }
 
-export function buildShore(city) {
+// A positive reach creates a temporary land clip for the current view.
+export function buildShore(city, reach = 0) {
   const {water,anchors,biomes}=city, shore=water.shorelineOnMesh;
   if (!shore) return null;
   const ring=biomes.envelope, n=ring.length;
@@ -77,11 +87,13 @@ export function buildShore(city) {
     .filter(v=>v.d>EPS && v.d<offset(a.at)-EPS)
     .sort((v,w)=>v.d-w.d).map(v=>v.p);
   const pins=[anchors.docks,water.riverOnMesh?.at(-1)].filter(Boolean);
-  const left=arm(shore,a,arc.at(-1),side,pins);
-  const right=arm([...shore].reverse(),b,arc[0],-side,pins);
+  const left=arm(shore,a,arc.at(-1),side,pins,reach);
+  const right=arm([...shore].reverse(),b,arc[0],-side,pins,reach);
   const line=[...left.path.reverse(),...shore.slice(left.keep,shore.length-right.keep),
     ...right.path];
-  return {line,land:[...line,...arc]};
+  const rim = reach ? arc.map(p =>
+    move(p, normalize(sub(p, anchors.centre)), reach)) : arc;
+  return {line, land: [...line, ...rim]};
 }
 
 // Three cubic spans share tangents. Every control stays inside its
