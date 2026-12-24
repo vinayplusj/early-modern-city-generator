@@ -121,7 +121,33 @@ function expandFootprint(ctx, ring, origin) {
   const falloff = x =>
     Math.max(0, 1 - x * x) ** 2;
 
+  const frozen = new Set();
+  
+  for (const w of ctx.params.growth.protectedCells) {
+    for (const v of w.poly) {
+  
+      ring.forEach((p, i) => {
+        const j = (i + 1) % ring.length;
+  
+        if (
+          pointSegmentDistance(
+            v,
+            p,
+            ring[j]
+          ) < 0.001
+        ) {
+          frozen.add(i);
+          frozen.add(j);
+        }
+      });
+    }
+  }
   const next = ring.map((p, i) => {
+  
+    if (frozen.has(i)) {
+      return { ...p };
+    }
+  
     const v = sub(p, origin);
 
     const w = sub(
@@ -170,6 +196,13 @@ function expandFootprint(ctx, ring, origin) {
 
   // Additional seeds must occupy newly created land.
   const allowed = p =>
+    ctx.params.growth.protectedCells.every(
+      w => w.poly.every(
+        v =>
+          dist(p, v) >
+          dist(w.seed, v) + 1e-5
+      )
+    ) &&
     !pointInPolyOrOn(p, ring) &&
 
     pointInPoly(p, next) &&
