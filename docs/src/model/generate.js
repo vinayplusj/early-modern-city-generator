@@ -207,11 +207,12 @@ export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDe
           !city.debug.fortressWater.ok || !city.mesh.waterAudit.ok ||
           !city.mesh.geometryAudit.ok) throw Error("Invalid compact layout");
     const agriculture = buildFieldLayout(city, seed);
-    const model = withBiome({ ...city, seed, agriculture }, site?.biome);
-    const countryside = buildCountryside(model);
-    
-    if (countryside.blocked.length) {
-      throw Error("Blocked exterior road");
+      const countryside = buildCountryside(model);
+      if (countryside.blocked.length) throw Error("Blocked exterior road");
+      const result = { ...model, countryside, compact };
+      return { ...result, mapGeometry: buildMapGeometry(result) };
+    } catch (error) {
+      if (error.constructor !== Error) throw error;
     }
     
     const result = { ...model, countryside, compact };
