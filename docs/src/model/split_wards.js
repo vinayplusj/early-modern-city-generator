@@ -260,8 +260,14 @@ export function outerWards({ctx,seed}){
     inner,
     groups,
     rim: f.rim,
+  
     worldWater: s.worldWater,
-    worldWaterAudit: s.worldWaterAudit
+    worldWaterAudit: s.worldWaterAudit,
+  
+    naturalEnvelope: s.naturalEnvelope,
+    wetMask: s.wetMask,
+    landComponents: s.landComponents,
+    landPartitionAudit: s.landPartitionAudit
   };
 }
 
