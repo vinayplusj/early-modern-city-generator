@@ -25,6 +25,12 @@ export function runBridgeStage({ ctx, debug }) {
 
   s.roadGraph = result.roadGraph;
   s.bridges = result.bridges;
+  const layer=s.routingMesh.cityMesh.transport;
+  if (layer) {
+    layer.bridges=result.bridges;
+    layer.nodes=result.roadGraph.nodes;
+    layer.edges=result.roadGraph.edges;
+  }
   s.secondaryRoadsLegacy = [...s.secondaryRoadsLegacy, ...result.approaches];
   debug.bridges = { ...result.audit, enabled: true };
 }
