@@ -9,7 +9,8 @@ export function drawBackground(ctx) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = 1.0;
   ctx.clearRect(0, 0, cw, ch);
-  ctx.fillStyle = "#333333";
+  // The land clip covers this wash everywhere except the open sea.
+  ctx.fillStyle = "#70a9c1";
   ctx.fillRect(0, 0, cw, ch);
   ctx.restore();
 }
