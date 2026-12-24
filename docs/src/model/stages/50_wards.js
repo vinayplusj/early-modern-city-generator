@@ -1,14 +1,6 @@
 // docs/src/model/stages/50_wards.js
 //
-// Stage 50: Wards (Voronoi) + deterministic roles.
-// Extracted from generate.js without functional changes.
-//
-// Change (2026-02-27):
-// Bias seed density so central wards are smaller and outer wards are larger.
-// Voronoi cell area is driven by seed density.
-// - Increase spiral seed count (more interior seeds).
-// - Reduce boundary seed count (fewer boundary-adjacent seeds).
-// - Increase boundary inset (move boundary seeds inward), which reduces "edge crowding".
+// Reduce initial density while preserving fixed growth seeds.
 
 import { buildWardsVoronoi } from "../wards/wards_voronoi.js";
 import { assignWardRoles } from "../wards/ward_roles.js";
@@ -25,7 +17,7 @@ const DEFAULT_WARDS_PARAMS = Object.freeze({
 
   // Boundary ring seeds.
   // Reduced so boundary wards become larger (lower edge seed density).
-  boundarySeedCount: 10,
+  boundarySeedCount: 8,
 
   boundaryInset: 0,         // filled at runtime from baseR
 });
@@ -40,7 +32,7 @@ function computeDynamicInnerCount(seed) {
   // Normalise JS remainder into [0, 2] even for negative seeds.
   const rem = ((seedInt % 3) + 3) % 3;
 
-  // Final range: 3, 4, 5
+  // Final range: 1, 2, 3
   return 1 + rem;
 }
 
@@ -53,8 +45,8 @@ export function runWardsStage({
 }) {
   const WARDS_PARAMS = {
     ...DEFAULT_WARDS_PARAMS,
-    seedCount: ctx.params.compact?.spiral ?? DEFAULT_WARDS_PARAMS.seedCount,
-    boundarySeedCount: ctx.params.compact?.boundary ?? DEFAULT_WARDS_PARAMS.boundarySeedCount,
+    seedCount: Math.max(3, (ctx.params.compact?.spiral ?? (DEFAULT_WARDS_PARAMS.seedCount + 6)) - 6),
+    boundarySeedCount: Math.max(0, (ctx.params.compact?.boundary ?? (DEFAULT_WARDS_PARAMS.boundarySeedCount + 2)) - 2),
     // Slightly tighter spiral spacing helps keep more seeds closer to centre.
     // This supports smaller inner wards without increasing boundary crowding.
     spiralScale: baseR * 0.12,
