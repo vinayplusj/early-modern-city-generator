@@ -65,7 +65,7 @@ const WARP_FORT = {
 // ---------------- Build / version stamp ----------------
 // Update this string when you make meaningful changes.
 export const GENERATOR_BUILD = {
-  version: "5.10",
+  version: "5.11",
   buildDate: "2026-12-23",
   commit: "manual",
 };
