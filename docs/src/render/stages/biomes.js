@@ -107,8 +107,15 @@ const symbols = {
 
 // Clip the whole group at once to hide internal seams. Anchor the grid
 // globally and jitter each site independently of traversal and zoom.
-function drawGroup(ctx, layer, kind) {
-  const [step, chance, symbol] = symbols[kind];
+function drawGroup(ctx, layer, kind, ink) {
+  const [spacing, chance, symbol] = symbols[kind];
+  // Bound the symbol count even in a nearly collapsed window.
+  const step = spacing * (layer.detail ?? 1);
+  const rect = layer.bounds;
+  const left = rect ? rect.left / step : -Infinity;
+  const right = rect ? rect.right / step : Infinity;
+  const top = rect ? rect.top / step : -Infinity;
+  const bottom = rect ? rect.bottom / step : Infinity;
   const rows = new Map();
   ctx.save();
   ctx.beginPath();
@@ -119,8 +126,11 @@ function drawGroup(ctx, layer, kind) {
     for (let i=1; i<poly.length; i++) ctx.lineTo(poly[i].x, poly[i].y);
     ctx.closePath();
     const xs = poly.map(p => p.x/step), ys = poly.map(p => p.y/step);
-    const xmin = Math.floor(Math.min(...xs))-1, xmax = Math.ceil(Math.max(...xs))+1;
-    const ymin = Math.floor(Math.min(...ys))-1, ymax = Math.ceil(Math.max(...ys))+1;
+    const xmin = Math.floor(Math.max(left, Math.min(...xs))) - 1;
+    const xmax = Math.ceil(Math.min(right, Math.max(...xs))) + 1;
+    const ymin = Math.floor(Math.max(top, Math.min(...ys))) - 1;
+    const ymax = Math.ceil(Math.min(bottom, Math.max(...ys))) + 1;
+    if (xmin > xmax || ymin > ymax) continue;
     for (let y=ymin; y<=ymax; y++) {
       if (!rows.has(y)) rows.set(y, new Set());
       for (let x=xmin; x<=xmax; x++) rows.get(y).add(x);
@@ -129,28 +139,40 @@ function drawGroup(ctx, layer, kind) {
   ctx.fillStyle = BIOME_COLOURS[kind];
   ctx.fill();
   ctx.clip();
+  // Clip a single composite instead of clipping every tree and stone.
+  const {a,b,c,d,e,f} = ctx.getTransform();
+  ink.setTransform(1, 0, 0, 1, 0, 0);
+  ink.clearRect(0, 0, ink.canvas.width, ink.canvas.height);
+  ink.setTransform(a, b, c, d, e, f);
   for (const y of [...rows.keys()].sort((a,b) => a-b)) {
     for (const x of rows.get(y)) {
       const rand = rngFork(layer.seed, "biomes:"+kind+":"+x+":"+y);
       if (rand() > chance) continue;
-      ctx.save();
-      ctx.translate((x+0.62*(rand()-0.5))*step, (y+0.56*(rand()-0.5))*step);
+      ink.save();
+      ink.translate((x+0.62*(rand()-0.5))*step, (y+0.56*(rand()-0.5))*step);
       const scale = 0.72 + 0.52*rand();
-      ctx.scale(scale,scale);
-      symbol(ctx,rand);
-      ctx.restore();
+      ink.scale(scale,scale);
+      symbol(ink,rand);
+      ink.restore();
     }
   }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(ink.canvas, 0, 0);
   ctx.restore();
 }
 
 export function drawBiomes(ctx, layer, water) {
   if (!layer) return;
   drawGround(ctx, layer, water);
-  ctx.save();
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  ctx.lineWidth = 1.3;
-  for (const kind of layer.kinds) drawGroup(ctx,layer,kind);
-  ctx.restore();
+  const {width, height} = ctx.canvas;
+  const sheet = typeof OffscreenCanvas === "function"
+    ? new OffscreenCanvas(width, height)
+    : document.createElement("canvas");
+  if (sheet.width !== width) sheet.width = width;
+  if (sheet.height !== height) sheet.height = height;
+  const ink = sheet.getContext("2d");
+  ink.lineCap = "round";
+  ink.lineJoin = "round";
+  ink.lineWidth = 1.3;
+  for (const kind of layer.kinds) drawGroup(ctx, layer, kind, ink);
 }
