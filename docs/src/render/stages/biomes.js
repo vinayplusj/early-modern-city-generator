@@ -161,9 +161,9 @@ function drawGroup(ctx, layer, kind, ink) {
   ctx.restore();
 }
 
-export function drawBiomes(ctx, layer, water) {
+export function drawBiomes(ctx, layer, water, projection) {
   if (!layer) return;
-  drawGround(ctx, layer, water);
+  drawGround(ctx, layer, water, projection);
   const {width, height} = ctx.canvas;
   const sheet = typeof OffscreenCanvas === "function"
     ? new OffscreenCanvas(width, height)

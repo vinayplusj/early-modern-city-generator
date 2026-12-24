@@ -56,6 +56,10 @@ function arm(points, hit, neighbour, side, protectedPoints, reach) {
   const path=[join];
   const rise=dist(origin,join);
   if (trim) cubic(path,move(origin,along,rise*0.24),at(0.045),at(0.23));
+  else if (reach > 0) {
+    // Ease from the city shoreline tangent onto the reserved outer strip.
+    cubic(path, move(origin,along,-10), at(0.06), at(0.23));
+  }  
   cubic(path,at(0.43),at(0.52,11),at(0.74,11));
   if (reach > 0) {
     // Stay inside the reserved beach. Sample from a fixed origin so

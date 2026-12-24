@@ -33,6 +33,7 @@ import {
   drawWardsDebug,
   drawWardLandmarks,
 } from "./stages/wards_debug.js";
+import { mapProjection } from "../model/map_curves.js";
 
 function drawPolyline(ctx, poly, opts = {}) {
   if (!ctx || !Array.isArray(poly) || poly.length < 2) return;
@@ -108,9 +109,13 @@ function drawPrimaryRoadsMetaDebug(ctx, model) {
 
 // ---------- Public render ----------
 export function render(ctx, model) {
+  const projection = mapProjection(model);
+  const curveRing = projection.ring;
+  const line = projection.line;
+  const geometry = model.mapGeometry;
+  const {wards,outerBoundary,newTown} = geometry;
   const {
     footprint,
-    outerBoundary,
     site,
     water,
 
@@ -134,8 +139,6 @@ export function render(ctx, model) {
     citadel,
     anchors,
 
-    roadGraph,
-    newTown,
     blocks,
     warp,
     mesh,
@@ -148,19 +151,25 @@ export function render(ctx, model) {
   const primaryGate = A.primaryGate || null;
 
   drawBackground(ctx);
-  const view = buildLandscape(model, ctx);
+  const view = buildLandscape(model, ctx, projection);
   ctx.save();
   if (view.coast) {
-    drawPoly(ctx, view.coast.land);
+    drawPoly(ctx, curveRing(view.coast.land));
     ctx.clip();
   }
   const ground = { ...water, coast: null, outerBanks: model.countryside.banks };
-  drawBiomes(ctx, view.biomes, ground);
-  drawAgriculture(ctx, model.agriculture, ground);
+  drawBiomes(ctx, {
+    ...view.biomes,
+    regions:view.biomes.regions.map(r => ({...r,poly:curveRing(r.poly)}))
+  }, ground, projection);
+  drawAgriculture(ctx, {
+    ...model.agriculture, corridors:geometry.channels, envelope:curveRing(model.agriculture.envelope),
+    fields:model.agriculture.fields.map(f => ({...f,poly:curveRing(f.poly),centre:projection.project(f.centre)}))
+  }, ground, projection);  
   drawRoadGraph(ctx, { roadGraph: view.roads });
   ctx.restore();
   if (view.coast) {
-    drawWater(ctx, { water, layer: "shoreline", shore: view.coast.line });
+    drawWater(ctx, { water, layer: "shoreline", shore: line(view.coast.line), projection });
   }
   drawFootprintAndDebugOverlays(ctx, {
     footprint,
@@ -170,7 +179,7 @@ export function render(ctx, model) {
   });
 
   drawWardsDebug(ctx, {
-    wards: model.wards,
+    wards,
     fortHulls: model.fortHulls,
     suppressRing1WardPolys: false,
     hideWardIds:
@@ -230,7 +239,7 @@ export function render(ctx, model) {
     }
   }  
   if (water?.riverOnMesh) {
-    drawWater(ctx, { water, layer: "river" });
+    drawWater(ctx, { water, layer: "river", geometry });
   }
   
   drawBoundaryAndNewTown(ctx, { outerBoundary, newTown });
@@ -251,7 +260,7 @@ export function render(ctx, model) {
 
   // Roads
   drawRoadGraph(ctx, {
-    roadGraph: model.countryside?.graph ?? roadGraph,
+    roadGraph: geometry.roadGraph,
   });
 
   drawBridges(ctx, model.bridges);
@@ -278,7 +287,7 @@ export function render(ctx, model) {
 
   // ---- Debug: draw wards overlay LAST so ids/edges are on top ----
   drawWardLandmarks(ctx, {
-    wards: model.wards,
+    wards,
     wardRoleIndices: model.wardRoleIndices,
     anchors: A,
   });

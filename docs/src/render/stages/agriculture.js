@@ -44,7 +44,7 @@ function orchard(ctx, radius) {
 
 // The envelope includes the coast for framing. Clip the neutral ground
 // to the land side of the exact sea polygon before painting the fields.
-export function drawGround(ctx, belt, water) {
+export function drawGround(ctx, belt, water, projection) {
   ctx.save();
   drawPoly(ctx, belt.envelope);
   ctx.clip();
@@ -68,8 +68,10 @@ export function drawGround(ctx, belt, water) {
     const width = c.kind === "tributary" ? 4 :
       water.tributary && c.vertexId === water.riverVertexIds.at(-1) ? 7 : 5;
     ctx.beginPath();
-    ctx.moveTo(c.start.x, c.start.y);
-    ctx.lineTo(c.end.x, c.end.y);
+    
+    const path = c.path ?? (projection ? projection.line([c.start,c.end]) : [c.start,c.end]);
+    ctx.moveTo(path[0].x,path[0].y);
+    for (let i=1;i<path.length;i++) ctx.lineTo(path[i].x,path[i].y);
     ctx.lineCap = "round";
     ctx.strokeStyle = "rgba(113,175,204,0.45)";
     ctx.lineWidth = water.outerBanks?.[c.vertexId] ?? (c.kind === "tributary" ? 10 : 12);
@@ -81,9 +83,9 @@ export function drawGround(ctx, belt, water) {
   ctx.restore();
 }
 
-export function drawAgriculture(ctx, belt, water) {
+export function drawAgriculture(ctx, belt, water, projection) {
   if (!belt) return;
-  drawGround(ctx, belt, water);
+  drawGround(ctx, belt, water, projection);
   ctx.save();
   ctx.lineJoin = "round";
   for (const f of belt.fields) {
