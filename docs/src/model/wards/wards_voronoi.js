@@ -52,7 +52,8 @@ export function buildWardSeedsSpiral({ rng, centre, footprintPoly, params }) {
   const seeds = [];
 
   for (let i = 0; i < p.seedCount; i++) {
-    const rBase = p.spiralScale * Math.sqrt(i);
+    const t = Math.max(0, (i - 10) / Math.max(1, p.seedCount - 11));
+    const rBase = p.spiralScale * Math.sqrt(i) * (1 + 0.20 * t);
     const thetaBase = i * goldenAngle;
 
     const jr = (rng() - 0.5) * 2 * p.jitterRadius;
