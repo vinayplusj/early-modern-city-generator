@@ -256,7 +256,13 @@ export function outerWards({ctx,seed}){
   ctx.wards.cells=cells;
   ctx.wards.seeds=w.wardSeeds;
   ctx.wards.roleIndices=w.wardRoleIndices;
-  s.split={inner,groups,rim:f.rim};
+  s.split = {
+    inner,
+    groups,
+    rim: f.rim,
+    worldWater: s.worldWater,
+    worldWaterAudit: s.worldWaterAudit
+  };
 }
 
 export function bindFixed(ctx,graph,water) {
