@@ -64,6 +64,7 @@ export function exclusions(city, corridors) {
   // Extend only the exclusion polygon beyond the last visible farm.
   const sea = coast && [...coast, ...coast.slice().reverse().map(p =>
     add(p, mul(normalize(sub(p, city.anchors.centre)), 3000)))];
+  const banks = [];
   for (const {role, points} of waterPaths(water)) {
     const pad = role === "shoreline" ? 12 : 7;
     for (let i = 1; i < points.length; i++) {
