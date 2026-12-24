@@ -3,7 +3,7 @@
 // Reduce initial density while preserving fixed growth seeds.
 
 import { rngFork } from "../rng/rng_fork.js";
-import { buildWardsVoronoi } from "../wards/wards_voronoi.js";
+import { buildWardsVoronoi, buildWardSeedsSpiral } from "../wards/wards_voronoi.js";
 import { assignWardRoles } from "../wards/ward_roles.js";
 
 const DEFAULT_WARDS_PARAMS = Object.freeze({
@@ -37,20 +37,35 @@ function computeDynamicInnerCount(seed) {
   return 1 + rem;
 }
 
-export function runInnerWardsStage({ seed, cx, cy, baseR }) {
+// Prepare the exact same three candidate site sets without building cells.
+export function prepareInnerWardSeeds({ seed, cx, cy, baseR }) {
   const centre = { x: cx, y: cy };
-  // A local construction box and disposable sites bound the protected cells.
   const r = baseR * 1.5;
   const footprintPoly = [[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y]) =>
     ({ x: cx + r*x, y: cy + r*y }));
-  for (const seedCount of [40, 56, 72]) {
+  const candidates = [40, 56, 72].map(seedCount => {
+    const params = {
+      ...DEFAULT_WARDS_PARAMS, seedCount, boundarySeedCount: 0,
+      spiralScale: baseR * 0.12, jitterRadius: baseR * 0.03,
+      bboxPadding: baseR
+    };
+    const sites = buildWardSeedsSpiral({
+      rng: rngFork(seed, "stage:innerWards"), centre, footprintPoly, params
+    });
+    return { params, sites };
+  });
+  return { seed, cx, cy, baseR, centre, r, footprintPoly, candidates };
+}
+
+export function runInnerWardsStage({ seed, cx, cy, baseR, prepared }) {
+  const plan = prepared ?? prepareInnerWardSeeds({ seed, cx, cy, baseR });
+  if (plan.seed !== seed || plan.cx !== cx || plan.cy !== cy || plan.baseR !== baseR) {
+    throw new Error("Prepared Inner City seeds do not match the frame");
+  }
+  const { centre, r, footprintPoly, candidates } = plan;
+  for (const { params, sites } of candidates) {
     const { wards, meshEps } = buildWardsVoronoi({
-      rng: rngFork(seed, "stage:innerWards"), centre, footprintPoly,
-      params: {
-        ...DEFAULT_WARDS_PARAMS, seedCount, boundarySeedCount: 0,
-        spiralScale: baseR * 0.12, jitterRadius: baseR * 0.03,
-        bboxPadding: baseR
-      }
+      fixedSeeds: sites, centre, footprintPoly, params
     });
     const result = assignWardRoles({
       wards, centre, meshEps, innerOnly: true,
