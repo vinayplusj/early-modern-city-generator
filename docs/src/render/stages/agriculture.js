@@ -86,31 +86,28 @@ export function drawGround(ctx, belt, water, projection) {
 export function drawAgriculture(ctx, belt, water, projection) {
   if (!belt) return;
   drawGround(ctx, belt, water, projection);
+  const colours = {
+    cropland: "#dfce91",
+    pasture: "#b0c38c",
+    orchard: "#8fa676"
+  };
   ctx.save();
-  ctx.lineJoin = "round";
-  for (const f of belt.fields) {
-    const {centre, poly, use, tone, bearing} = f;
-    drawPoly(ctx, poly);
-    const palette = use === "pasture" ? GRAZING[f.biome] ?? PALETTE.pasture : PALETTE[use];
-    ctx.fillStyle = palette[tone];
-    ctx.fill();
-    if (use !== "pasture") {
-      ctx.save();
-      ctx.clip();
-      ctx.translate(centre.x, centre.y);
-      ctx.rotate(bearing);
-      const radius = Math.ceil(Math.max(...poly.map(p => Math.hypot(p.x-centre.x, p.y-centre.y))));
-      if (use === "orchard") orchard(ctx, radius);
-      else furrows(ctx, radius);
-      ctx.restore();
+  for (const use of Object.keys(colours)) {
+    ctx.beginPath();
+    for (const f of belt.fields) {
+      if (f.use !== use || f.poly.length < 3) continue;
+      const ring = f.poly;
+      const signed = ring.reduce((s,p,i) => {
+        const q = ring[(i+1)%ring.length];
+        return s + p.x*q.y - q.x*p.y;
+      }, 0);
+      const points = signed < 0 ? [...ring].reverse() : ring;
+      ctx.moveTo(points[0].x,points[0].y);
+      for (const p of points.slice(1)) ctx.lineTo(p.x,p.y);
+      ctx.closePath();
     }
-    drawPoly(ctx, poly);
-    ctx.strokeStyle = "#776e4f";
-    ctx.lineWidth = 1.25;
-    ctx.stroke();
-    ctx.strokeStyle = "#f0dfb7";
-    ctx.lineWidth = 0.52;
-    ctx.stroke();
+    ctx.fillStyle = colours[use];
+    ctx.fill();
   }
   ctx.restore();
 }
