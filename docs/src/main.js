@@ -179,7 +179,7 @@ function updateBiomeLegend(layer, counts) {
     return item;
   });
   const totals = document.createElement("strong");
-  totals.textContent = `Cropland ${counts.cropland} · Pasture ${counts.pasture} · Orchards ${counts.orchard}`;
+  totals.textContent = "Cropland · Pasture · Orchards";
   document.getElementById("biomeLegend").replaceChildren(...items, totals);
 }
 
