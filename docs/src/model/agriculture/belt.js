@@ -61,7 +61,9 @@ export function exclusions(city, corridors) {
   if (coast) for (const start of [coast[0], coast.at(-1)]) {
     strips.push({start, axis: normalize(sub(start, city.anchors.centre)), halfWidth: 13});
   }
-  const banks = [];
+  // Extend only the exclusion polygon beyond the last visible farm.
+  const sea = coast && [...coast, ...coast.slice().reverse().map(p =>
+    add(p, mul(normalize(sub(p, city.anchors.centre)), 3000)))];
   for (const {role, points} of waterPaths(water)) {
     const pad = role === "shoreline" ? 12 : 7;
     for (let i = 1; i < points.length; i++) {
@@ -71,7 +73,7 @@ export function exclusions(city, corridors) {
     }
   }
   function dry(poly) {
-    if (water.coast?.polygon && polyIntersectsPoly(poly, water.coast.polygon)) return false;
+    if (sea && polyIntersectsPoly(poly, sea)) return false;
     const x = poly.map(p => p.x), y = poly.map(p => p.y);
     const l = Math.min(...x), r = Math.max(...x), t = Math.min(...y), b = Math.max(...y);
     for (const bank of banks) {
@@ -101,11 +103,27 @@ function parcels(a, b, c, d, rng) {
 }
 
 export function buildFieldLayout(city, seed) {
+  const cityArea = areaAbs(city.outerBoundary);
+  const target = 2 * cityArea;
+  let depth = Math.sqrt(cityArea / Math.PI) * 0.83;
+  for (let pass = 0; pass < 8; pass++) {
+    const layout = makeBelt(city, seed, depth);
+    const area = layout.fields.reduce((sum, field) => sum + field.area, 0);
+    if (area >= target * 1.000001) return {...layout, cityArea, target};
+    // Compensate for coastline, roads, channels and discarded slivers.
+    depth *= Math.min(1.35, Math.max(1.04, (target / area) ** 0.72 * 1.02));
+  }
+  throw Error("Insufficient usable agricultural land");
+}
+
+function makeBelt(city, seed, depth) {
   const rim = city.outerBoundary, centre = city.anchors.centre;
-  const corridors = reserveCorridors(city);
+  const corridors = reserveCorridors(city).map(c => ({
+    ...c, end: add(c.start, mul(normalize(sub(c.start, centre)), depth * 1.2 + 50)),
+  }));
   const {strips, dry} = exclusions(city, corridors);
   const rng = rngFork(seed, "agriculture:depth");
-  const depths = rim.map(() => 67 + 60*rng());
+  const depths = rim.map(() => depth * (0.91 + 0.18*rng()));
   const along = rim.map(p => normalize(sub(p, centre)));
   const extend = (i, depth) => add(rim[i], mul(along[i], depth));
   const outline = rim.map((p,i) => extend(i, 0.6*depths[i] +
@@ -115,7 +133,14 @@ export function buildFieldLayout(city, seed) {
     const j = (i+1)%rim.length;
     const a = extend(i, 1.8), b = extend(j, 1.8);
     const angle = Math.atan2(b.y-a.y, b.x-a.x);
-    const plots = parcels(a, b, outline[j], outline[i], rngFork(seed, "agriculture:sector:"+i));
+    const random = rngFork(seed, "agriculture:sector:"+i);
+    const plots = [];
+    const bands = Math.max(2, Math.round(depth / 94));
+    for (let k = 0; k < bands; k++) {
+      const t = k / bands, u = (k+1) / bands;
+      plots.push(...parcels(mix(a,outline[i],t), mix(b,outline[j],t),
+        mix(b,outline[j],u), mix(a,outline[i],u), random));
+    }
     for (const [slot, plot] of plots.entries()) {
       let pieces = [plot];
       for (const strip of strips) pieces = pieces.flatMap(p => cutStrip(p, strip));
