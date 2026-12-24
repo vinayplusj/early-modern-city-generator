@@ -2,6 +2,7 @@
 //
 // Reduce initial density while preserving fixed growth seeds.
 
+import { rngFork } from "../rng/rng_fork.js";
 import { buildWardsVoronoi } from "../wards/wards_voronoi.js";
 import { assignWardRoles } from "../wards/ward_roles.js";
 
@@ -34,6 +35,37 @@ function computeDynamicInnerCount(seed) {
 
   // Final range: 1, 2, 3
   return 1 + rem;
+}
+
+export function runInnerWardsStage({ seed, cx, cy, baseR }) {
+  const centre = { x: cx, y: cy };
+  // A local construction box and disposable sites bound the protected cells.
+  const r = baseR * 1.5;
+  const footprintPoly = [[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y]) =>
+    ({ x: cx + r*x, y: cy + r*y }));
+  for (const seedCount of [40, 56, 72]) {
+    const { wards, meshEps } = buildWardsVoronoi({
+      rng: rngFork(seed, "stage:innerWards"), centre, footprintPoly,
+      params: {
+        ...DEFAULT_WARDS_PARAMS, seedCount, boundarySeedCount: 0,
+        spiralScale: baseR * 0.12, jitterRadius: baseR * 0.03,
+        bboxPadding: baseR
+      }
+    });
+    const result = assignWardRoles({
+      wards, centre, meshEps, innerOnly: true,
+      params: { innerCount: computeDynamicInnerCount(seed) }
+    });
+    const cells = result.wards;
+    const touchesBox = cells.some(w => w.poly.some(p =>
+      Math.max(Math.abs(p.x-cx), Math.abs(p.y-cy)) >= r - 2*meshEps));
+    if (touchesBox) continue;
+    return {
+      wardSeeds: cells.map(w => w.seed), wardsWithRoles: cells,
+      wardRoleIndices: result.indices, fortHulls: result.fortHulls, meshEps
+    };
+  }
+  throw new Error("Protected wards touch the construction box");
 }
 
 export function runWardsStage({
