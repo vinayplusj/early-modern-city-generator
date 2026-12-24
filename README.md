@@ -7,18 +7,6 @@ Procedural generator with deterministic geometry, fortifications, ward generatio
 Future Plans by Milestone Number
 ---
 
-### 5 Primary roads (intent + route on mesh)
-
-* Define required connections: gate↔plaza, plaza↔citadel, plaza↔docks (if present).
-* Route on `CityMesh`: Use a cost model (water, ditch/glacis, citadel avoidance, slope later).
-* Output roads as mesh-referenced paths (edge lists + polyline) for stability.
-* Add choice for water location to be Mouth of a river and Confluence of Rivers.
-* Bridge generation. River edges remain outside the fortress curtain walls.
-* Create Agricultural lands and Biomes beyond the Outer Boundary
-* Primary roads extend as splines through Agricultural lands and Biomes
-
----
-
 ### 6 Region partition and extramural classification
 
 * Classify and style outside-the-outer-hull regions (farms, woods, plains, slums) as lightweight fills.
