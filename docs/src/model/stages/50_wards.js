@@ -48,7 +48,7 @@ export function runWardsStage({
     seedCount: Math.max(
       3,
       DEFAULT_WARDS_PARAMS.seedCount +
-      (ctx.params.compact?.spiral ?? 36) - 36
+      (ctx.params.compact?.spiral ?? 26) - 26
     ),
     
     boundarySeedCount: Math.max(
