@@ -28,7 +28,7 @@ import {
 } from "../stages/130_docks.js";
 
 import {reserveBridgeSites} from "../roads/bridges.js";
-import {prepareInner,prepareWater,outerWards} from "../split_wards.js";
+import {prepareInnerSeeds,prepareInner,prepareWater,outerWards} from "../split_wards.js";
 import {
   runFortressWaterStage,
 } from "../water_on_mesh/fortress_clearance.js";
@@ -836,6 +836,7 @@ export const SPLIT_STAGES = [
   stage(10),
   stage(20),
 
+  {id:21, name:"innerSeeds", run:prepareInnerSeeds},
   {id:25, name:"innerCity", run:prepareInner},
   {id:30, name:"fixedBanks", run:prepareWater},
   {id:50, name:"outerCells", run:outerWards},
