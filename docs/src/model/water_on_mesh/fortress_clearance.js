@@ -230,7 +230,7 @@ export function runFortressWaterStage({
 }) {
   const s = ctx.state;
 
-  const { kind } = s.waterModel;
+  const kind = ctx.params.splitWards && s.waterModel.riverOnMesh ? "river" : s.waterModel.kind;
 
   if (kind === "none") {
     s.waterModel.moatEdgeIds = [];
@@ -249,7 +249,7 @@ export function runFortressWaterStage({
 
   let water = s.waterModel;
 
-  if (kind === "river") {
+  if (!ctx.params.splitWards && kind === "river") {
     const candidate = fitRiver(ctx, safe);
 
     const current = water.riverOnMesh;
@@ -277,7 +277,7 @@ export function runFortressWaterStage({
     }
   }
 
-  if (kind === "river") water = completeRiver(ctx, water, safe);
+  if (!ctx.params.splitWards && kind === "river") water = completeRiver(ctx, water, safe);
 
   water.moatEdgeIds = sharedMoatEdges(
     water,

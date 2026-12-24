@@ -65,8 +65,8 @@ const WARP_FORT = {
 // ---------------- Build / version stamp ----------------
 // Update this string when you make meaningful changes.
 export const GENERATOR_BUILD = {
-  version: "5.12",
-  buildDate: "2026-12-23",
+  version: "5.14",
+  buildDate: "2026-12-24",
   commit: "manual",
 };
 
@@ -102,6 +102,15 @@ function checkGrowth(a, b) {
     );
 
   const ids = a.coreSet.outerIdsForHull;
+  if (a.split) {
+    if (a.split.inner !== b.split?.inner) throw Error("Lost inner snapshot");
+    for (const field of ["riverOnMesh", "shorelineOnMesh", "tributary"]) {
+      const path = city => field === "tributary" ? city.water.tributary?.points : city.water[field];
+      const before = path(a), after = path(b);
+      if (before && (!after || !after.some(p=>near(p,before[0])) ||
+          !after.some(p=>near(p,before.at(-1))))) throw Error("Water endpoint changed");
+    }
+  }
 
   if (
     ids.join() !==
@@ -180,13 +189,17 @@ function checkGrowth(a, b) {
 
 // Try fewer outer seeds first. Keep the same seed and fortress settings.
 export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site = {}) {
-  let failure;
+  if (site?.outerWardBudget != null &&
+      (!Number.isInteger(site.outerWardBudget) || site.outerWardBudget < 4)) {
+    throw new RangeError("outerWardBudget must be an integer of at least four");
+  }
+  let failure, attempt = 0;
   for (const [spiral, boundary, radius] of [
     [26,10,0.86], [27,9,0.85], [24,10,0.88], [28,9,0.84], [25,11,0.89],
     [22,9,0.83], [24,8,0.87], [23,10,0.82], [21,9,0.88],
   ]) {
     try {
-      const compact = {spiral, boundary, radius};
+      const compact = {spiral, boundary, radius, attempt:attempt++};
       const city = generateCity(seed, bastionDensity, bastionTargetN,
         gateCount, gateDensity, site, compact);
       if (!city.debug.invariants.ok || !city.debug.bridges.ok ||
@@ -270,7 +283,9 @@ function generateCity(
   ctx.params.warpFortParams = WARP_FORT;
   ctx.params.warpDebugEnabled = WARP_FORT.debug;
   ctx.params.growth = growth;
-  
+  ctx.params.splitWards = site?.splitWards !== false;
+  ctx.params.outerBudget = site?.outerWardBudget ?? 14;
+    
   // Phase 1: run the full generator pipeline and return the assembled model.
   return runPipeline(ctx);
   }
@@ -286,6 +301,7 @@ if (mode === "plan") {
 
 const input = {
   plan: base.growthPlan,
+  split: base.split,
   protectedCells:
     base.coreSet.outerIdsForHull.map(
       id => base.wards[id]

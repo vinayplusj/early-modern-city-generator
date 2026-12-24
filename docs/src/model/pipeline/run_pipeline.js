@@ -9,6 +9,7 @@ import { rngFork } from "../rng/rng_fork.js";
 import { assembleModel } from "../assemble_model.js";
 import { PIPELINE_STAGES } from "./stage_registry.js";
 import { isPoint } from "../../geom/primitives.js";
+import { PIPELINE_STAGES, SPLIT_STAGES } from "./stage_registry.js";
 
 export function runPipeline(ctx) {
   // Legacy containers that some stages still write into.
@@ -88,7 +89,7 @@ export function runPipeline(ctx) {
   ctx.audit.stageTimings = ctx.audit.stageTimings || [];
   ctx.audit.stageTimings.length = 0;
 
-  for (const stage of PIPELINE_STAGES) {
+  for (const stage of (ctx.params.splitWards ? SPLIT_STAGES : PIPELINE_STAGES)) {
     const t0 = performance.now();
     stage.run(env);
     const t1 = performance.now();
@@ -202,7 +203,7 @@ export function runPipeline(ctx) {
   // Debug: Find where ctx.geom is written
   delete ctx.geom;
   
-  return assembleModel({
+  const model = assembleModel({
     // Core frame
     footprint: fort.footprint,
     cx: centre.x,
@@ -280,4 +281,6 @@ export function runPipeline(ctx) {
     landmarks: S.landmarks ?? null,
     anchors,
   });
+  if (S.split) model.split = {...S.split, exit:model.primaryBoundaryExit.point};
+  return model;
 }
