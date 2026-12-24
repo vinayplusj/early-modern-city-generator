@@ -15,8 +15,7 @@ import { assignWardRoles } from "../wards/ward_roles.js";
 
 const DEFAULT_WARDS_PARAMS = Object.freeze({
   // Spiral seeds (core density).
-  // Increased to make inner wards smaller (higher interior seed density).
-  seedCount: 48,
+  seedCount: 36,
 
   spiralScale: 0,           // filled at runtime from baseR
   jitterRadius: 0,          // filled at runtime from baseR
@@ -26,7 +25,7 @@ const DEFAULT_WARDS_PARAMS = Object.freeze({
 
   // Boundary ring seeds.
   // Reduced so boundary wards become larger (lower edge seed density).
-  boundarySeedCount: 12,
+  boundarySeedCount: 10,
 
   boundaryInset: 0,         // filled at runtime from baseR
 });
@@ -54,7 +53,8 @@ export function runWardsStage({
 }) {
   const WARDS_PARAMS = {
     ...DEFAULT_WARDS_PARAMS,
-
+    seedCount: ctx.params.compact?.spiral ?? DEFAULT_WARDS_PARAMS.seedCount,
+    boundarySeedCount: ctx.params.compact?.boundary ?? DEFAULT_WARDS_PARAMS.boundarySeedCount,
     // Slightly tighter spiral spacing helps keep more seeds closer to centre.
     // This supports smaller inner wards without increasing boundary crowding.
     spiralScale: baseR * 0.12,
