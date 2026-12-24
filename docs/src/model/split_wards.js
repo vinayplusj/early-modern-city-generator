@@ -1,10 +1,12 @@
 import { buildCorridorIntent } from "./features.js";
 // Water is fixed in a local coordinate frame before any outer sites exist.
-import { generateInnerCity } from "./inner_city.js";
+import { generateInnerCity, prepareInnerCitySeeds } from "./inner_city.js";
 import { rngFork } from "./rng/rng_fork.js";
 import { signedArea, areaAbs, centroid, pointInPoly, pointSegmentDistance } from "../geom/poly.js";
 import { dist } from "../geom/primitives.js";
 import { indexWaterEdges } from "./water_on_mesh/build.js";
+import { generateWorldWater } from "./geography/world_water.js";
+import { warpWorldWater, auditWorldWaterClearance } from "./geography/warp_water.js";
 
 const EPS = 1e-7;
 const key = p => Math.round(p.x/EPS)+":"+Math.round(p.y/EPS);
@@ -35,10 +37,44 @@ export function componentCells(domain,sites) {
   });
 }
 
+// Stage 21 does not construct Voronoi polygons. Growth skips this work.
+export function prepareInnerSeeds({ctx,seed}){
+  ctx.state.innerSeedPlan=ctx.params.growth?.split?.inner
+    ? null : prepareInnerCitySeeds(seed);
+}
+
+// Ready for Stage 22 once the real curved partition and water binder migrate.
+// A legacy growth snapshot cannot be silently given different geography.
+export function preparePreliminaryWater({ctx,seed,waterKind:kind}){
+  const s=ctx.state,old=ctx.params.growth?.split;
+  if(old){
+    check(old.worldWater?.kind===kind,"Growth requires the committed world water");
+    s.preliminaryWorldWater=old.worldWater;
+    return;
+  }
+  check(s.innerSeedPlan,"Prepare Inner City seeds before preliminary water");
+  s.preliminaryWorldWater=generateWorldWater({
+    seed,kind,centre:s.innerSeedPlan.centre,attempt:ctx.params.compact.attempt
+  });
+}
+
 export function prepareInner(env){
   const {ctx,seed,bastionCount}=env;
   ctx.state.inner=ctx.params.growth?.split?.inner ??
-    generateInnerCity(seed,{bastions:bastionCount,gateDensity:ctx.params.gateDensity});
+    generateInnerCity(seed,{bastions:bastionCount,gateDensity:ctx.params.gateDensity,prepared:ctx.state.innerSeedPlan});
+}
+
+// Water-only portion of future Stage 30. The envelope and land components
+// are intentionally not published by this foundation helper.
+export function prepareNaturalWater({ctx}){
+  const s=ctx.state,old=ctx.params.growth?.split;
+  check(s.inner?.interfaceLoop&&s.preliminaryWorldWater,"Missing protected hull or preliminary water");
+  const clearance=18; // initial protected-hull margin; final fortress audit is separate
+  const water=old?old.worldWater:warpWorldWater(s.preliminaryWorldWater,s.inner.interfaceLoop,{clearance});
+  const audit=auditWorldWaterClearance(water,s.inner.interfaceLoop,clearance);
+  check(audit.ok,"Natural water failed protected clearance");
+  s.worldWater=water;
+  s.worldWaterAudit=audit;
 }
 
 export function prepareWater({ctx,cx,cy,seed,waterKind:kind}){
