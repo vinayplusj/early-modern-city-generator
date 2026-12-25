@@ -22,7 +22,7 @@ Future Plans by Milestone Number
 ### 6 Region partition and extramural classification
 
 * Allocate Classify and style land according to demand for different urban functions as lightweight fills.
-  * Commercial, Wealthy residential, Ordinary residential, Poor residential, Crafts and workshops, Warehouses, Religious, Administrative, Military, Gardens, Public spaces, Industrial
+  * Commercial, Wealthy residential, Ordinary residential, Poor residential, Crafts and workshops, Warehouses, Educational, Religious, Administrative, Military, Gardens, Public spaces, Industrial
 * If River mouth vertex has >150 degree angle opposite to the river ray, the 2 wards next to confluence vertex become a Delta with Farmlands.
 * * If any angle of River mouth vertex with the river ray is less than 30 degrees, the respective ward becomes a beach.
 * Add choices for coast relationship: Bay, Lagoon, Island and Tied Island.
