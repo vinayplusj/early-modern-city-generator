@@ -21,8 +21,8 @@ Future Plans by Milestone Number
 
 ### 6 Region partition and extramural classification
 
-* Allocate Classify and style land according to demand for different urban functions as lightweight fills.
-  * Commercial, Wealthy residential, Ordinary residential, Poor residential, Crafts and workshops, Warehouses, Educational, Religious, Administrative, Military, Gardens, Public spaces, Industrial
+* Allocate Classify and style land according to demand for different urban functions
+  * Commercial, Wealthy residential, Ordinary residential, Poor residential, Crafts and workshops, Industrial, Educational, Religious, Administrative, Military, Market etc.
 * If River mouth vertex has >150 degree angle opposite to the river ray, the 2 wards next to confluence vertex become a Delta with Farmlands.
 * * If any angle of River mouth vertex with the river ray is less than 30 degrees, the respective ward becomes a beach.
 * Add choices for coast relationship: Bay, Lagoon, Island and Tied Island.
@@ -35,6 +35,7 @@ Future Plans by Milestone Number
 
 ### 7 Secondary roads per region
 
+* Ability to Zoom into the Map.
 * Generate secondary street networks with a pattern library (grid, radial, organic, ribbon along water).
 * Patterns consume: region polygon, primary road fragments, and deterministic fields.
 * Output as mesh-referenced paths and junction candidates (not free polylines).
@@ -53,14 +54,15 @@ Future Plans by Milestone Number
 
 * Carve parcels inside blocks with stable, deterministic split.
 * Enforce frontage to roads where possible.
-* Apply region-aware parcel heuristics (commercial near plaza, larger outskirts, irregular slums).
+* Apply region-aware parcel heuristics by kind of Parcel.
 
 ---
 
 ### 10 Buildings as symbols
 
+* Populate with historically appropriate buildings.
 * Place building symbols in parcels with setbacks and basic alignment rules.
-* Add landmark symbols (church, arsenal, guildhall, warehouses) driven by anchors/regions.
+* Add landmark symbols (church, arsenal, guildhall, warehouses, slums, Monasteries, palaces, shipyards, Gardens etc.) driven by anchors/parcel/ward.
 
 ---
 
@@ -68,7 +70,7 @@ Future Plans by Milestone Number
 
 * Add readable labels (districts, gates, landmarks) with collision avoidance.
 * Improve label placement through a spine/medial approximation per region for irregular polygons.
-* Produce style presets (engineer plan, military map, merchant map) without change of geometry.
+* Produce style presets (engineer plan, military map, merchant map etc.) without change of geometry.
 
 ---
 
