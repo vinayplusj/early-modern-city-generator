@@ -36,15 +36,13 @@ Future Plans by Milestone Number
 ### 7 Block carve and Secondary roads per Ward
 
 * Ability to Zoom into the Map
-* Extract blocks as interior faces of the planar graph
-* Partition buildable area into Blocks with stable, deterministic split through seeded growth on face adjacency
 * Generate secondary street networks with a pattern library (grid, radial, organic, ribbon along water)
-* Patterns consume: ward polygon, primary road fragments, and deterministic fields
-* Carve blocks inside wards
+* Patterns consume: ward polygon and function, primary road fragments, and deterministic fields
+* Snap, split, and merge all roads into a single planar road graph
+* Partition buildable area into Blocks as interior faces of the planar graph
 * Each block should have street frontage, a suitable area and a shape that can accommodate buildings
 * Apply ward-aware block heuristics by kind of block
 * Output as mesh-referenced paths and junction candidates (not free polylines)
-* Snap, split, and merge all roads into a single planar road graph
 
 ---
 
