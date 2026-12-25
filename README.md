@@ -9,75 +9,66 @@ Future Plans by Milestone Number
 
 ### 5 Primary roads (intent + route on mesh)
 
-* Define required connections: gate↔plaza, plaza↔citadel, plaza↔docks (if present).
-* Route on `CityMesh`: Use a cost model (water, ditch/glacis, citadel avoidance, slope later).
-* Output roads as mesh-referenced paths (edge lists + polyline) for stability.
-* Add choice for water location to be Mouth of a river and Confluence of Rivers.
-* Bridge generation. River edges remain outside the fortress curtain walls.
+* Define required connections: gate↔plaza, plaza↔citadel, plaza↔docks (if present)
+* Route on `CityMesh`: Use a cost model (water, ditch/glacis, citadel avoidance, slope later)
+* Output roads as mesh-referenced paths (edge lists + polyline) for stability
+* Add choice for water location to be Mouth of a river and Confluence of Rivers
+* Bridge generation. River edges remain outside the fortress curtain walls
 * Create Agricultural lands and Biomes beyond the Outer Boundary
 * Primary roads extend as splines through Agricultural lands and Biomes
 
 ---
 
-### 6 Region partition and extramural classification
+### 6 Ward partition and extramural classification
 
-* Allocate Classify and style land according to demand for different urban functions
-  * Commercial, Wealthy residential, Ordinary residential, Poor residential, Crafts and workshops, Industrial, Educational, Religious, Administrative, Military, Market etc.
-* If River mouth vertex has >150 degree angle opposite to the river ray, the 2 wards next to confluence vertex become a Delta with Farmlands.
-* * If any angle of River mouth vertex with the river ray is less than 30 degrees, the respective ward becomes a beach.
-* Add choices for coast relationship: Bay, Lagoon, Island and Tied Island.
+* Classify wards (intra-mural vs extra-mural, water-adjacent, market-adjacent)
+* Allocate Classify and style ward as per demand for different urban functions
+  * Commercial, Wealthy residential, Ordinary residential, Poor residential, Crafts and workshops, Industrial, Educational, Religious, Administrative, Military, Market etc
+* If River mouth vertex has >150 degree angle opposite to the river ray, the 2 wards next to confluence vertex become a Delta with Farmlands
+* * If any angle of River mouth vertex with the river ray is less than 30 degrees, the respective ward becomes a beach
+* Add choices for coast relationship: Bay, Lagoon, Island and Tied Island
 * Explicitly enforce “new town = adjacent wards not on Outer Boundary of city”
-* Wards to get larger the farther they are from the Fortress.
-* Bridges to be a part of the city Mesh.
-* Partition buildable area into regions through seeded growth on face adjacency (multi-source BFS with weights).
+* Wards to get larger the farther they are from the Fortress
+* Bridges to be a part of the city Mesh
 
 ---
 
-### 7 Secondary roads per region
+### 7 Block carve and Secondary roads per Ward
 
-* Ability to Zoom into the Map.
-* Generate secondary street networks with a pattern library (grid, radial, organic, ribbon along water).
-* Patterns consume: region polygon, primary road fragments, and deterministic fields.
-* Output as mesh-referenced paths and junction candidates (not free polylines).
-
----
-
-### 8 Road graph normalisation and block extraction
-
-* Snap, split, and merge all roads into a single planar road graph.
-* Extract blocks as interior faces of the planar graph.
-* Classify blocks (intra-mural vs extra-mural, water-adjacent, market-adjacent).
+* Ability to Zoom into the Map
+* Extract blocks as interior faces of the planar graph
+* Partition buildable area into Blocks with stable, deterministic split through seeded growth on face adjacency
+* Generate secondary street networks with a pattern library (grid, radial, organic, ribbon along water)
+* Patterns consume: ward polygon, primary road fragments, and deterministic fields
+* Carve blocks inside wards
+* Each block should have street frontage, a suitable area and a shape that can accommodate buildings
+* Apply ward-aware block heuristics by kind of block
+* Output as mesh-referenced paths and junction candidates (not free polylines)
+* Snap, split, and merge all roads into a single planar road graph
 
 ---
 
-### 9 Parcel carve (v1 + region-aware refinements)
+### 8 Buildings as signs
 
-* Carve parcels inside blocks with stable, deterministic split.
-* Enforce frontage to roads where possible.
-* Apply region-aware parcel heuristics by kind of Parcel.
-
----
-
-### 10 Buildings as symbols
-
-* Populate with historically appropriate buildings.
-* Place building symbols in parcels with setbacks and basic alignment rules.
-* Add landmark symbols (church, arsenal, guildhall, warehouses, slums, Monasteries, palaces, shipyards, Gardens etc.) driven by anchors/parcel/ward.
+* Populate blocks with historically appropriate buildings (Multi-source Breadth-First Search with weights)
+* Place building signs in blocks with setbacks and basic alignment rules
+* Add landmark signs (church, arsenal, guildhall, warehouses, slums, Monasteries, palaces, shipyards, Gardens etc.) driven by anchors/block/ward
 
 ---
 
-### 11 Labels and styles (v1 + improved placement)
+### 9 Labels and styles (v1 + improved placement)
 
-* Add readable labels (districts, gates, landmarks) with collision avoidance.
-* Improve label placement through a spine/medial approximation per region for irregular polygons.
-* Produce style presets (engineer plan, military map, merchant map etc.) without change of geometry.
+* Add readable labels (districts, gates, landmarks) with collision avoidance
+* Improve label placement through a spine/medial approximation per ward for irregular polygons
+* Produce style presets (engineer plan, military map, merchant map, engraved map etc.) without change of geometry
 
 ---
 
-### 12 Export (SVG/PNG/JSON)
+### 10 Export (SVG/PNG/JSON)
 
-* Export deterministic SVG with layer ids and styles.
-* Export versioned JSON schema for mesh + derived layers.
-* Export PNG renders (from SVG or direct) with scale bar and legend.
+* Export deterministic SVG with layer ids and styles
+* Export versioned JSON schema for mesh + derived layers
+* Export PNG renders (from SVG or direct) with scale bar and legend
+* Export choice: standard SVG, layered SVG, monochrome engraved SVG, PNG and JSON city model
 
 ---
