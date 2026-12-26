@@ -36,6 +36,7 @@ import {
   prepareWater,
   prepareNaturalLandComponents,
   prepareNaturalBoundaryMesh,
+  prepareNaturalTransport,
   outerWards
 } from "../split_wards.js";
 import {
@@ -868,7 +869,10 @@ export const SPLIT_STAGES = [
   
   {id: 55, name: "naturalBoundaryMesh",
    run: prepareNaturalBoundaryMesh},
-  
+
+  {id: 56, name: "naturalTransport",
+   run: prepareNaturalTransport},
+
   ...PIPELINE_STAGES.filter(
     item => item.id >= 60 && item.id <= 111
   ),
