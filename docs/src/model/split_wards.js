@@ -91,16 +91,15 @@ export function prepareNaturalLandComponents({ctx,seed}){
   if(old){
     previous=old.naturalPartition;
     check(previous&&previous.worldWater===s.worldWater,"Missing committed natural partition");
-    const centre=s.worldWater.spec.centre;
-    // The existing road exit belongs to the transitional fixed-bank mesh.
-    // Select the nearest actual natural home-bank direction instead.
-    const exits=previous.envelope.filter(p=>containsPolygon(
-      [previous.outerComponents[0]],mix(centre,p,.96)));
-    exits.sort((a,b)=>dist(a,old.exit)-dist(b,old.exit));
-    // A ready natural plan owns its physical growth direction. Otherwise
-    // retain the transitional legacy direction without dropping validation.
-    growthExit=old.naturalPrimaryRoads?.audit?.ok?
-      old.naturalPrimaryRoads.primaryExit?.point:exits[0];
+    if(old.naturalPrimaryRoads?.audit?.ok){
+      growthExit=old.naturalPrimaryRoads.primaryExit.point;
+    }else if(old.exit){
+      // Explicit legacy split mode can supply a fixed-bank growth direction.
+      const centre=s.worldWater.spec.centre;
+      const exits=previous.envelope.filter(p=>containsPolygon(
+        [previous.outerComponents[0]],mix(centre,p,.96)));
+      growthExit=exits.sort((a,b)=>dist(a,old.exit)-dist(b,old.exit))[0];
+    }
     check(growthExit,"No natural dry growth direction");
   }
   const raw=partitionNaturalLand({
