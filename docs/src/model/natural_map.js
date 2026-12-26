@@ -248,8 +248,7 @@ function classifyNewTown(mesh,partition,roads,roadGraph){
   const queue=eligible.map(c=>[c.id]),seen=new Set(queue.map(ids=>ids.join(",")));
   const limit=12000;let searchLimited=false;
   for(let i=0;i<queue.length;i++){
-    const ids=queue[i].slice().sort((a,b)=>a-b),key=ids.join(",");
-    if(seen.has(key))continue;seen.add(key);
+    const ids=queue[i];
     if(ids.length>max)continue;
     if(ids.length>=min)groups.push(ids);
     if(ids.length<max)for(const id of new Set(ids.flatMap(q=>[...adj.get(q)])))
