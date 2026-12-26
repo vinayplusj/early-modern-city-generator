@@ -21,7 +21,7 @@ Future Plans by Milestone Number
 
 ### 6 Ward partition and extramural classification
 
-* Introduce City commercial profile as a generation parameter
+* Introduce City commercial profile as a generation parameter. Provide user Choice of Primary and secondary purpose of City
  * Military headquarters, Government, Manufacture, Education, Religion, Inland trade, Maritime trade, Perishable trade, Non perishable trade, Finance, Mixed
 * Classify wards (intra-mural vs extra-mural, water-adjacent, market-adjacent)
 * Allocate Classify and style ward as per demand for different urban functions
@@ -32,6 +32,7 @@ Future Plans by Milestone Number
 * Explicitly enforce “new town = adjacent wards not on Outer Boundary of city”
 * Wards to get larger the farther they are from the Fortress
 * Bridges to be a part of the city Mesh
+* Change Biome selector to provide user choice of up to 3 Biomes to combine
 
 ---
 
