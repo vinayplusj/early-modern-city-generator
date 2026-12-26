@@ -66,12 +66,16 @@ export function runWarpFieldStage({
 
   bastionsForWarp,
   bastionPolys,
-
   warpFortParams,
   warpDebugEnabled,
+	naturalGatePlanner = null,
 }) {
 
-  if (ctx.state?.routingMesh?.waterAudit?.ok !== true) {
+  if (naturalGatePlanner) {
+    if (!ctx.state.split?.naturalPreWarpAudit?.ok) {
+      throw Error("[110] Natural water and mesh must pass before warp");
+    }
+  } else if (ctx.state?.routingMesh?.waterAudit?.ok !== true) {
     throw new Error("[110] The indexed water audit must pass before fortress warp");
   }	
   // Keep behaviour: generator stores warp config on ctx.params.warpFort.
@@ -225,8 +229,7 @@ export function runWarpFieldStage({
 	}
   // Resolve final attachment geometry before
   // computing dependent fortification outputs.
-
-	ctx.state.gatePlan = planGates(
+	ctx.state.gatePlan = (naturalGatePlanner ?? planGates)(
 	  ctx,
 	  wallCurtainForDraw
 	);
