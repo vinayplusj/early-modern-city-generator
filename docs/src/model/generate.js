@@ -218,15 +218,45 @@ export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDe
   ]) {
     try {
       const compact = {spiral, boundary, radius, attempt:attempt++};
-      const city = generateCity(seed, bastionDensity, bastionTargetN,
-        gateCount, gateDensity, site, compact);
+      function build(layout) {
+        return generateCity(seed, bastionDensity, bastionTargetN,
+          gateCount, gateDensity, site, layout);
+      }
+      const city = build(compact);
       if(naturalMode(site)){
-        requireNaturalCity(city);
-        const {approvedPlan,...activeMap}=buildNaturalMap({...city,seed},site?.biome);
-        return {...city,seed,compact,activeMap,
-          site:{...city.site,agriculture:true,biome:activeMap.biomes.mode},
-          split:{...city.split,naturalPrimaryRoads:approvedPlan}};
-      }      
+        function publish(candidate, layout){
+          requireNaturalCity(candidate);
+          const {approvedPlan,...activeMap}=buildNaturalMap({...candidate,seed},site?.biome);
+          return {...candidate,seed,compact:layout,activeMap,
+            site:{...candidate.site,agriculture:true,biome:activeMap.biomes.mode},
+            split:{...candidate.split,naturalPrimaryRoads:approvedPlan}};
+        }
+        const original=publish(city,compact);
+        if(original.activeMap.newTown.status==="classified" ||
+           city.growth?.status!=="applied" || (site?.growth??"full")!=="full")return original;
+        // Rebuild both growth passes with one consistent outer-site stream.
+        const attempts=[];
+        for(let siteVariant=1;siteVariant<=3;siteVariant++){
+          const layout={...compact,siteVariant};
+          try{
+            const next=build(layout);
+            if(next.growth?.status!=="applied" || !next.growth.audit?.ok){
+              attempts.push(next.growth?.reason??"growth failed");
+              continue;
+            }
+            const result=publish(next,layout);
+            if(result.activeMap.audit.complete){
+              return {...result,siteSearch:{selected:siteVariant,attempts}};
+            }
+            attempts.push(result.activeMap.newTown.status==="classified"?
+              "incomplete countryside":"no valid group");
+          }catch(error){
+            if(error.constructor!==Error)throw error;
+            attempts.push(error.message);
+          }
+        }
+        return {...original,siteSearch:{selected:0,attempts}};
+      }
       if (!city.debug.invariants.ok || !city.debug.bridges.ok ||
           !city.debug.fortressWater.ok || !city.mesh.waterAudit.ok ||
           !city.mesh.geometryAudit.ok) throw Error("Invalid compact layout");
@@ -314,6 +344,7 @@ function generateCity(
   ctx.params.warpDebugEnabled = WARP_FORT.debug;
   ctx.params.growth = growth;
   ctx.params.splitWards = site?.splitWards !== false;
+  ctx.params.siteVariant = compact.siteVariant ?? 0;
   ctx.params.outerBudget = site?.outerWardBudget ?? 14;
     
   // Phase 1: run the full generator pipeline and return the assembled model.
