@@ -17,7 +17,7 @@ function fortGeometry(s,ravelins=[]){
 }
 export function auditNaturalAfterWarp({ctx}){
   const s=ctx.state;
-  s.split.naturalFortressAudit=auditNaturalFortress({partition:s.naturalPartition,...fortGeometry(s)});
+    s.split.naturalFortressAudit=auditNaturalFortress({partition:s.naturalPartition,...fortGeometry(s,s.outworks??[])});
 }
 export function prepareNaturalPrimaryRoads({ctx}){
   const s=ctx.state,old=ctx.params.growth?.split;
@@ -25,7 +25,8 @@ export function prepareNaturalPrimaryRoads({ctx}){
   s.split.naturalPrimaryRoads=planNaturalPrimaryRoads({
     partition:s.naturalPartition,transport:s.naturalTransport,fort,
     anchors:s.anchors,gates:s.fortGeometryWarped.gatesWarped,
-    primaryGateId:s.fortGeometryWarped.primaryGateWarped.idx,
+    citadelWardId:s.inner.coreSet.citadelWardId,
+    primaryGateId:old?.naturalPrimaryRoads?.primaryExit?.gateId ?? s.fortGeometryWarped.primaryGateWarped.idx,
     previous:old?.naturalPrimaryRoads,previousEnvelope:old?.naturalPartition?.envelope
   });
 }
