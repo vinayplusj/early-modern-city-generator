@@ -22,6 +22,7 @@ import {
   pointInPolyOrOn,
 } from "../geom/poly.js";
 import { runPipeline } from "./pipeline/run_pipeline.js";
+import { buildNaturalMap, recolourNaturalMap } from "./natural_map.js";
 
 // Canonical generation space.
 //
@@ -66,8 +67,8 @@ const WARP_FORT = {
 // ---------------- Build / version stamp ----------------
 // Update this string when you make meaningful changes.
 export const GENERATOR_BUILD = {
-  version: "5.14",
-  buildDate: "2026-12-24",
+  version: "5.15",
+  buildDate: "2026-12-26",
   commit: "manual",
 };
 
@@ -222,7 +223,11 @@ export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDe
       const countryside = buildCountryside(model);
       if (countryside.blocked.length) throw Error("Blocked exterior road");
       const result = { ...model, countryside, compact };
-      return { ...result, mapGeometry: buildMapGeometry(result) };
+      const legacy = { ...result, mapGeometry: buildMapGeometry(result) };
+      // The old pipeline remains a compatibility scaffold during cutover.
+      // It cannot silently become the displayed geography on failure.
+      if (site?.splitWards === false || site?.mapMode === "legacy") return legacy;
+      return { ...legacy, activeMap: buildNaturalMap(legacy, site?.biome) };
     } catch (error) {
       if (error.constructor !== Error) throw error;
       failure = error;
@@ -239,6 +244,9 @@ export function withBiome(city, selection) {
     site: { ...city.site, agriculture: true, biome: biomes.mode },
     biomes,
     agriculture: assignFieldUses(city.agriculture, biomes),
+    ...(city.activeMap ? {
+      activeMap: recolourNaturalMap(city.activeMap, selection),
+    } : {}),    
   };
 }
 
