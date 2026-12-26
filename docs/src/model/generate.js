@@ -105,6 +105,17 @@ function checkGrowth(a, b) {
   const ids = a.coreSet.outerIdsForHull;
   if (a.split) {
     if (a.split.inner !== b.split?.inner) throw Error("Lost inner snapshot");
+    if (a.split.worldWater && a.split.worldWater !== b.split?.worldWater) {
+      throw Error("Natural water changed during growth");
+    }
+    if (a.split.naturalPartition) {
+      const before=a.split.naturalPartition,after=b.split?.naturalPartition;
+      if (!after || !b.split.naturalMesh?.audit?.ok ||
+          after.outerArea<=before.outerArea ||
+          before.sites.some(p=>!after.sites.includes(p))) {
+        throw Error("Natural dry land growth failed");
+      }
+    }    
     for (const field of ["riverOnMesh", "shorelineOnMesh", "tributary"]) {
       const path = city => field === "tributary" ? city.water.tributary?.points : city.water[field];
       const before = path(a), after = path(b);
