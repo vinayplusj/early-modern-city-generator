@@ -23,6 +23,7 @@ import {
 } from "../geom/poly.js";
 import { runPipeline } from "./pipeline/run_pipeline.js";
 import { buildNaturalMap, recolourNaturalMap } from "./natural_map.js";
+import {requireNaturalCity,auditNaturalGrowth} from "./terrain/natural_growth.js";
 
 // Canonical generation space.
 //
@@ -200,6 +201,10 @@ function checkGrowth(a, b) {
   }
 }
 
+// Explicit compatibility branch; natural mode publishes the actual natural
+// route authority and does not generate obsolete display-only geometry.
+const naturalMode=site=>site?.splitWards!==false&&site?.mapMode!=="legacy";
+
 // Try fewer outer seeds first. Keep the same seed and fortress settings.
 export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site = {}) {
   if (site?.outerWardBudget != null &&
@@ -215,6 +220,13 @@ export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDe
       const compact = {spiral, boundary, radius, attempt:attempt++};
       const city = generateCity(seed, bastionDensity, bastionTargetN,
         gateCount, gateDensity, site, compact);
+      if(naturalMode(site)){
+        requireNaturalCity(city);
+        const {approvedPlan,...activeMap}=buildNaturalMap({...city,seed},site?.biome);
+        return {...city,seed,compact,activeMap,
+          site:{...city.site,agriculture:true,biome:activeMap.biomes.mode},
+          split:{...city.split,naturalPrimaryRoads:approvedPlan}};
+      }      
       if (!city.debug.invariants.ok || !city.debug.bridges.ok ||
           !city.debug.fortressWater.ok || !city.mesh.waterAudit.ok ||
           !city.mesh.geometryAudit.ok) throw Error("Invalid compact layout");
@@ -223,11 +235,7 @@ export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDe
       const countryside = buildCountryside(model);
       if (countryside.blocked.length) throw Error("Blocked exterior road");
       const result = { ...model, countryside, compact };
-      const legacy = { ...result, mapGeometry: buildMapGeometry(result) };
-      // The old pipeline remains a compatibility scaffold during cutover.
-      // It cannot silently become the displayed geography on failure.
-      if (site?.splitWards === false || site?.mapMode === "legacy") return legacy;
-      return { ...legacy, activeMap: buildNaturalMap(legacy, site?.biome) };
+      return {...result,mapGeometry:buildMapGeometry(result)};
     } catch (error) {
       if (error.constructor !== Error) throw error;
       failure = error;
@@ -238,15 +246,16 @@ export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDe
 
 // A change of biome reuses the entire city and its fixed field layout.
 export function withBiome(city, selection) {
+  if(city.activeMap){
+    const activeMap=recolourNaturalMap(city.activeMap,selection);
+    return {...city,activeMap,site:{...city.site,agriculture:true,biome:activeMap.biomes.mode}};
+  }  
   const biomes = buildBiomes(city, city.agriculture, city.seed, selection);
   return {
     ...city,
     site: { ...city.site, agriculture: true, biome: biomes.mode },
     biomes,
     agriculture: assignFieldUses(city.agriculture, biomes),
-    ...(city.activeMap ? {
-      activeMap: recolourNaturalMap(city.activeMap, selection),
-    } : {}),    
   };
 }
 
@@ -312,7 +321,8 @@ function generateCity(
   }
   // First pass. Establish the original city.
 const base = build(null);
-
+const natural=naturalMode(site);
+if(natural)requireNaturalCity(base);
 const mode = site?.growth ?? "full";
 
 // Milestone 5.3A.
@@ -338,11 +348,13 @@ try {
   // Second pass. Rebuild the expanded city.
   const city = build(input);
 
-  checkGrowth(base, city);
+  let growthAudit=null;
+  if(natural){
+    growthAudit=auditNaturalGrowth(base,city,{addWards:mode==="full"});
+    if(!growthAudit.ok)throw Error(growthAudit.errors.join("; "));
+  }else checkGrowth(base,city);
 
-  const added =
-    city.wards.length - base.wards.length;
-
+  const added=natural?growthAudit.addedWards:city.wards.length-base.wards.length;
   return {
     ...city,
 
@@ -350,6 +362,7 @@ try {
       mode,
       status: "applied",
       added,
+      ...(natural?{audit:growthAudit}:{}),
     },
   };
 } catch (e) {
