@@ -1,0 +1,51 @@
+// Validate the natural growth transaction against real protected geometry,
+// dry land and committed physical transport stations, not fixed-bank IDs.
+import {difference,polygonArea,polygon} from "../../geom/polygon_ops.js";
+import {areaQuery,distance} from "./natural_clearance.js";
+const EPS=1e-5;
+const near=(a,b)=>!!a&&!!b&&distance(a,b)<=EPS;
+function sameRing(a,b){
+  return Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&
+    b.some((p,k)=>near(a[0],p)&&a.every((v,i)=>near(v,b[(i+k)%b.length])));
+}
+export function requireNaturalCity(city){
+  const s=city.split,p=s?.naturalPartition,r=s?.naturalPrimaryRoads;
+  if(!s?.inner||!p||p.worldWater!==s.worldWater||!p.organicAudit?.ok||
+    !s.naturalMesh?.audit?.ok||!s.naturalTransport?.audit?.ok||
+    !s.naturalPreWarpAudit?.ok||!s.naturalFortressAudit?.ok||
+    !r?.audit?.ok||!r.audit.clearance?.ok||!r.primaryExit)
+    throw Error("Invalid natural city: "+(r?.audit?.errors?.join("; ")||"geometry not approved"));
+}
+export function auditNaturalGrowth(before,after,{addWards=true}={}){
+  requireNaturalCity(before);requireNaturalCity(after);
+  const a=before.split,b=after.split,p=a.naturalPartition,q=b.naturalPartition;
+  const r=a.naturalPrimaryRoads,s=b.naturalPrimaryRoads;
+  const errors=[],check=(ok,msg)=>{if(!ok)errors.push(msg);};
+  check(a.inner===b.inner,"Protected Inner City snapshot changed");
+  check(a.worldWater===b.worldWater,"Committed world water changed");
+  for(const k of ["wall","wallCurtain","citadel","ditchOuter","ditchInner","glacisOuter"])
+    check(sameRing(before[k],after[k]),"Protected "+k+" changed");
+  check(before.bastionPolys.length===after.bastionPolys.length&&
+    before.bastionPolys.every((p,i)=>sameRing(p,after.bastionPolys[i])),"Protected bastion geometry changed");
+  check(near(before.anchors.plaza,after.anchors.plaza)&&near(before.anchors.citadel,after.anchors.citadel),
+    "Protected landmark changed");
+  const tolerance=Math.max(.02,p.dryArea*1e-7);
+  const lostLand=polygonArea(difference(p.dryPolygons,q.dryPolygons));
+  check(lostLand<=tolerance,"Natural growth removed existing dry land");
+  check(q.outerArea-p.outerArea>tolerance,"Natural dry area did not increase");
+  check(p.sites.every(x=>q.sites.includes(x)),"Existing natural ward site was lost");
+  const addedSites=q.sites.filter(x=>!p.sites.includes(x));
+  const oldEnvelope=areaQuery(polygon(p.envelope));
+  if(addWards)check(addedSites.some(x=>!oldEnvelope.has(x,true)),"No new site in expansion land");
+  check(r.gates.length===s.gates.length&&r.gates.every(g=>s.gates.some(h=>g.gateId===h.gateId&&near(g.point,h.point))),
+    "Committed natural gate changed");
+  check(r.primaryExit.gateId===s.primaryExit.gateId,"Primary gate identity changed");
+  check(!oldEnvelope.has(s.primaryExit.point,true)&&s.audit.exitExpanded===true,"Primary road missed natural expansion");
+  check(r.bridges.every(v=>s.bridges.some(w=>w.id===v.id&&v.landings.every((l,i)=>near(l.point,w.landings[i].point)))),
+    "Committed bridge station changed");
+  check(r.dock?!!s.dock&&r.dock.id===s.dock.id&&near(r.dock.landing.point,s.dock.landing.point):!s.dock,
+    "Committed dock station changed");
+  return {ok:errors.length===0,errors,addedArea:q.outerArea-p.outerArea,lostLand,
+    addedSites:addedSites.length,addedWards:q.wards.length-p.wards.length,
+    previousPrimaryExit:r.primaryExit.point,primaryExit:s.primaryExit.point};
+}
