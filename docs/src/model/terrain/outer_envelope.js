@@ -41,14 +41,4 @@ export function buildOuterEnvelope({worldWater:world,centre=world.spec.centre,pr
     rim=hull([...previousEnvelope,...rim,target]);
   }
   return rim;
-}export function buildOuterEnvelope({
-  centre,
-  protectedLoop,
-  previousEnvelope,
-  growthExit
-}) {
-  // Construct the initial envelope.
-  // Apply deterministic growth when required.
-
-  return envelope;
 }
