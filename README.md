@@ -22,10 +22,10 @@ Future Plans by Milestone Number
 ### 6 Ward partition and extramural classification
 
 * Introduce City commercial profile as a generation parameter. Provide user Choice of Primary and secondary purpose of City
- * Military headquarters, Government, Manufacture, Education, Religion, Inland trade, Maritime trade, Perishable trade, Non perishable trade, Finance, Mixed
+* * Military headquarters, Government, Manufacture, Education, Religion, Inland trade, Maritime trade, Perishable trade, Non perishable trade, Finance, Mixed
 * Classify wards (intra-mural vs extra-mural, water-adjacent, market-adjacent)
 * Allocate Classify and style ward as per demand for different urban functions
-  * Commercial, Wealthy residential, Ordinary residential, Poor residential, Crafts and workshops, Industrial, Educational, Religious, Administrative, Military, Market etc
+* * Commercial, Wealthy residential, Ordinary residential, Poor residential, Crafts and workshops, Industrial, Educational, Religious, Administrative, Military, Market etc
 * If River mouth vertex has >150 degree angle opposite to the river ray, the 2 wards next to confluence vertex become a Delta with Farmlands
 * * If any angle of River mouth vertex with the river ray is less than 30 degrees, the respective ward becomes a beach
 * Add choices for coast relationship: Bay, Lagoon, Island and Tied Island
