@@ -105,6 +105,7 @@ export function prepareNaturalLandComponents({ctx,seed}){
   }
   const raw=partitionNaturalLand({
     world:s.worldWater,protectedLoop:s.inner.interfaceLoop,seed,
+    siteVariant:ctx.params.siteVariant,
     outerBudget:ctx.params.outerBudget,previous,growthExit,
     addSite:growth?.addWards!==false
   });
