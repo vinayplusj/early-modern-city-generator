@@ -7,6 +7,10 @@ import { dist } from "../geom/primitives.js";
 import { indexWaterEdges } from "./water_on_mesh/build.js";
 import { generateWorldWater } from "./terrain/world_water.js";
 import { warpWorldWater, auditWorldWaterClearance } from "./terrain/warp_water.js";
+import { partitionNaturalLand } from "./terrain/natural_partition.js";
+import { containsPolygon } from "../geom/polygon_ops.js";
+import { deformNaturalOuterWards } from "./wards/deform_natural_edges.js";
+import { buildNaturalBoundaryMesh } from "./mesh/city_mesh/build_natural_boundary_mesh.js";
 
 const EPS = 1e-7;
 const key = p => Math.round(p.x/EPS)+":"+Math.round(p.y/EPS);
@@ -76,6 +80,40 @@ export function prepareNaturalWater({ctx}){
   s.worldWater=water;
   s.worldWaterAudit=audit;
 }
+
+// Stage 31 publishes natural dry geography separately from fixed-bank mesh
+// inputs. Never mix natural ward IDs with the legacy routing graph.
+export function prepareNaturalLandComponents({ctx,seed}){
+  const s=ctx.state,growth=ctx.params.growth,old=growth?.split;
+  check(s.worldWater&&s.inner?.interfaceLoop,"Missing natural water or protected Inner City");
+  let previous=null,growthExit=null;
+  if(old){
+    previous=old.naturalPartition;
+    check(previous&&previous.worldWater===s.worldWater,"Missing committed natural partition");
+    const centre=s.worldWater.spec.centre;
+    // The existing road exit belongs to the transitional fixed-bank mesh.
+    // Select the nearest actual natural home-bank direction instead.
+    const exits=previous.envelope.filter(p=>containsPolygon(
+      [previous.outerComponents[0]],mix(centre,p,.96)));
+    exits.sort((a,b)=>dist(a,old.exit)-dist(b,old.exit));
+    growthExit=exits[0];
+    check(growthExit,"No natural dry growth direction");
+  }
+  const raw=partitionNaturalLand({
+    world:s.worldWater,protectedLoop:s.inner.interfaceLoop,seed,
+    outerBudget:ctx.params.outerBudget,previous,growthExit,
+    addSite:growth?.addWards!==false
+  });
+  const n=deformNaturalOuterWards(raw,seed);
+  s.naturalPartition=n;
+  s.naturalEnvelope=n.envelope;
+  s.wetMask=n.wetMask;
+  s.landComponents=n.outerComponents;
+  s.landPartitionAudit={
+    ok:true,homeComponentId:0,area:n.area,dryArea:n.dryArea,wetArea:n.wetArea,
+    protectedArea:n.protectedArea,outerArea:n.outerArea,wardCount:n.wards.length,curvedEdgeCount:n.curves.length
+  };
+ }
 
 export function prepareWater({ctx,cx,cy,seed,waterKind:kind}){
   const s=ctx.state, old=ctx.params.growth?.split;
