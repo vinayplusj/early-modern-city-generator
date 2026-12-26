@@ -97,7 +97,10 @@ export function prepareNaturalLandComponents({ctx,seed}){
     const exits=previous.envelope.filter(p=>containsPolygon(
       [previous.outerComponents[0]],mix(centre,p,.96)));
     exits.sort((a,b)=>dist(a,old.exit)-dist(b,old.exit));
-    growthExit=exits[0];
+    // A ready natural plan owns its physical growth direction. Otherwise
+    // retain the transitional legacy direction without dropping validation.
+    growthExit=old.naturalPrimaryRoads?.audit?.ok?
+      old.naturalPrimaryRoads.primaryExit?.point:exits[0];
     check(growthExit,"No natural dry growth direction");
   }
   const raw=partitionNaturalLand({
