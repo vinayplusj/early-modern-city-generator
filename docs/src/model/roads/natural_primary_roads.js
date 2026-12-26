@@ -5,6 +5,7 @@ import {areaQuery,distance,mix,point,auditNaturalFortress} from "../terrain/natu
 import {routeNaturalGraph} from "../mesh/city_mesh/natural_graph_view.js";
 import {deckIsWet} from "./natural_transport.js";
 import {buildWetMask} from "../terrain/wet_mask.js";
+import {buildGateDistance} from "./natural_gate_distance.js";
 
 const PAD=1.5,EPS=1e-6;
 const unit=(a,b)=>{const L=distance(a,b);return L>EPS?{x:(b.x-a.x)/L,y:(b.y-a.y)/L}:null;};
@@ -12,7 +13,7 @@ const move=(p,v,d)=>({x:p.x+d*v.x,y:p.y+d*v.y});
 const rotate=(v,a)=>({x:v.x*Math.cos(a)-v.y*Math.sin(a),y:v.x*Math.sin(a)+v.y*Math.cos(a)});
 const angles=[0,.20,-.20,.40,-.40,.65,-.65,1,-1,1.25,-1.25,1.45,-1.45,1.65,-1.65];
 const ringEdges=r=>r.map((a,i)=>[a,r[(i+1)%r.length]]);
-export function planNaturalPrimaryRoads({partition,transport,fort,anchors,gates,primaryGateId,previous,previousEnvelope}){
+export function planNaturalPrimaryRoads({partition,transport,fort,anchors,gates,citadelWardId,primaryGateId,previous,previousEnvelope}){
   const base=transport.base,clearance=auditNaturalFortress({partition,...fort});
   const {curtain,wall,bastions,ditch,glacis,ravelins=[],citadel}=fort;
   const dry=areaQuery(partition.dryPolygons),wet=areaQuery(partition.wetPolygons);
@@ -96,6 +97,8 @@ export function planNaturalPrimaryRoads({partition,transport,fort,anchors,gates,
   const linkedInside=q=>options(q,"inner").some(i=>innerReachable.has(i));
   const centre=anchors.centre;
   const gatesById=new Map();
+  const measureGate=buildGateDistance(base,citadelWardId,inside);
+  const requestedGateId=primaryGateId;
   // Allow exactly one dedicated gate passage across the fortress exclusion.
   // Each side is checked against the actual curtain and other obstacles.
   function passage(p){
@@ -127,16 +130,28 @@ export function planNaturalPrimaryRoads({partition,transport,fort,anchors,gates,
     // Preserve the committed natural gate point if it remains safe. If an
     // inherited fixed-bank gate conflicts with the citadel, relocate it to a
     // nearby exact curtain station in the natural plan, not the legacy map.
-    const pinned=previous?.gates.find(q=>q.gateId===g.idx)?.point;
+    const priorGate=previous?.gates.find(q=>q.gateId===g.idx);
+    const pinned=priorGate?.point;
     const original=point(g);
     const nearby=ringEdges(curtain).map(([a,b])=>mix(a,b,.5))
       .filter(p=>distance(p,original)<=150)
       .sort((a,b)=>distance(a,original)-distance(b,original));
-    const choices=[...(pinned?[pinned]:[]),original,...nearby];
+    const choices=pinned?[pinned]:[original,...nearby];
     const found=choices.filter(p=>!gates.some(h=>h.idx!==g.idx&&distance(p,h)<15)&&
        !gateBindings.some(h=>distance(p,h.point)<15));
-    let selected=null;
-    for(const p of found){selected=passage(p);if(selected)break;}
+    let selected=null, firstClear=null;
+    for(const p of found){
+      const candidate=passage(p);
+      if(!candidate)continue;
+      const separation=measureGate(p,candidate.inner);
+      firstClear??={...candidate,separation};
+      if(g.idx!==requestedGateId || separation.ok){
+        selected={...candidate,separation};
+        break;
+      }
+    }
+    // A safe but close gate can still serve as a secondary gate.
+    selected??=firstClear;
     if(!selected){errors.push("No clear gate passage "+g.idx);continue;}
     const {p,inner,outer}=selected;
     const i=attach(inner,"inner","gateInner"),o=attach(outer,"outer","gateOuter");
@@ -144,6 +159,7 @@ export function planNaturalPrimaryRoads({partition,transport,fort,anchors,gates,
     const id=node(p,"gate",null);
     const links=[edge(i,id,"gatePassage",{gateId:g.idx}),edge(id,o,"gatePassage",{gateId:g.idx})];
     const item={gateId:g.idx,point:p,originalPoint:original,relocated:distance(p,original)>EPS,
+      separation:selected.separation,initialSteps:priorGate?.initialSteps??firstClear.separation.steps,                
       nodeId:id,innerNodeId:i,outerNodeId:o,edgeIds:links};
     gateBindings.push(item);gatesById.set(g.idx,item);
   }
@@ -242,7 +258,15 @@ export function planNaturalPrimaryRoads({partition,transport,fort,anchors,gates,
     const out={intentId,...r,polyline:r.nodeIds.map(id=>point(nodes[id]))};
     roads.push(out);return out;
   }
-  const primary=gatesById.get(primaryGateId);
+  let primary=gatesById.get(requestedGateId);
+  if(!primary?.separation.ok && !previous){
+    primary=gateBindings.filter(g=>g.separation.ok)
+      .sort((a,b)=>b.separation.steps-a.separation.steps || a.gateId-b.gateId)[0];
+  }
+  if(!primary?.separation.ok)errors.push("No eligible primary gate at least two junctions from Citadel");
+  primaryGateId=primary?.gateId??requestedGateId;
+  const gateAudit={requestedGateId,gateId:primaryGateId,steps:primary?.separation.steps??null,
+    ok:primary?.separation.ok===true};
   road("gate_plaza",primary?.nodeId,plaza,"inner",primaryGateId);
   road("plaza_citadel",plaza,citadelNode,"inner");
   if(transport.audit.hasDock)road("plaza_docks",plaza,dock?.nodeId);
@@ -308,6 +332,6 @@ export function planNaturalPrimaryRoads({partition,transport,fort,anchors,gates,
   if(previous?.audit.ok&&exitExpanded!==true)errors.push("Natural primary exit missed expansion");
   return {graph,roads,bridges,dock,gates:gateBindings,exits,plazaNodeId:plaza,citadelNodeId:citadelNode,
     primaryExit,
-    audit:{ok:errors.length===0,errors,clearance,isolatedComponents:isolated,rejectedBridgeIds:tried,
+    audit:{ok:errors.length===0,errors,clearance,gateAudit,isolatedComponents:isolated,rejectedBridgeIds:tried,
       lostGateIds,lostBridgeIds,lostDockId,exitExpanded}};
 }
