@@ -34,6 +34,7 @@ import {
   drawWardLandmarks,
 } from "./stages/wards_debug.js";
 import { mapProjection } from "../model/map_curves.js";
+import { renderNaturalMap } from "./stages/natural_map.js";
 
 function drawPolyline(ctx, poly, opts = {}) {
   if (!ctx || !Array.isArray(poly) || poly.length < 2) return;
@@ -109,6 +110,7 @@ function drawPrimaryRoadsMetaDebug(ctx, model) {
 
 // ---------- Public render ----------
 export function render(ctx, model) {
+  if (model.activeMap?.kind === "natural") return renderNaturalMap(ctx,model);
   const projection = mapProjection(model);
   const curveRing = projection.ring;
   const line = projection.line;
