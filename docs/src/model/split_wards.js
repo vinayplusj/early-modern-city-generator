@@ -11,6 +11,7 @@ import { partitionNaturalLand } from "./terrain/natural_partition.js";
 import { containsPolygon } from "../geom/polygon_ops.js";
 import { deformNaturalOuterWards } from "./wards/deform_natural_edges.js";
 import { buildNaturalBoundaryMesh } from "./mesh/city_mesh/build_natural_boundary_mesh.js";
+import { buildNaturalTransport } from "./roads/natural_transport.js";
 
 const EPS = 1e-7;
 const key = p => Math.round(p.x/EPS)+":"+Math.round(p.y/EPS);
@@ -317,7 +318,19 @@ export function prepareNaturalBoundaryMesh({ctx}){
   check(s.naturalPartition&&s.split,"Missing natural land partition");
   s.naturalMesh=buildNaturalBoundaryMesh({inner:s.inner,partition:s.naturalPartition});
   s.split.naturalMesh=s.naturalMesh;
-  };
+}
+
+// Stage 56: exact natural-bank transport candidates; not yet active roads.
+export function prepareNaturalTransport({ctx}){
+  const s=ctx.state;
+  check(s.naturalMesh&&s.naturalPartition,"Missing natural mesh");
+  s.naturalTransport=buildNaturalTransport({
+    mesh:s.naturalMesh,partition:s.naturalPartition,
+    bridgesEnabled:ctx.site.bridges!==false,hasDock:!!ctx.site.hasDock,
+    previous:ctx.params.growth?.split?.naturalTransport
+  });
+  check(s.naturalTransport.audit.ok,"Natural transport graph inconsistency");
+  s.split.naturalTransport=s.naturalTransport;
 }
 
 export function bindFixed(ctx,graph,water) {
