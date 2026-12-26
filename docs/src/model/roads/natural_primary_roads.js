@@ -4,6 +4,8 @@ import {polygon,polygonArea,intersection} from "../../geom/polygon_ops.js";
 import {areaQuery,distance,mix,point,auditNaturalFortress} from "../terrain/natural_clearance.js";
 import {routeNaturalGraph} from "../mesh/city_mesh/natural_graph_view.js";
 import {deckIsWet} from "./natural_transport.js";
+import {buildWetMask} from "../terrain/wet_mask.js";
+
 const PAD=1.5,EPS=1e-6;
 const unit=(a,b)=>{const L=distance(a,b);return L>EPS?{x:(b.x-a.x)/L,y:(b.y-a.y)/L}:null;};
 const move=(p,v,d)=>({x:p.x+d*v.x,y:p.y+d*v.y});
@@ -249,6 +251,23 @@ export function planNaturalPrimaryRoads({partition,transport,fort,anchors,gates,
   const exitIds=[...new Set(base.edges.filter(e=>e.kind==="outerBoundary").flatMap(e=>[e.a,e.b]))]
     .filter(i=>nodes[i].zone==="outer");
   const priorEnvelope=previousEnvelope?areaQuery(polygon(previousEnvelope)):null;
+  // A clipped city wet mask can hide water immediately beyond an exit.
+  // Query a larger window of the SAME immutable geography before choosing
+  // an exit, including enough room for a full-width tangent continuation.
+  const pad=32,xs=partition.envelope.map(p=>p.x),ys=partition.envelope.map(p=>p.y);
+  const x0=Math.min(...xs)-pad,x1=Math.max(...xs)+pad;
+  const y0=Math.min(...ys)-pad,y1=Math.max(...ys)+pad;
+  const frame=[{x:x0,y:y0},{x:x1,y:y0},{x:x1,y:y1},{x:x0,y:y1}];
+  const worldWet=areaQuery(buildWetMask(partition.worldWater,frame).polygons);
+  const construction=areaQuery(polygon(partition.envelope));
+  function exteriorStart(g,c){
+    const r=route(g.outerNodeId,c.i,"outer",g.gateId);
+    if(!r||r.nodeIds.length<2)return false;
+    const p=nodes[c.i],v=unit(nodes[r.nodeIds.at(-2)],p);
+    if(!v)return false;
+    const q=move(p,v,3);
+    return construction.outside(p,q,0,true)&&worldWet.outside(p,q,PAD);
+  }    
   const exits=[];
   for(const g of gateBindings){
     if(g.gateId!==primaryGateId)road("gate_"+g.gateId+"_plaza",g.nodeId,plaza,"inner",g.gateId);
@@ -261,7 +280,9 @@ export function planNaturalPrimaryRoads({partition,transport,fort,anchors,gates,
     }).sort((a,b)=>a.score-b.score||a.i-b.i);
     const preferred=g.gateId===primaryGateId&&priorEnvelope?
       candidates.filter(c=>!priorEnvelope.has(nodes[c.i],true)):candidates;
-    const best=preferred.find(c=>route(g.outerNodeId,c.i,"outer",g.gateId))??
+    const best=preferred.find(c=>exteriorStart(g,c))??
+      preferred.find(c=>route(g.outerNodeId,c.i,"outer",g.gateId))??
+      candidates.find(c=>exteriorStart(g,c))??
       candidates.find(c=>route(g.outerNodeId,c.i,"outer",g.gateId));
     if(!best){errors.push("No dry exit "+g.gateId);continue;}
     exits.push({gateId:g.gateId,nodeId:best.i,point:point(nodes[best.i])});
