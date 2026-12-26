@@ -143,7 +143,8 @@ function renderCurrentModel() {
   const ratio = h / Math.max(1, canvas.getBoundingClientRect().height);
   const above = Math.ceil(controls.getBoundingClientRect().height * ratio);
   const below = Math.ceil(legend.getBoundingClientRect().height * ratio);
-  const extent = model.outerBoundary.concat(model.agriculture.envelope);
+  const geography = model.activeMap ?? model;
+  const extent = geography.outerBoundary.concat(geography.agriculture.envelope);
   const view = computeViewTransform(w, Math.max(1, h - above - below), extent);
   view.ty += above;
   ctx.save();
@@ -179,7 +180,8 @@ function updateBiomeLegend(layer, counts) {
     return item;
   });
   const totals = document.createElement("strong");
-  totals.textContent = "Cropland · Pasture · Orchards";
+  const labels={cropland:"Cropland",pasture:"Pasture",orchard:"Orchards"};
+  totals.textContent = Object.keys(labels).filter(k=>(counts?.[k]??0)>0).map(k=>labels[k]).join(" · ");
   document.getElementById("biomeLegend").replaceChildren(...items, totals);
 }
 
@@ -204,27 +206,37 @@ function regenerate() {
     modelSpace: MODEL_SPACE,
   });
 
-  model = generate(
-    seed,
-    bastionDensity,
-    bastions,
-    0,
-    gateDensity,
-    site
-  );
-
-  const { ok, built, expected } = model.debug.bridges;
+  try {
+    model = generate(seed,bastionDensity,bastions,0,gateDensity,site);
+  } catch (error) {
+    console.error(error);
+    document.getElementById("bridgeStatus").textContent =
+      "City generation failed. "+(model?"Previous map retained. ":"")+error.message;
+    return;
+  }
   const warnings = [];
-  if (!ok) warnings.push(`Placed ${built} of ${expected} bridges. No further safe crossing was found.`);
-  if (model.countryside.blocked.length) {
-    warnings.push("No safe road extension at exit " + model.countryside.blocked.join(", ") + ".");
+  if (model.growth?.status==="fallback") warnings.push("Growth retained the original city: "+model.growth.reason+".");
+  if (model.activeMap) {
+    if (model.activeMap.newTown.status!=="classified")
+      warnings.push("No New Town group satisfies the placement rules.");
+    const {blockedExitIds,shortExitIds} = model.activeMap.audit;
+    if (blockedExitIds.length)
+      warnings.push("No safe exterior road at gate " + blockedExitIds.join(", ") + ".");
+    if (shortExitIds.length)
+      warnings.push("Exterior road ends within farmland at gate " + shortExitIds.join(", ") + ".");
+  } else {
+    const {ok,built,expected} = model.debug.bridges;
+    if (!ok) warnings.push(`Placed ${built} of ${expected} bridges. No further safe crossing was found.`);
+    if (model.countryside.blocked.length)
+      warnings.push("No safe road extension at exit " + model.countryside.blocked.join(", ") + ".");
   }
   document.getElementById("bridgeStatus").textContent = warnings.join(" ");
   displayModel();
 }
 
 function displayModel() {
-  updateBiomeLegend(model.biomes, model.agriculture.counts);
+  const geography = model.activeMap ?? model;
+  updateBiomeLegend(geography.biomes, geography.agriculture.areas ?? geography.agriculture.counts);
   window.model = model;
   renderCurrentModel();
 }
