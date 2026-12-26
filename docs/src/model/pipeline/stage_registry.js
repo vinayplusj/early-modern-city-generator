@@ -26,7 +26,8 @@ import { baseWaterKind, waterPaths } from "../water_on_mesh/paths.js";
 import {
   runDocksStage,
 } from "../stages/130_docks.js";
-
+import {auditNaturalBeforeWarp,auditNaturalAfterWarp,prepareNaturalPrimaryRoads}
+  from "../stages/121_natural_fortress.js";
 import {reserveBridgeSites} from "../roads/bridges.js";
 import {
   prepareInnerSeeds,
@@ -873,14 +874,16 @@ export const SPLIT_STAGES = [
   {id: 56, name: "naturalTransport",
    run: prepareNaturalTransport},
 
-  ...PIPELINE_STAGES.filter(
-    item => item.id >= 60 && item.id <= 111
-  ),
+   ...PIPELINE_STAGES.filter(item => item.id >= 60 && item.id < 110),
+  {id:109, name:"naturalPreWarpAudit", run:auditNaturalBeforeWarp},
+  stage(110), stage(111),
 
   {id:111.5, name:"bridgeCandidates",
    run:reserveBridgeSites},
 
-  ...PIPELINE_STAGES.filter(
-    item => item.id > 111
-  )
+  ...PIPELINE_STAGES.filter(item => item.id > 111 && item.id <= 120),
+  {id:121, name:"naturalFinalFortressAudit", run:auditNaturalAfterWarp},
+  ...PIPELINE_STAGES.filter(item => item.id > 120 && item.id <= 150),
+  {id:151, name:"naturalPrimaryRoads", run:prepareNaturalPrimaryRoads},
+  ...PIPELINE_STAGES.filter(item => item.id > 150)
 ];
