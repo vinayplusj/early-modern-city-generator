@@ -7,6 +7,7 @@ import {buildWetMask,waterCapsule} from "./terrain/wet_mask.js";
 import {FIELD_USES} from "./agriculture/belt.js";
 import {biomeMode} from "./biomes/regions.js";
 import {rngFork} from "./rng/rng_fork.js";
+import {curveOuterConnectors,sameConnectorTopology} from "./roads/organic_outer_connectors.js";
 import {buildActiveRoadGraph} from "./roads/active_road_graph.js";
 import {naturalRouteAlternatives,replaceNaturalRoutes} from "./roads/natural_route_alternatives.js";
 
@@ -151,11 +152,14 @@ function selectedRoads(plan){
 // Positive-length frontage, including a road following a shared ward edge.
 // A point contact is not frontage. Main-road side is measured against the
 // longest frontage segment using the ward's actual interior site.
-function frontage(ward,segments){
+function frontage(ward,segments,connectorIds=[]){
   const query=areaQuery(ward.dryPolygons);
   const banks=ward.dryPolygons.flatMap(p=>[p.outer,...p.holes].flatMap(r=>segmentsOfRing(r)));
+  // Compare one connector with its peers as a whole. Sampling a street
+  // more finely must not reduce its influence on the side calculation.
+  const spans=new Map();  
   let total=0,best=0,side=0;
-  for(const [a,b] of segments){
+  for(const [index,[a,b]] of segments.entries()){
     const L=distance(a,b);if(L<EPS)continue;
     const cuts=[0,1],dx=b.x-a.x,dy=b.y-a.y;
     for(const [c,d] of banks){
@@ -172,7 +176,19 @@ function frontage(ward,segments){
       if(query.has(mix(a,b,(cuts[i-1]+cuts[i])/2),true))covered+=(cuts[i]-cuts[i-1])*L;
     total+=covered;
     const cross=dx*(ward.site.y-a.y)-dy*(ward.site.x-a.x);
-    if(covered>best){best=covered;side=Math.abs(cross)<EPS?0:Math.sign(cross);}
+    const id=connectorIds[index];
+    if(id!=null){
+      const span=spans.get(id)??{length:0,moment:0};
+      span.length+=covered;
+      span.moment+=covered*cross/L;
+      spans.set(id,span);
+    }else if(covered>best){
+      best=covered;side=Math.abs(cross)<EPS?0:Math.sign(cross);
+    }
+  }
+  for(const span of spans.values())if(span.length>best){
+    best=span.length;
+    side=Math.abs(span.moment)<EPS?0:Math.sign(span.moment);
   }
   return {length:total,side};
 }
@@ -233,10 +249,12 @@ function classifyNewTown(mesh,partition,roads,roadGraph){
   const primary=roads.exits.map(e=>({gateId:e.gateId,route:roads.routes.find(r=>
     r.intentId==="gate_"+e.gateId+"_exit")})).filter(p=>p.route)
     .sort((a,b)=>Number(b.gateId===mainId)-Number(a.gateId===mainId)||a.gateId-b.gateId);
+  const byEdge=new Map(roads.edges.map(e=>[e.id,e.connectorId]));
+  for(const p of primary)p.connectorIds=p.route.edgeIds.map(id=>byEdge.get(id));
   const candidates=partition.wards.filter(w=>!boundary.has(w.id)).map(w=>{
     const f=frontage(w,all);
     const primaryFrontage=primary.map(p=>{
-      const m=frontage(w,segments(p.route.polyline));
+    const m=frontage(w,segments(p.route.polyline),p.connectorIds);
       return {gateId:p.gateId,length:m.length,side:m.side};
     });
     return {id:w.id,frontage:f.length,primaryFrontage};
@@ -356,6 +374,37 @@ export function buildNaturalMap(city,selection){
       }
     }
   }
+  // Shape only after choosing the routes. The final short tangent stays
+  // fixed, so the country continuation and agricultural footprint stay fixed.
+  const sameIds=(a,b)=>a.length===b.length&&a.every(id=>b.includes(id));
+  let curves={ids:[],scale:0,skipped:[],reason:"no eligible links"};
+  const attempts=[{scale:1},{scale:.5},{scale:.25}];
+  for(const {scale,only} of attempts){
+    const candidate=curveOuterConnectors(city,plan,result,wet,scale,only);
+    const info=candidate.connectorCurves;
+    if(!info.ids.length){
+      curves={...curves,skipped:info.skipped,reason:info.skipped.length?"protected links":"no eligible links"};
+      if(info.skipped.some(e=>e.reason==="clearance"))continue;
+      break;
+    }
+    const roads=selectedRoads(candidate);
+    const roadGraph=buildActiveRoadGraph(roads,result.countryside.roads,fortPassages.openings);
+    if(!sameConnectorTopology(result.roadGraph,roadGraph,roads)){
+      curves={...curves,reason:"junction change"}; continue;
+    }
+    const newTown=classifyNewTown(mesh,partition,roads,roadGraph);
+    if(!sameIds(newTown.wardIds,result.newTown.wardIds)||
+       !sameIds(newTown.primaryGateIds,result.newTown.primaryGateIds)){
+      // If the full set changes the group, retain an individually safe
+      // curve when possible. Test in stable edge order with a finite bound.
+      if(scale===.25&&only==null)
+        for(const id of info.ids.slice(0,8))attempts.push({scale:1,only:id});
+      curves={...curves,reason:"frontage change"}; continue;
+    }
+    plan=candidate; curves=info;
+    result={...result,roads,roadGraph,newTown};
+    break;
+  }
   const {roads,countryside,fields,short,roadGraph,newTown}=result;
   const wards=[
     ...split.inner.wards.wardsWithRoles.map(w=>({id:"inner:"+w.id,wardId:w.id,kind:"inner",role:w.role,
@@ -372,7 +421,7 @@ export function buildNaturalMap(city,selection){
   return recolourNaturalMap({kind:"natural",seed:city.seed,centre,frame,worldWater:partition.worldWater,
     wetPolygons:wet,dryLandscape,outerBoundary:partition.envelope,wards,mesh,transport:split.naturalTransport,
     roads,roadGraph,countryside:{...countryside,short},agriculture:fields,gates,primaryGate,bridges,dock,
-    newTown,fortPassages,routeRepair:repair,approvedPlan:plan,
+    newTown,fortPassages,routeRepair:repair,connectorCurves:curves,approvedPlan:plan,
     audit:{ok:true, // Geometry only; incomplete planning is reported separately.
       complete:newTown.status==="classified"&&!countryside.blocked.length&&!short.length,
       agriculturalRatio:fields.totalArea/partition.dryArea,
