@@ -21,6 +21,8 @@ Future Plans by Milestone Number
 
 ### 6 Ward partition and extramural classification
 
+* Introduce City commercial profile as a generation parameter
+ * Military headquarters, Government, Manufacture, Education, Religion, Inland trade, Maritime trade, Perishable trade, Non perishable trade, Finance, Mixed
 * Classify wards (intra-mural vs extra-mural, water-adjacent, market-adjacent)
 * Allocate Classify and style ward as per demand for different urban functions
   * Commercial, Wealthy residential, Ordinary residential, Poor residential, Crafts and workshops, Industrial, Educational, Religious, Administrative, Military, Market etc
