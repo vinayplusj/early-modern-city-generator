@@ -8,6 +8,7 @@ import {FIELD_USES} from "./agriculture/belt.js";
 import {biomeMode} from "./biomes/regions.js";
 import {rngFork} from "./rng/rng_fork.js";
 import {buildActiveRoadGraph} from "./roads/active_road_graph.js";
+import {naturalRouteAlternatives,replaceNaturalRoutes} from "./roads/natural_route_alternatives.js";
 
 const fail=m=>{throw Error("[naturalMap] "+m);};
 const EPS=1e-6, RURAL_HALF=1.5;
@@ -244,18 +245,24 @@ function classifyNewTown(mesh,partition,roads,roadGraph){
   const n=partition.wards.length,min=Math.max(2,Math.ceil(.1*n)),max=Math.floor(.3*n);
   const groups=[];
   // Enumerate connected groups only. IDs are sorted for deterministic ties.
-  const queue=eligible.map(c=>[c.id]),seen=new Set();
+  const queue=eligible.map(c=>[c.id]),seen=new Set(queue.map(ids=>ids.join(",")));
+  const limit=12000;let searchLimited=false;
   for(let i=0;i<queue.length;i++){
     const ids=queue[i].slice().sort((a,b)=>a-b),key=ids.join(",");
     if(seen.has(key))continue;seen.add(key);
     if(ids.length>max)continue;
     if(ids.length>=min)groups.push(ids);
     if(ids.length<max)for(const id of new Set(ids.flatMap(q=>[...adj.get(q)])))
-      if(byId.has(id)&&!ids.includes(id))queue.push([...ids,id]);
+      if(byId.has(id)&&!ids.includes(id)){
+        const next=[...ids,id].sort((a,b)=>a-b),k=next.join(",");
+        if(seen.has(k))continue;
+        if(queue.length>=limit){searchLimited=true;continue;}
+        seen.add(k);queue.push(next);
+      }
   }
   const best=chooseNewTownGroup(groups,eligible,primary.map(p=>p.gateId),mainId);
   return {status:best?"classified":"noValidGroup",wardIds:best?.ids??[],
-    primaryGateIds:best?.gateIds??[],
+    primaryGateIds:best?.gateIds??[],searchLimited,
     boundaryWardIds:[...boundary].sort((a,b)=>a-b),candidates,min,max,wardCount:n};
 }
 
@@ -296,21 +303,61 @@ function wallOpenings(wall,plan){
 }
 
 export function buildNaturalMap(city,selection){
-  const split=city.split,partition=split?.naturalPartition,plan=split?.naturalPrimaryRoads,mesh=split?.naturalMesh;
+  const split=city.split,partition=split?.naturalPartition,mesh=split?.naturalMesh;
+  let plan=split?.naturalPrimaryRoads;
   if(!partition||!plan?.audit.ok||!mesh?.audit.ok||!split.naturalFortressAudit?.ok)
     fail("natural geometry not approved");
   const centre=partition.worldWater.spec.centre;
   // Finite geography in canonical units, independent of browser dimensions.
   const frame=rect(centre,2200),wet=buildWetMask(partition.worldWater,frame).polygons;
   const dryLandscape=difference(polygon(frame),wet);
-  const roads=selectedRoads(plan);
-  const countryside=countryRoads({plan,partition,wet,frame,centre,seed:city.seed});
-  const fields=agriculture(partition,wet,countryside.roads,centre,frame);
-  const outerLimit=areaQuery(polygon(fields.envelope));
-  const short=countryside.roads.filter(r=>outerLimit.has(r.points.at(-1),true)).flatMap(r=>r.gateIds);
   const fortPassages=wallOpenings(city.wall,plan);
-  const roadGraph=buildActiveRoadGraph(roads,countryside.roads,fortPassages.openings);
-  const newTown=classifyNewTown(mesh,partition,roads,roadGraph);
+  function evaluate(candidate){
+    const roads=selectedRoads(candidate);
+    const countryside=countryRoads({plan:candidate,partition,wet,frame,centre,seed:city.seed});
+    const fields=agriculture(partition,wet,countryside.roads,centre,frame);
+    const outerLimit=areaQuery(polygon(fields.envelope));
+    const short=countryside.roads.filter(r=>outerLimit.has(r.points.at(-1),true)).flatMap(r=>r.gateIds);
+    const roadGraph=buildActiveRoadGraph(roads,countryside.roads,fortPassages.openings);
+    const newTown=classifyNewTown(mesh,partition,roads,roadGraph);
+    return {roads,countryside,fields,short,roadGraph,newTown};
+  }
+  let result=evaluate(plan);
+  const repair={attempted:false,examined:0,accepted:false,changedGateIds:[],initialStatus:result.newTown.status,
+    rejected:{frontage:0,country:0,geometry:0}};
+  if(result.newTown.status!=="classified"){
+    repair.attempted=true;
+    const alternatives=naturalRouteAlternatives({plan,partition,mesh,wet,
+      excludedWardIds:result.newTown.boundaryWardIds});
+    // Prefer changing one route. If necessary, test two changed routes.
+    // Each candidate goes through exact frontage and planar noding before
+    // expensive country-road and land-use checks. Never relax placement.
+    const singles=alternatives.flat().map(c=>[c]),pairs=[];
+    for(let i=0;i<alternatives.length;i++)for(let j=i+1;j<alternatives.length;j++)
+      for(const a of alternatives[i].slice(0,6))for(const b of alternatives[j].slice(0,6))pairs.push([a,b]);
+    pairs.sort((a,b)=>b[0].score+b[1].score-a[0].score-a[1].score);
+    for(const changes of [...singles,...pairs.slice(0,72)]){
+      repair.examined++;
+      const candidate=replaceNaturalRoutes(plan,changes),roads=selectedRoads(candidate);
+      try{
+        const urban=buildActiveRoadGraph(roads,[],fortPassages.openings);
+        if(classifyNewTown(mesh,partition,roads,urban).status!=="classified"){
+          repair.rejected.frontage++;continue;
+        }
+        const next=evaluate(candidate);
+        // No accepted repair may introduce new failed exterior continuations.
+        if(next.newTown.status!=="classified"){repair.rejected.frontage++;continue;}
+        if(next.countryside.blocked.length||next.short.length){repair.rejected.country++;continue;}
+        plan=candidate;result=next;
+        repair.accepted=true;repair.changedGateIds=changes.map(c=>c.gateId);break;
+      }catch(error){
+        if(error.constructor!==Error)throw error;
+        repair.rejected.geometry++;
+        // A geometric candidate failed; the original approved plan stays intact.
+      }
+    }
+  }
+  const {roads,countryside,fields,short,roadGraph,newTown}=result;
   const wards=[
     ...split.inner.wards.wardsWithRoles.map(w=>({id:"inner:"+w.id,wardId:w.id,kind:"inner",role:w.role,
       polygons:[{outer:w.poly,holes:[]}],site:w.seed})),
@@ -326,7 +373,7 @@ export function buildNaturalMap(city,selection){
   return recolourNaturalMap({kind:"natural",seed:city.seed,centre,frame,worldWater:partition.worldWater,
     wetPolygons:wet,dryLandscape,outerBoundary:partition.envelope,wards,mesh,transport:split.naturalTransport,
     roads,roadGraph,countryside:{...countryside,short},agriculture:fields,gates,primaryGate,bridges,dock,
-    newTown,fortPassages,
+    newTown,fortPassages,routeRepair:repair,approvedPlan:plan,
     audit:{ok:true, // Geometry only; incomplete planning is reported separately.
       complete:newTown.status==="classified"&&!countryside.blocked.length&&!short.length,
       agriculturalRatio:fields.totalArea/partition.dryArea,
