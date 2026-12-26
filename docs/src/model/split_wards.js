@@ -305,7 +305,18 @@ export function outerWards({ctx,seed}){
     naturalEnvelope: s.naturalEnvelope,
     wetMask: s.wetMask,
     landComponents: s.landComponents,
-    landPartitionAudit: s.landPartitionAudit
+    landPartitionAudit: s.landPartitionAudit,
+    naturalPartition: s.naturalPartition
+   };
+}
+
+// Stage 55: publish real natural half-edge topology alongside the still
+// active fixed-bank CityMesh. Route consumers are not migrated in this step.
+export function prepareNaturalBoundaryMesh({ctx}){
+  const s=ctx.state;
+  check(s.naturalPartition&&s.split,"Missing natural land partition");
+  s.naturalMesh=buildNaturalBoundaryMesh({inner:s.inner,partition:s.naturalPartition});
+  s.split.naturalMesh=s.naturalMesh;
   };
 }
 
