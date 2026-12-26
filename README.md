@@ -33,6 +33,7 @@ Future Plans by Milestone Number
 * Wards to get larger the farther they are from the Fortress
 * Bridges to be a part of the city Mesh
 * Change Biome selector to provide user choice of up to 3 Biomes to combine
+* More outworks to fill vacant space between Fortress and Outer Hull
 
 ---
 
