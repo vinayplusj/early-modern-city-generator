@@ -213,8 +213,8 @@ export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDe
   }
   let failure, attempt = 0;
   for (const [spiral, boundary, radius] of [
-    [26,10,0.86], [27,9,0.85], [24,10,0.88], [28,9,0.84], [25,11,0.89],
-    [22,9,0.83], [24,8,0.87], [23,10,0.82], [21,9,0.88],
+    [26,15,0.85], [27,14,0.84], [24,16,0.86], [28,12,0.82], [25,17,0.87],
+    [22,11,0.81], [24,18,0.88], [23,19,0.89], [21,20,0.90],
   ]) {
     try {
       const compact = {spiral, boundary, radius, attempt:attempt++};
