@@ -82,3 +82,38 @@ export function buildActiveRoadGraph(roads,country,openings=[]){
   });
   return {nodes,edges,adj,sourcePieces,gateNodes,audit:{ok:true}};
 }
+
+// Confirm that the actual, split roads still carry every planned crossing.
+// A deck drawn as a dead end cannot pass this check.
+export function auditSelectedRoads(plan,graph){
+  const {nodes,adj,sourcePieces}=graph;
+  const start=nodes.findIndex(n=>distance(n,plan.graph.nodes[plan.plazaNodeId])<=EPS);
+  if(start<0)fail("Plaza missing from selected roads");
+  const seen=new Set([start]);
+  for(const id of seen)for(const step of adj[id])seen.add(step.to);
+  if(seen.size!==nodes.length)fail("Selected road component is disconnected");
+  const crossings=[];
+  for(const bridge of plan.bridges){
+    const r=plan.roads.find(r=>r.intentId==="bridge_"+bridge.id);
+    const i=r?.edgeIds.indexOf(bridge.edgeId)??-1;
+    if(!r||r.nodeIds[0]!==plan.plazaNodeId||i<1||i+2>=r.edgeIds.length)
+      fail("Incomplete bridge route "+bridge.id);
+    const sequence=r.edgeIds.slice(i-1,i+2);
+    const parts=sequence.map(id=>sourcePieces["plan:"+id]);
+    if(parts.some(p=>!p?.length)||
+       plan.graph.edges[sequence[0]].kind!=="bankApproach"||
+       plan.graph.edges[sequence[2]].kind!=="bankApproach")
+      fail("Missing bank approach "+bridge.id);
+    // Check both endpoints in the split graph, even on a reversed route.
+    const deck=parts[1],ends=[deck[0].from,deck.at(-1).to];
+    for(const [k,id] of bridge.nodeIds.entries()){
+      const v=ends[k];
+      const incident=adj[v].some(s=>graph.edges[s.edgeId].sources.some(source=>
+        source==="plan:"+sequence[0]||source==="plan:"+sequence[2]));
+      if(!incident||distance(nodes[v],plan.graph.nodes[id])>EPS)
+        fail("Detached landing "+bridge.id);
+    }
+    crossings.push(bridge.id);
+  }
+  return {ok:true,reachableNodes:seen.size,crossings};
+}
