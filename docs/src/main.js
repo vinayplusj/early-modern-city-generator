@@ -218,7 +218,7 @@ function regenerate() {
   if (model.growth?.status==="fallback") warnings.push("Growth retained the original city: "+model.growth.reason+".");
   if (model.activeMap) {
     if (model.activeMap.newTown.status!=="classified")
-      warnings.push("No New Town group satisfies the placement rules.");
+      warnings.push("No valid New Town found by the bounded route search.");
     const {blockedExitIds,shortExitIds} = model.activeMap.audit;
     if (blockedExitIds.length)
       warnings.push("No safe exterior road at gate " + blockedExitIds.join(", ") + ".");
