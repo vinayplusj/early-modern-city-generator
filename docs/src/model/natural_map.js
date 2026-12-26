@@ -1,0 +1,334 @@
+// Milestone 5.15F: active, model-space geography from the audited natural branch.
+import {polygon,polygonArea,difference,intersection,unionAll} from "../geom/polygon_ops.js";
+import {segmentIntersection} from "../geom/intersections.js";
+import {pointSegmentDistance} from "../geom/poly.js";
+import {areaQuery,distance,mix} from "./terrain/natural_clearance.js";
+import {buildWetMask,waterCapsule} from "./terrain/wet_mask.js";
+import {FIELD_USES} from "./agriculture/belt.js";
+import {biomeMode} from "./biomes/regions.js";
+import {rngFork} from "./rng/rng_fork.js";
+import {buildActiveRoadGraph} from "./roads/active_road_graph.js";
+
+const fail=m=>{throw Error("[naturalMap] "+m);};
+const EPS=1e-6, RURAL_HALF=1.5;
+const add=(p,v,d)=>({x:p.x+v.x*d,y:p.y+v.y*d});
+const unit=(a,b)=>{const l=distance(a,b);return l>EPS?{x:(b.x-a.x)/l,y:(b.y-a.y)/l}:null;};
+const at=t=>({x:Math.cos(t),y:Math.sin(t)});
+const angle=v=>Math.atan2(v.y,v.x);
+const rect=(c,r)=>[{x:c.x-r,y:c.y-r},{x:c.x+r,y:c.y-r},
+  {x:c.x+r,y:c.y+r},{x:c.x-r,y:c.y+r}];
+const segments=path=>path.slice(1).map((b,i)=>[path[i],b]);
+
+function cubic(a,b,c,d,t){
+  return mix(mix(mix(a,b,t),mix(b,c,t),t),mix(mix(b,c,t),mix(c,d,t),t),t);
+}
+
+// Continue the real route, not a projection from the centre. With a
+// convex construction envelope, the sampled path must immediately leave it.
+// The first Bezier handle has the incoming route tangent. Try outward
+// headings in deterministic order; do not force a crossing of water.
+function countryRoads({plan,partition,wet,frame,centre,seed}){
+  const city=areaQuery(polygon(partition.envelope)),water=areaQuery(wet);
+  const extent=areaQuery(polygon(frame)),roads=[],blocked=[];
+  const grouped=new Map();
+  const exits=plan.exits.slice().sort((a,b)=>
+    Number(b.gateId===plan.primaryExit.gateId)-Number(a.gateId===plan.primaryExit.gateId)||a.gateId-b.gateId);
+  for(const exit of exits){
+    const key=exit.nodeId;
+    if(grouped.has(key)){grouped.get(key).gateIds.push(exit.gateId);continue;}
+    const route=plan.roads.find(r=>r.intentId==="gate_"+exit.gateId+"_exit");
+    const start=exit.point,tangent=route&&unit(route.polyline.at(-2),start),radial=unit(centre,start);
+    if(!tangent||!radial)fail("missing exterior road tangent");
+    const random=rngFork(seed,"naturalCountry:"+exit.gateId);
+    const sign=random()<.5?-1:1,bend=15+random()*28;
+    let accepted=null;
+    // Keep the total reach long enough to leave the agricultural belt.
+    // Try shorter dry alternatives only after all long headings fail.
+    const angles=[0,.15,-.15,.3,-.3,.45,-.45,.65,-.65,.9,-.9,1.15,-1.15,1.4,-1.4,1.65,-1.65];
+    for(const length of [1200,1000,800,600,400,220,100]){
+      for(const handle of [70,28,12])for(const base of [angle(tangent),angle(radial)])for(const offset of angles){
+        if(accepted)break;
+        const v=at(base+offset*sign),n={x:-v.y,y:v.x};
+        if(v.x*radial.x+v.y*radial.y<-.12)continue;
+        const end=add(add(start,v,length),n,sign*bend);
+        const b=add(start,tangent,Math.min(handle,length*.19));
+        const c=add(add(end,v,-length*.32),n,-sign*bend*.75);
+        const N=Math.max(16,Math.ceil(length/14));
+        const path=Array.from({length:N+1},(_,i)=>i===0?start:cubic(start,b,c,end,i/N));
+        if(distance(path.at(-1),centre)<distance(start,centre)+length*.2)continue;
+        const safe=segments(path).every(([a,b],i)=>
+          extent.inside(a,b)&&city.outside(a,b,0,i===0)&&
+          water.outside(a,b,RURAL_HALF)&&
+          roads.every(r=>segments(r.points).every(([c,d])=>{
+            const h=segmentIntersection(a,b,c,d);
+            if(h.type==="proper"||h.type==="touch")return false;
+            return Math.min(pointSegmentDistance(a,c,d),pointSegmentDistance(b,c,d),
+              pointSegmentDistance(c,a,b),pointSegmentDistance(d,a,b))>=RURAL_HALF*2;
+          })));
+        if(safe)accepted={id:roads.length,exitNodeId:exit.nodeId,gateIds:[exit.gateId],
+          points:path,halfWidth:RURAL_HALF,initialTangent:tangent};
+      }
+      if(accepted)break;
+    }
+    if(accepted){roads.push(accepted);grouped.set(key,accepted);}
+    else blocked.push(exit.gateId);
+  }
+  return {roads,blocked};
+}
+
+// At most three large, gently curved strips, all using the same sampled
+// divider on both sides. No internal crop/pasture/orchard parcel geometry.
+function strips(frame,centre,seed,count){
+  const R=distance(frame[0],frame[1])/2,rng=rngFork(seed,"naturalMap:bands");
+  const phase=rng()*Math.PI*2,L=R*2.5;
+  // A rotated coordinate frame avoids the same orientation for every seed.
+  const u=at(rng()*Math.PI*2),v={x:-u.y,y:u.x};
+  const world=(x,y)=>add(add(centre,u,x),v,y);
+  const boundaries=Array.from({length:count+1},(_,i)=>{
+    const x=i===0?-L:i===count?L:(i/count-.5)*R*1.3;
+    return Array.from({length:65},(_,j)=>{
+      const y=-L+j*2*L/64;
+      return world(x+(i===0||i===count?0:16*Math.sin(y/310+phase+i*.4)),y);
+    });
+  });
+  return Array.from({length:count},(_,i)=>polygon([...boundaries[i],...boundaries[i+1].slice().reverse()]));
+}
+
+// Build fields outside the true dry city. Reserve rural road width before
+// counting field area. Retain one multipolygon per broad use and biome.
+function agriculture(partition,wet,roads,centre,frame){
+  const city=polygon(partition.envelope);
+  const corridors=unionAll(roads.flatMap(r=>segments(r.points).map(([a,b])=>waterCapsule(a,b,r.halfWidth))));
+  let envelope,polygons,totalArea;
+  for(const factor of [1.9,2.1,2.3,2.5,2.8,3.1]){
+    envelope=partition.envelope.map(p=>add(centre,{x:p.x-centre.x,y:p.y-centre.y},factor));
+    polygons=difference(difference(difference(intersection(polygon(envelope),polygon(frame)),city),wet),corridors);
+    totalArea=polygonArea(polygons);
+    if(totalArea>=2*partition.dryArea)break;
+  }
+  if(totalArea<2*partition.dryArea)fail("insufficient dry agricultural area");
+  return {envelope,polygons,totalArea,corridors};
+}
+
+// Recolour only: preserve all water, ward, road, and agricultural footprints.
+// Automatic mode uses three broad compatible biome regions; a selected
+// biome is uniform. The agricultural uses follow their actual biome.
+export function recolourNaturalMap(map,selection){
+  const mode=biomeMode(selection),random=rngFork(map.seed,"naturalMap:biomes");
+  const palettes=[["broadleaf_forest","grassland","coniferous_forest"],
+    ["grassland","broadleaf_forest","mountain"],["coniferous_forest","grassland","mountain"],
+    ["desert","grassland","mountain"],["tundra","mountain","coniferous_forest"]];
+  const kinds=mode==="auto"?palettes[Math.floor(random()*palettes.length)]:[mode,mode,mode];
+  const bandPolygons=strips(map.frame,map.centre,map.seed,3);
+  const landUses=[],regions=[],areas={cropland:0,pasture:0,orchard:0};
+  for(let i=0;i<3;i++){
+    const kind=kinds[i],allowed=FIELD_USES[kind];
+    const preferred=["cropland","pasture","orchard"][i];
+    const use=allowed.includes(preferred)?preferred:allowed[0];
+    const poly=intersection(map.dryLandscape,bandPolygons[i]);
+    const fields=intersection(map.agriculture.polygons,bandPolygons[i]);
+    if(polygonArea(poly)>EPS)regions.push({kind,polygons:poly});
+    if(polygonArea(fields)>EPS){landUses.push({kind,use,polygons:fields});areas[use]+=polygonArea(fields);}
+  }
+  const fields=Object.keys(areas).filter(use=>areas[use]>EPS).map(use=>({
+    use,polygons:unionAll(landUses.filter(f=>f.use===use).map(f=>f.polygons))}));
+  const total=fields.reduce((s,f)=>s+polygonArea(f.polygons),0);
+  if(Math.abs(total-map.agriculture.totalArea)>Math.max(.02,total*1e-7))
+    fail("classified field area not conserved");
+  return {...map,biomes:{mode,regions,kinds:[...new Set(regions.map(r=>r.kind))]},
+    agriculture:{...map.agriculture,fields,landUses,areas}};
+}
+
+// Only draw selected routes, not every possible graph edge. Keep the
+// original edge IDs and full typed transport graph for future road noding.
+function selectedRoads(plan){
+  const ids=[...new Set(plan.roads.flatMap(r=>r.edgeIds).concat(plan.bridges.map(b=>b.edgeId)))].sort((a,b)=>a-b);
+  return {nodes:plan.graph.nodes,edges:ids.map(id=>plan.graph.edges[id]),
+    routes:plan.roads,exits:plan.exits,primaryExit:plan.primaryExit};
+}
+
+// Positive-length frontage, including a road following a shared ward edge.
+// A point contact is not frontage. Main-road side is measured against the
+// longest frontage segment using the ward's actual interior site.
+function frontage(ward,segments){
+  const query=areaQuery(ward.dryPolygons);
+  const banks=ward.dryPolygons.flatMap(p=>[p.outer,...p.holes].flatMap(r=>segmentsOfRing(r)));
+  let total=0,best=0,side=0;
+  for(const [a,b] of segments){
+    const L=distance(a,b);if(L<EPS)continue;
+    const cuts=[0,1],dx=b.x-a.x,dy=b.y-a.y;
+    for(const [c,d] of banks){
+      const h=segmentIntersection(a,b,c,d);
+      if(h.type==="proper"||h.type==="touch")cuts.push(h.t);
+      if(h.type==="collinear")for(const p of [c,d]){
+        const t=((p.x-a.x)*dx+(p.y-a.y)*dy)/(L*L);
+        if(t>0&&t<1)cuts.push(t);
+      }
+    }
+    cuts.sort((a,b)=>a-b);
+    let covered=0;
+    for(let i=1;i<cuts.length;i++)
+      if(query.has(mix(a,b,(cuts[i-1]+cuts[i])/2),true))covered+=(cuts[i]-cuts[i-1])*L;
+    total+=covered;
+    const cross=dx*(ward.site.y-a.y)-dy*(ward.site.x-a.x);
+    if(covered>best){best=covered;side=Math.abs(cross)<EPS?0:Math.sign(cross);}
+  }
+  return {length:total,side};
+}
+const segmentsOfRing=r=>segments([...r,r[0]]);
+
+// Given connected, count-valid groups and measured frontage, choose the
+// main-road solution first. Exposed separately for deterministic unit tests.
+export function chooseNewTownGroup(groups,candidates,primaryGateIds,mainId){
+  const byId=new Map(candidates.map(c=>[c.id,c]));
+  function bestGroup(gateIds){
+    let best=null;
+    for(const ids of groups){
+      const members=ids.map(id=>byId.get(id));
+      // Count each ward once even when it has frontage on both roads.
+      const front=members.filter(c=>c.primaryFrontage.some(f=>gateIds.includes(f.gateId)&&f.length>=2));
+      if(front.length<Math.ceil(ids.length/2))continue;
+      // Both sides must be represented on EACH selected road; signs taken
+      // from different roads do not establish straddling.
+      if(!gateIds.every(gateId=>{
+        const sides=new Set(front.flatMap(c=>c.primaryFrontage.filter(f=>f.gateId===gateId&&f.length>=2).map(f=>f.side)));
+        return sides.has(-1)&&sides.has(1);
+      }))continue;
+      const score=front.reduce((sum,c)=>sum+Math.max(...c.primaryFrontage.filter(f=>
+        gateIds.includes(f.gateId)).map(f=>f.length)),0);
+      if(!best||score>best.score)best={ids,score,gateIds};
+    }
+    return best;
+  }
+  let best=bestGroup([mainId]);
+  if(!best){
+    const pairs=primaryGateIds.flatMap((p,i)=>primaryGateIds.slice(i+1).map(q=>[p,q]));
+    const alternatives=pairs.map(bestGroup).filter(Boolean).sort((a,b)=>
+      Number(b.gateIds.includes(mainId))-Number(a.gateIds.includes(mainId))||b.score-a.score);
+    best=alternatives[0]??null;
+  }
+  return best;
+}
+
+// Classify only a valid connected and road-fronted non-rim group. Do not
+// reuse the legacy New Town polygon or force a group when the rules conflict.
+function classifyNewTown(mesh,partition,roads,roadGraph){
+  const rimVertices=new Set(mesh.edges.filter(e=>e.kind==="outerBoundary").flatMap(e=>[e.a,e.b]));
+  const boundary=new Set(),adj=new Map(partition.wards.map(w=>[w.id,new Set()]));
+  for(const f of mesh.faces)if(f.kind==="outer"&&f.rings.some(r=>
+    r.some(id=>rimVertices.has(mesh.halfEdges[id].origin))))boundary.add(f.wardId);
+  for(const e of mesh.edges)if(e.halfEdges.length===2){
+    const [a,b]=e.halfEdges.map(id=>mesh.faces[mesh.halfEdges[id].face]);
+    if(a.kind==="outer"&&b.kind==="outer"&&a.wardId!==b.wardId){
+      adj.get(a.wardId).add(b.wardId);adj.get(b.wardId).add(a.wardId);
+    }
+  }
+  const all=roadGraph.edges.filter(e=>!e.kinds.includes("bridge")&&!e.kinds.includes("country"))
+    .map(e=>[roadGraph.nodes[e.a],roadGraph.nodes[e.b]]);
+  // The main gate-to-exit route is preferred. If it cannot supply a legal
+  // group, allow up to two distinct primary gate-to-exit routes. A pair
+  // containing the main road is preferred to a pair of other primary roads.
+  const mainId=roads.primaryExit.gateId;
+  const primary=roads.exits.map(e=>({gateId:e.gateId,route:roads.routes.find(r=>
+    r.intentId==="gate_"+e.gateId+"_exit")})).filter(p=>p.route)
+    .sort((a,b)=>Number(b.gateId===mainId)-Number(a.gateId===mainId)||a.gateId-b.gateId);
+  const candidates=partition.wards.filter(w=>!boundary.has(w.id)).map(w=>{
+    const f=frontage(w,all);
+    const primaryFrontage=primary.map(p=>{
+      const m=frontage(w,segments(p.route.polyline));
+      return {gateId:p.gateId,length:m.length,side:m.side};
+    });
+    return {id:w.id,frontage:f.length,primaryFrontage};
+  });
+  const eligible=candidates.filter(c=>c.frontage>=2),byId=new Map(eligible.map(c=>[c.id,c]));
+  const n=partition.wards.length,min=Math.max(2,Math.ceil(.1*n)),max=Math.floor(.3*n);
+  const groups=[];
+  // Enumerate connected groups only. IDs are sorted for deterministic ties.
+  const queue=eligible.map(c=>[c.id]),seen=new Set();
+  for(let i=0;i<queue.length;i++){
+    const ids=queue[i].slice().sort((a,b)=>a-b),key=ids.join(",");
+    if(seen.has(key))continue;seen.add(key);
+    if(ids.length>max)continue;
+    if(ids.length>=min)groups.push(ids);
+    if(ids.length<max)for(const id of new Set(ids.flatMap(q=>[...adj.get(q)])))
+      if(byId.has(id)&&!ids.includes(id))queue.push([...ids,id]);
+  }
+  const best=chooseNewTownGroup(groups,eligible,primary.map(p=>p.gateId),mainId);
+  return {status:best?"classified":"noValidGroup",wardIds:best?.ids??[],
+    primaryGateIds:best?.gateIds??[],
+    boundaryWardIds:[...boundary].sort((a,b)=>a-b),candidates,min,max,wardCount:n};
+}
+
+// Compute explicit physical gate openings on the composite wall. Keep the
+// closed wall polygon intact for clearance and enclosure audits.
+function wallOpenings(wall,plan){
+  const edges=segmentsOfRing(wall),stations=[0];
+  for(const [a,b] of edges)stations.push(stations.at(-1)+distance(a,b));
+  const perimeter=stations.at(-1),openings=[];
+  for(const gate of plan.gates){
+    const hits=[];
+    for(const id of gate.edgeIds){
+      const e=plan.graph.edges[id],c=plan.graph.nodes[e.a],d=plan.graph.nodes[e.b];
+      for(const [i,[a,b]] of edges.entries()){
+        const h=segmentIntersection(a,b,c,d);
+        if(h.type==="touch"||h.type==="proper"){
+          const station=(stations[i]+h.t*distance(a,b))%perimeter;
+          if(!hits.some(p=>distance(p.point,h.p)<EPS))hits.push({station,point:h.p});
+        }
+      }
+    }
+    if(hits.length!==1)fail("gate "+gate.gateId+" does not cross composite wall exactly once");
+    openings.push({gateId:gate.gateId,...hits[0],halfLength:4.5});
+  }
+  const intervals=openings.flatMap(o=>[-perimeter,0,perimeter].map(k=>
+    [o.station-o.halfLength+k,o.station+o.halfLength+k]));
+  const wallSegments=[];
+  for(const [i,[a,b]] of edges.entries()){
+    const L=stations[i+1]-stations[i];if(L<EPS)continue;
+    let ranges=[[stations[i],stations[i+1]]];
+    for(const [lo,hi] of intervals)ranges=ranges.flatMap(([s,t])=>{
+      if(hi<=s||lo>=t)return [[s,t]];
+      return [[s,Math.max(s,lo)],[Math.min(t,hi),t]].filter(([u,v])=>v-u>EPS);
+    });
+    for(const [s,t] of ranges)wallSegments.push([mix(a,b,(s-stations[i])/L),mix(a,b,(t-stations[i])/L)]);
+  }
+  return {openings,wallSegments};
+}
+
+export function buildNaturalMap(city,selection){
+  const split=city.split,partition=split?.naturalPartition,plan=split?.naturalPrimaryRoads,mesh=split?.naturalMesh;
+  if(!partition||!plan?.audit.ok||!mesh?.audit.ok||!split.naturalFortressAudit?.ok)
+    fail("natural geometry not approved");
+  const centre=partition.worldWater.spec.centre;
+  // Finite geography in canonical units, independent of browser dimensions.
+  const frame=rect(centre,2200),wet=buildWetMask(partition.worldWater,frame).polygons;
+  const dryLandscape=difference(polygon(frame),wet);
+  const roads=selectedRoads(plan);
+  const countryside=countryRoads({plan,partition,wet,frame,centre,seed:city.seed});
+  const fields=agriculture(partition,wet,countryside.roads,centre,frame);
+  const outerLimit=areaQuery(polygon(fields.envelope));
+  const short=countryside.roads.filter(r=>outerLimit.has(r.points.at(-1),true)).flatMap(r=>r.gateIds);
+  const fortPassages=wallOpenings(city.wall,plan);
+  const roadGraph=buildActiveRoadGraph(roads,countryside.roads,fortPassages.openings);
+  const newTown=classifyNewTown(mesh,partition,roads,roadGraph);
+  const wards=[
+    ...split.inner.wards.wardsWithRoles.map(w=>({id:"inner:"+w.id,wardId:w.id,kind:"inner",role:w.role,
+      polygons:[{outer:w.poly,holes:[]}],site:w.seed})),
+    ...partition.wards.map(w=>({id:"outer:"+w.id,wardId:w.id,kind:"outer",role:newTown.wardIds.includes(w.id)?"new_town":"unclassified",
+      polygons:w.dryPolygons,site:w.site}))
+  ];
+  const gates=plan.gates.map(g=>({...fortPassages.openings.find(o=>o.gateId===g.gateId).point,
+    curtainPoint:g.point,gateId:g.gateId,
+    normal:unit(plan.graph.nodes[g.innerNodeId],plan.graph.nodes[g.outerNodeId])}));
+  const primaryGate=gates.find(g=>g.gateId===plan.primaryExit.gateId);
+  const bridges=plan.bridges.map(b=>({id:b.id,edgeId:b.edgeId,deck:b.landings.map(l=>l.point),width:3}));
+  const dock=plan.dock?.landing.point??null;
+  return recolourNaturalMap({kind:"natural",seed:city.seed,centre,frame,worldWater:partition.worldWater,
+    wetPolygons:wet,dryLandscape,outerBoundary:partition.envelope,wards,mesh,transport:split.naturalTransport,
+    roads,roadGraph,countryside:{...countryside,short},agriculture:fields,gates,primaryGate,bridges,dock,
+    newTown,fortPassages,
+    audit:{ok:true, // Geometry only; incomplete planning is reported separately.
+      complete:newTown.status==="classified"&&!countryside.blocked.length&&!short.length,
+      agriculturalRatio:fields.totalArea/partition.dryArea,
+      blockedExitIds:countryside.blocked,shortExitIds:short}},selection);
+}
