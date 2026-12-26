@@ -218,7 +218,7 @@ function regenerate() {
   if (model.growth?.status==="fallback") warnings.push("Growth retained the original city: "+model.growth.reason+".");
   if (model.activeMap) {
     if (model.activeMap.newTown.status!=="classified")
-      warnings.push("No valid New Town found by the bounded route search.");
+       warnings.push("No connected New Town met the frontage rules on the tested sites and routes.");
     const {blockedExitIds,shortExitIds} = model.activeMap.audit;
     if (blockedExitIds.length)
       warnings.push("No safe exterior road at gate " + blockedExitIds.join(", ") + ".");
@@ -252,6 +252,7 @@ document.getElementById("gateDensity")
 
 document.getElementById("water").addEventListener("change", regenerate);
 document.getElementById("biome").addEventListener("change", event => {
+  if (!model) return;
   model = withBiome(model, event.target.value);
   displayModel();
 });
