@@ -131,8 +131,15 @@ export function buildWorldWater(spec,warp={radius:1,main:0,shore:0}) {
     const correction=uv.u-mainU(uv.v);
     const branch=t=>{
       if(t===0) return point;
-      const v=uv.v+spec.branchRise*(1-Math.exp(-5*t))/(1-Math.exp(-5))
-        +spec.branchAmplitude*Math.sin(Math.PI*t)*Math.sin(7*t+spec.branchPhase);
+      // Use physical distance, not a wave stretched over the whole world.
+      // The envelope has zero slope at the confluence and vanishes at the
+      // remote endpoint. Both join and endpoint remain exactly committed.
+      const reach=E-uv.u,d=t*reach;
+      const rise=spec.branchRise*(1-Math.exp(-d/580))/(1-Math.exp(-reach/580));
+      const envelope=(1-Math.exp(-d/65))**2*(1-t*t)**2;
+      const meander=spec.branchAmplitude*envelope*
+        (Math.sin(d/72+spec.branchPhase)+.35*Math.sin(d/31+spec.branchPhase*.7));
+      const v=uv.v+rise+meander;
       const u0=mainU(v)+correction*(1-t);
       return pt(u0+(E-u0)*t,v);
     };
