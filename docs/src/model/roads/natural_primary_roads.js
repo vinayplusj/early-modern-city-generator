@@ -21,9 +21,11 @@ export function planNaturalPrimaryRoads({partition,transport,fort,anchors,gates,
   const cit=areaQuery(polygon(citadel));
   const obstacles=[...bastions,...ravelins].map(r=>areaQuery(polygon(r)));
   const unobstructed=(a,b,pad=PAD)=>obstacles.every(o=>o.outside(a,b,pad));
-  const regular=(z,a,b)=>dry.inside(a,b)&&wet.outside(a,b,PAD)&&unobstructed(a,b)&&
-    (z==="inner"?inside.inside(a,b,PAD)&&cit.outside(a,b,PAD):
-      outside.outside(a,b,PAD));
+  // Reject impossible fortress approaches before scanning detailed banks.
+  const regular=(z,a,b)=>
+    (z==="inner" ? inside.inside(a,b,PAD)&&cit.outside(a,b,PAD) :
+      outside.outside(a,b,PAD)) &&
+    unobstructed(a,b)&&dry.inside(a,b)&&wet.outside(a,b,PAD);
   const nodes=base.nodes.map(n=>({...n,zone:null})),edges=[],adj=nodes.map(()=>[]);
   const graph={nodes,edges,adj},errors=[],roads=[],bridges=[],gateBindings=[];
   const node=(p,kind,zone)=>{const id=nodes.length;nodes.push({...point(p),id,kind,zone});
@@ -114,7 +116,8 @@ export function planNaturalPrimaryRoads({partition,transport,fort,anchors,gates,
       }
       if(inner)break;
     }
-    if(out)for(const angle of angles){
+    if(!inner)return null;
+    for(const angle of angles){
       const d=rotate(out,angle);
       for(let r=5;r<=95;r+=2){
         const q=move(p,d,r);
@@ -255,6 +258,9 @@ export function planNaturalPrimaryRoads({partition,transport,fort,anchors,gates,
     if(a==null||b==null){errors.push("Missing "+intentId+" endpoint");return null;}
     const r=route(a,b,scope,gateId);
     if(!r){errors.push("Disconnected "+intentId);return null;}
+    return recordRoad(intentId,r);
+  }
+  function recordRoad(intentId,r){    
     const out={intentId,...r,polyline:r.nodeIds.map(id=>point(nodes[id]))};
     roads.push(out);return out;
   }
@@ -313,11 +319,27 @@ export function planNaturalPrimaryRoads({partition,transport,fort,anchors,gates,
     road("gate_"+g.gateId+"_exit",g.nodeId,best.i,"outer",g.gateId);
   }
   const isolated=parents.map((_,i)=>i).filter(i=>root(i)!==root(base.homeComponentId));
-  // Bridge deck must have actual plaza-connected approaches, not just a
-  // component ID. Publish an explicit route to the far landing for each deck.
-  for(const b of bridges)for(const [k,id] of b.nodeIds.entries()){
-    if(plaza==null||!routeNaturalGraph(graph,plaza,id))errors.push("Disconnected bridge "+b.id);
-    else if(k===1)road("bridge_"+b.id,plaza,id);
+  // Landing order follows the water feature. Either side can face the plaza.
+  // attach() inserted dry neighbours in distance order. Route through both
+  // tapers to the first actual ward vertex on the opposite bank.
+  for(const bridge of bridges){
+    const sides=bridge.nodeIds.map(id=>{
+      const taper=adj[id].find(step=>edges[step.edgeId].kind==="bankApproach");
+      if(!taper)return null;
+      const street=adj[taper.to].find(step=>step.to<base.nodes.length&&
+        nodes[step.to].zone==="outer"&&edges[step.edgeId].kind==="dryConnector");
+      return street ? {edgeId:taper.edgeId,goal:street.to} : null;
+    });
+    let crossing=null;
+    if(plaza!=null&&sides.every(Boolean))for(const side of sides){
+      const path=route(plaza,side.goal);
+      if(path?.edgeIds.includes(bridge.edgeId)&&
+         sides.every(s=>path.edgeIds.includes(s.edgeId))){
+        crossing=path;break;
+      }
+    }
+    if(!crossing)errors.push("Missing through route for bridge "+bridge.id);
+    else recordRoad("bridge_"+bridge.id,crossing);
   }
   if(transport.audit.bridgesEnabled&&isolated.length)errors.push("Unbridged dry components "+isolated.join(","));
   if(!clearance.ok)errors.push("Final natural fortress clearance failed");
