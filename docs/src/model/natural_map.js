@@ -8,7 +8,7 @@ import {FIELD_USES} from "./agriculture/belt.js";
 import {biomeMode} from "./biomes/regions.js";
 import {rngFork} from "./rng/rng_fork.js";
 import {curveOuterConnectors,sameConnectorTopology} from "./roads/organic_outer_connectors.js";
-import {buildActiveRoadGraph} from "./roads/active_road_graph.js";
+import {buildActiveRoadGraph,auditSelectedRoads} from "./roads/active_road_graph.js";
 import {naturalRouteAlternatives,replaceNaturalRoutes} from "./roads/natural_route_alternatives.js";
 
 const fail=m=>{throw Error("[naturalMap] "+m);};
@@ -144,7 +144,8 @@ export function recolourNaturalMap(map,selection){
 // Only draw selected routes, not every possible graph edge. Keep the
 // original edge IDs and full typed transport graph for future road noding.
 function selectedRoads(plan){
-  const ids=[...new Set(plan.roads.flatMap(r=>r.edgeIds).concat(plan.bridges.map(b=>b.edgeId)))].sort((a,b)=>a-b);
+  // Only routed edges enter the selected graph, including bridge decks.
+  const ids=[...new Set(plan.roads.flatMap(r=>r.edgeIds))].sort((a,b)=>a-b);
   return {nodes:plan.graph.nodes,edges:ids.map(id=>plan.graph.edges[id]),
     routes:plan.roads,exits:plan.exits,primaryExit:plan.primaryExit};
 }
@@ -406,6 +407,7 @@ export function buildNaturalMap(city,selection){
     break;
   }
   const {roads,countryside,fields,short,roadGraph,newTown}=result;
+  const network=auditSelectedRoads(plan,roadGraph);  
   const wards=[
     ...split.inner.wards.wardsWithRoles.map(w=>({id:"inner:"+w.id,wardId:w.id,kind:"inner",role:w.role,
       polygons:[{outer:w.poly,holes:[]}],site:w.seed})),
@@ -422,7 +424,7 @@ export function buildNaturalMap(city,selection){
     wetPolygons:wet,dryLandscape,outerBoundary:partition.envelope,wards,mesh,transport:split.naturalTransport,
     roads,roadGraph,countryside:{...countryside,short},agriculture:fields,gates,primaryGate,bridges,dock,
     newTown,fortPassages,routeRepair:repair,connectorCurves:curves,approvedPlan:plan,
-    audit:{ok:true, // Geometry only; incomplete planning is reported separately.
+    audit:{ok:network.ok,network, // Planning completeness is reported separately.
       complete:newTown.status==="classified"&&!countryside.blocked.length&&!short.length,
       agriculturalRatio:fields.totalArea/partition.dryArea,
       blockedExitIds:countryside.blocked,shortExitIds:short}},selection);
