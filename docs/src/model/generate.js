@@ -21,6 +21,8 @@ import { buildMapGeometry } from "./map_curves.js";
 import {
   pointInPolyOrOn,
 } from "../geom/poly.js";
+import { naturalFields } from "./fields/natural_fields.js";
+import { runNaturalPipeline } from "./pipeline/natural_pipeline.js";
 import { runPipeline } from "./pipeline/run_pipeline.js";
 import { buildNaturalMap, recolourNaturalMap } from "./natural_map.js";
 import {requireNaturalCity,auditNaturalGrowth} from "./terrain/natural_growth.js";
@@ -205,35 +207,44 @@ function checkGrowth(a, b) {
 // route authority and does not generate obsolete display-only geometry.
 const naturalMode=site=>site?.splitWards!==false&&site?.mapMode!=="legacy";
 
-// Try fewer outer seeds first. Keep the same seed and fortress settings.
+// Keep the seed and fortress settings constant during site selection
 export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site = {}) {
   if (site?.outerWardBudget != null &&
       (!Number.isInteger(site.outerWardBudget) || site.outerWardBudget < 4)) {
     throw new RangeError("outerWardBudget must be an integer of at least four");
   }
-  let failure, attempt = 0;
-  for (const [spiral, boundary, radius] of [
+  let failure;
+  const legacyLayouts = [
     [26,15,0.85], [27,14,0.84], [24,16,0.86], [28,12,0.82], [25,17,0.87],
     [22,11,0.81], [24,18,0.88], [23,19,0.89], [21,20,0.90],
-  ]) {
+  ];
+  // In natural mode the attempt changes the water orientation. Legacy
+  // spiral density and radius have no effect on the natural partition.
+  const natural=naturalMode(site);
+  const layouts=natural ? Array.from({length:9},(_,attempt)=>({attempt})) :
+    legacyLayouts.map(([spiral,boundary,radius],attempt)=>({spiral,boundary,radius,attempt}));
+  for (const compact of layouts) {
     try {
-      const compact = {spiral, boundary, radius, attempt:attempt++};
       function build(layout) {
         return generateCity(seed, bastionDensity, bastionTargetN,
           gateCount, gateDensity, site, layout);
       }
       const city = build(compact);
-      if(naturalMode(site)){
+      if(natural){
         function publish(candidate, layout){
           requireNaturalCity(candidate);
           const {approvedPlan,...activeMap}=buildNaturalMap({...candidate,seed},site?.biome);
-          return {...candidate,seed,compact:layout,activeMap,
+          return {...candidate,...naturalFields(candidate),seed,compact:layout,activeMap,
+            gates:activeMap.gates,primaryGate:activeMap.primaryGate,
+            anchors:{...candidate.anchors,primaryGate:activeMap.primaryGate,docks:activeMap.dock},
+            mesh:activeMap.mesh,roadGraph:activeMap.roadGraph,roads:activeMap.roads.routes,
+            water:activeMap.worldWater,wards:activeMap.wards,outerBoundary:activeMap.outerBoundary,
             site:{...candidate.site,agriculture:true,biome:activeMap.biomes.mode},
             split:{...candidate.split,naturalPrimaryRoads:approvedPlan}};
         }
         const original=publish(city,compact);
-        if(original.activeMap.newTown.status==="classified" ||
-           city.growth?.status!=="applied" || (site?.growth??"full")!=="full")return original;
+        if((original.activeMap.audit.complete && city.growth?.status==="applied") ||
+           (site?.growth??"full")!=="full")return original;
         // Rebuild both growth passes with one consistent outer-site stream.
         const attempts=[];
         for(let siteVariant=1;siteVariant<=3;siteVariant++){
@@ -348,7 +359,7 @@ function generateCity(
   ctx.params.outerBudget = site?.outerWardBudget ?? 14;
     
   // Phase 1: run the full generator pipeline and return the assembled model.
-  return runPipeline(ctx);
+  return naturalMode(site) ? runNaturalPipeline(ctx) : runPipeline(ctx);
   }
   // First pass. Establish the original city.
 const base = build(null);
@@ -361,7 +372,7 @@ if (mode === "plan") {
   return base;
 }
 
-const input = {
+const input = natural ? {split:base.split,addWards:mode==="full"} : {
   plan: base.growthPlan,
   split: base.split,
   protectedCells:
