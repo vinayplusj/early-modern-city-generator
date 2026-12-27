@@ -1,67 +1,7 @@
-// docs/src/model/wards/ward_roles.js
-//
-// Purpose
-// - Assign deterministic ward roles based on distance-to-centre ordering.
-// - Enforce the required ordering:
-//   1) Central ward -> plaza
-//   2) Next N wards -> inner (fort wards)
-//   3) Next 1 ward -> citadel (also a fort ward)
-//   4) Remaining wards -> outside categories (new_town, slums, farms, plains, woods)
-//
-// Important coupling and invariants
-// - This module assumes wards have stable `id` and a stable `distToCentre` value.
-// - Sorting uses (distToCentre, id) to break ties deterministically.
-// - Roles are data only. Fort generation later should derive its target boundary
-//   from the union of wards where role ∈ {plaza, inner, citadel}.
-//
-// 4.8 integration (Deterministic fields)
-// - If params.useFieldsForCoreOrdering is true and fields contain distance_to_plaza_face,
-//   this module will overwrite distToCentre with that field value (per ward id),
-//   while preserving the old value in distToCentreLegacy for debugging.
-// - This keeps behaviour unchanged unless explicitly enabled.
-//
-// Geometry variant note
-// - This module does NOT try to infer "inside fort" vs "outside fort" yet.
-//   At this stage, "inner" means "near centre". Later, after fortTargetPoly is
-//   built, can refine outside role assignment using containment tests.
-
- /**
-  * @typedef {{x:number, y:number}} Point
-  * @typedef {{
-  *   id:number,
-  *   seed:Point,
-  *   poly:Point[]|null,
-  *   area:number|null,
-  *   distToCentre:number,
-  *   distToCentreLegacy?:number,
-  *   role?:string,
-  *   ringIndex?:number
-  * }} Ward
-  */
-
-/**
- * @param {object} args
- * @param {Ward[]} args.wards
- * @param {Point} args.centre
- * @param {object} args.params
- * @param {number} [args.params.innerCount] - How many wards after plaza are considered inner wards.
- * @param {object} [args.params.outsideBands] - Optional distance-band based role distribution.
- * @param {boolean} [args.params.useFieldsForCoreOrdering] - If true, use distance fields for ordering.
- * @param {string} [args.params.coreOrderingFieldName] - Defaults to "distance_to_plaza_face".
- * @param {object} [args.fields] - FieldRegistry (ctx.state.fields)
- * @param {object} [args.meshAccess] - meshAccess (makeMeshAccessFromCityMesh(cityMesh)), optional
- * @param {object} [args.fieldsMeta] - ctx.state.fieldsMeta (expects wardIdToFaceId when using face fields)
- * @returns {{
- *   wards: Ward[],
- *   indices: { plaza:number, citadel:number, inner:number[], outside:number[] },
- *   fortHulls: { coreIds:number[], ring1Ids:number[], innerHull:any, outerHull:any }
- * }}
- */
 import { buildDistrictLoopsFromWards } from "../mesh/district_loops_from_wards.js";
 import { pointInPolyOrOn } from "../../geom/poly.js";
 import { proposePlugSeq } from "./ward_role_plug.js";
 import { wardAdjacency } from "./ward_adjacency.js";
-import { assignOutsideRolesByBands } from "./ward_role_outside.js";
 import { normaliseParams, setRole } from "./ward_role_params.js";
 import { selectCoreWards } from "./ward_role_select.js";
 import { buildFortHulls } from "./ward_role_build_hulls.js";
@@ -125,7 +65,6 @@ export function assignWardRoles({
   fields,
   fieldsMeta,
   meshAccess,
-  innerOnly = false,
  }) {
   const p = normaliseParams(params);
 
@@ -213,15 +152,12 @@ export function assignWardRoles({
   }
 
   const {
-    order,
     plazaWard,
     idToIndex,
     plazaIdx,
     citadelId,
-    citadelIdx,
     innerIdxs,
     adj,
-    outsideOrder,
   } = selectCoreWards({
     wardsCopy,
     centre,
@@ -316,94 +252,38 @@ export function assignWardRoles({
   const innerWards = innerIdxs.map((i) => wardsCopy[i]).filter(Boolean);
   for (const w of innerWards) setRole(wardsCopy, w.id, "inner");
 
-  if (innerOnly) {
-    const source = [...new Set(fortHulls.outerIdsForHull)].sort((a,b) => a-b);
-    const byId = new Map(wardsCopy.map(w => [w.id, w]));
-    const ids = new Map(source.map((id, i) => [id, i]));
-    function remap(id) {
-      if (!ids.has(id)) throw new Error("Missing protected ward " + id);
-      return ids.get(id);
-    }
-    const cells = source.map((sourceId, id) => {
-      const w = byId.get(sourceId);
-      const role = ["plaza", "citadel", "inner"].includes(w.role) ? w.role : "fortress_ring";
-      return { ...w, sourceId, id, role };
-    });
-    const hulls = {};
-    for (const key of ["coreIds", "ring1Ids", "coreIdsForHull",
-                       "ring1IdsForHull", "outerIdsForHull"]) {
-      hulls[key] = fortHulls[key].map(remap);
-    }
-    for (const [name, members] of [
-      ["innerHull", hulls.coreIdsForHull], ["outerHull", hulls.outerIdsForHull]
-    ]) {
-      const hull = buildDistrictLoopsFromWards(cells, members);
-      if (!hull.outerLoop || hull.loops.length !== 1 || hull.holeCount) {
-        throw new Error("Invalid protected loop " + name);
-      }
-      hull._memberIdsForHull = members.slice();
-      hulls[name] = hull;
-    }
-    return {
-      wards: cells, fortHulls: hulls,
-      indices: {
-        plaza: remap(plazaWard.id), citadel: remap(citadelId),
-        inner: innerWards.map(w => remap(w.id)), outside: []
-      }
-    };
+  const source = [...new Set(fortHulls.outerIdsForHull)].sort((a,b) => a-b);
+  const byId = new Map(wardsCopy.map(w => [w.id, w]));
+  const ids = new Map(source.map((id, i) => [id, i]));
+  function remap(id) {
+    if (!ids.has(id)) throw new Error("Missing protected ward " + id);
+    return ids.get(id);
   }
-
- // Optional: export to debug (recommended).
-  if (typeof window !== "undefined") {
-    window.__wardDebug = window.__wardDebug || {};
-    window.__wardDebug.last = window.__wardDebug.last || {};
-    window.__wardDebug.last.fortHulls = fortHulls;
-  }
-
-  // Remaining wards are "outside candidates".
-  assignOutsideRolesByBands({
-    wards: wardsCopy,
-    outsideOrder: outsideOrder,
-    params: p,
-    setRole,
+  const cells = source.map((sourceId, id) => {
+    const w = byId.get(sourceId);
+    const role = ["plaza", "citadel", "inner"].includes(w.role) ? w.role : "fortress_ring";
+    return { ...w, sourceId, id, role };
   });
-
-  // Add a ringIndex for debugging / later logic:
-  // ringIndex is just the rank in the distance ordering.
-  for (let i = 0; i < order.length; i++) {
-    const id = order[i].id;
-    const idx = idToIndex.get(id);
-    if (idx >= 0) wardsCopy[idx].ringIndex = i;
+  const hulls = {};
+  for (const key of ["coreIds", "ring1Ids", "coreIdsForHull",
+                     "ring1IdsForHull", "outerIdsForHull"]) {
+    hulls[key] = fortHulls[key].map(remap);
   }
-
-  if (typeof window !== "undefined") {
-    window.__wardDebug = window.__wardDebug || {};
-    window.__wardDebug.last = window.__wardDebug.last || {};
-    const fortCore = buildDistrictLoopsFromWards(
-      wardsCopy,
-      fortCoreWardIds(innerIdxs)
-    );
-
-    window.__wardDebug.last.fortCore = {
-      plazaId: plazaWard.id,
-      citadelId,
-      innerIds: innerIdxs.map((i) => wardsCopy[i]?.id).filter(Number.isFinite),
-      coreHoleCount: fortCore.holeCount,
-      _debug: {
-        loops: fortCore.loops,
-        outerLoop: fortCore.outerLoop,
-      },
-    };
+  for (const [name, members] of [
+    ["innerHull", hulls.coreIdsForHull], ["outerHull", hulls.outerIdsForHull]
+  ]) {
+    const hull = buildDistrictLoopsFromWards(cells, members);
+    if (!hull.outerLoop || hull.loops.length !== 1 || hull.holeCount) {
+      throw new Error("Invalid protected loop " + name);
+    }
+    hull._memberIdsForHull = members.slice();
+    hulls[name] = hull;
   }
-
   return {
-    wards: wardsCopy,
+    wards: cells, fortHulls: hulls,
     indices: {
-      plaza: plazaIdx,
-      citadel: citadelIdx,
-      inner: innerIdxs.slice(),
-      outside: outsideOrder.map((w) => w.id),
-    },
-    fortHulls,
+      plaza: remap(plazaWard.id), citadel: remap(citadelId),
+      inner: innerWards.map(w => remap(w.id)), outside: []
+    }
   };
 }
