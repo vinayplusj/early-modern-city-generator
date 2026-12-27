@@ -156,7 +156,7 @@ export function recolourNaturalMap(map,selection){
     if(polygonArea(poly)>EPS)regions.push({kind,polygons:poly});
   }
     return {...map,biomes:{mode,regions,kinds:[...new Set(regions.map(r=>r.kind))]},
-    agriculture:{...map.agriculture,fields,landUses,areas}};
+    agriculture:classifyBelt(map.agriculture,kinds,bandPolygons)};
 }
 
 // Only draw selected routes, not every possible graph edge. Keep the
