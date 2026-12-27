@@ -17,7 +17,7 @@ export function mapProjection(model) {
   // Preserve the city and every crossing. Beyond the city, bend the whole
   // reserved corridor together with its fields, biome polygons and roads.
   const start = Math.max(...model.outerBoundary.map(radius), ...pins.map(radius));
-  function countryside(p) {
+  function project(p) {
     const r = radius(p), d = r-start;
     if (d <= 0) return p;
     const angle = Math.atan2(p.y-centre.y,p.x-centre.x);
