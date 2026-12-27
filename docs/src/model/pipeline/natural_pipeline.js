@@ -13,18 +13,14 @@ import {reserveNaturalGates} from "../roads/natural_gate_plan.js";
 import {commitNaturalTransport} from "../roads/natural_transport.js";
 import {runFootprintStage} from "../stages/25_footprint.js";
 import {runOuterBoundaryStage} from "../stages/30_outer_boundary.js";
-import {baseWaterKind} from "../water_on_mesh/paths.js";
 
 function prepareFootprint(env){
   const {ctx,cx,cy,baseR,bastionCount}=env, s=ctx.state;
   s.fortifications=runFortificationsStage(ctx,ctx.rng.fort,cx,cy,baseR,
     bastionCount,ctx.params.gateDensity);
-  const kind=baseWaterKind(s.worldWater.kind);
-  const angle=s.worldWater.spec.angle;
-  // In the natural frame, +v follows the river axis and points out to sea.
-  const dir=kind==="none" ? null : {x:-Math.sin(angle),y:Math.cos(angle)};
-  s.waterIntent={kind,dir};
-  const {footprint}=runFootprintStage(env);
+  // The first ring has no guessed road or water directions. Its shape
+  // is fitted to the actual water samples before the wet area is removed.
+  const {footprint}=runFootprintStage({...env,includeGateCorridors:false});
   s.initialBoundary=runOuterBoundaryStage(footprint,null);
 }
 
