@@ -78,11 +78,12 @@ function chooseSites(component,count,existing,rng,centre){
 // Inputs: same frozen world water and protected loop on every growth attempt.
 // Output: exact dry polygon components (within the conservative stroke model),
 // polygonal Voronoi wards, stable reusable original sites, and area metrics.
-export function partitionNaturalLand({world,protectedLoop,initialBoundary,seed,siteVariant=0,outerBudget=12,previous=null,growthExit=null,addSite=true}){
+export function partitionNaturalLand({world,protectedLoop,initialBoundary,seed,siteVariant=0,
+  outerBudget=12,previous=null,growthExit=null,growthRoads=null,addSite=true}){
   if(!Number.isInteger(outerBudget)||outerBudget<2)fail("invalid outer budget");
   if(previous&&previous.worldWater!==world)fail("growth requires committed world water");
   const envelope=buildOuterEnvelope({worldWater:world,protectedLoop,initialBoundary,
-    previousEnvelope:previous?.envelope,growthExit
+    previousEnvelope:previous?.envelope,growthRoads
   });
   const wetMask=buildWetMask(world,envelope);
   const land=buildLandComponents({envelope,wetMask,protectedLoop});
@@ -119,7 +120,8 @@ export function partitionNaturalLand({world,protectedLoop,initialBoundary,seed,s
   if(Math.abs(outerArea-wardArea)>tolerance ||
      Math.abs(land.dryArea-protectedArea-wardArea)>tolerance)fail("dry ward area not conserved");
   if(previous && outerArea<=previous.outerArea+tolerance)fail("growth did not increase dry area");
-  return {worldWater:world,envelope,waterChains:clipWaterToEnvelope(world,envelope),wetPolygons:wetMask.polygons,wetMask,
+  return {worldWater:world,envelope,growthRoads,previousEnvelope:previous?.envelope,
+    waterChains:clipWaterToEnvelope(world,envelope),wetPolygons:wetMask.polygons,wetMask,
     dryPolygons:land.dryPolygons,outerComponents:components,groups,sites,wards,protectedArea,
     dryArea:land.dryArea,wetArea:land.wetArea,outerArea,area:land.area};
 }
