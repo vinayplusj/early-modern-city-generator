@@ -80,18 +80,55 @@ export function buildActiveRoadGraph(roads,country,openings=[]){
     const n=nodes.find(n=>distance(n,o.point)<=EPS);if(!n)fail("missing gate opening node");
     return {gateId:o.gateId,nodeId:n.id};
   });
-  return {nodes,edges,adj,sourcePieces,gateNodes,audit:{ok:true}};
+  const countryLinks=country.map(r=>({
+    id:r.id,exitNodeId:r.exitNodeId,gateIds:r.gateIds,bridgeIds:r.bridgeIds,
+    segmentCount:r.points.length-1,end:r.points.at(-1)
+  }));
+  return {nodes,edges,adj,sourcePieces,gateNodes,countryLinks,audit:{ok:true}};
 }
 
 // Confirm that the actual, split roads still carry every planned crossing.
 // A deck drawn as a dead end cannot pass this check.
-export function auditSelectedRoads(plan,graph){
+export function auditSelectedRoads(plan,graph,blocked=[]){
   const {nodes,adj,sourcePieces}=graph;
   const start=nodes.findIndex(n=>distance(n,plan.graph.nodes[plan.plazaNodeId])<=EPS);
   if(start<0)fail("Plaza missing from selected roads");
   const seen=new Set([start]);
   for(const id of seen)for(const step of adj[id])seen.add(step.to);
   if(seen.size!==nodes.length)fail("Selected road component is disconnected");
+  // A connected deck can still lead to a dead end. Verify the hand-off
+  // between each final urban edge and its first countryside edge after noding.
+  const outlets=[];
+  function checkOutlet(exit,r,owner,id){
+    if(!exit||!r||r.nodeIds.at(-1)!==exit.nodeId||
+       distance(plan.graph.nodes[exit.nodeId],exit.point)>EPS)
+      fail("Missing boundary exit for "+id);
+    const end=sourcePieces["plan:"+r.edgeIds.at(-1)];
+    const link=graph.countryLinks.find(c=>c.exitNodeId===exit.nodeId&&c[owner].includes(id));
+    const start=link&&sourcePieces["country:"+link.id+":0"]?.[0]?.from;
+    if(!end?.length||start==null||distance(nodes[start],exit.point)>EPS||
+       (start!==end[0].from&&start!==end.at(-1).to))
+      fail("Disconnected countryside continuation for "+id);
+    let v=start;
+    for(let i=0;i<link.segmentCount;i++){
+      const pieces=sourcePieces["country:"+link.id+":"+i];
+      if(!pieces?.length)fail("Missing countryside segment for "+id);
+      for(const part of pieces){
+        if(part.from!==v||!adj[v].some(s=>s.edgeId===part.edgeId&&s.to===part.to))
+          fail("Broken countryside route for "+id);
+        v=part.to;
+      }
+    }
+    if(distance(nodes[v],link.end)>EPS)fail("Detached road end for "+id);
+    outlets.push({intentId:r.intentId,exitNodeId:exit.nodeId,countryId:link.id,
+      startNodeId:start,endNodeId:v});
+  }
+  for(const exit of plan.exits){
+    // A blocked gate is reported as incomplete and can trigger a site retry.
+    if(blocked.includes(exit.gateId))continue;
+    const r=plan.roads.find(r=>r.intentId==="gate_"+exit.gateId+"_exit");
+    checkOutlet(exit,r,"gateIds",exit.gateId);
+  }  
   const crossings=[];
   for(const bridge of plan.bridges){
     const r=plan.roads.find(r=>r.intentId==="bridge_"+bridge.id);
@@ -114,6 +151,8 @@ export function auditSelectedRoads(plan,graph){
         fail("Detached landing "+bridge.id);
     }
     crossings.push(bridge.id);
+    const exit=plan.bridgeExits.find(e=>e.bridgeId===bridge.id);
+    checkOutlet(exit,r,"bridgeIds",bridge.id);    
   }
-  return {ok:true,reachableNodes:seen.size,crossings};
+  return {ok:true,reachableNodes:seen.size,crossings,outlets};
 }
