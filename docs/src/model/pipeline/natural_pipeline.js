@@ -11,11 +11,26 @@ import {auditNaturalBeforeWarp,auditNaturalAfterWarp,prepareNaturalPrimaryRoads}
 import {runOutworksStage} from "../stages/150_outworks.js";
 import {reserveNaturalGates} from "../roads/natural_gate_plan.js";
 import {commitNaturalTransport} from "../roads/natural_transport.js";
+import {runFootprintStage} from "../stages/25_footprint.js";
+import {runOuterBoundaryStage} from "../stages/30_outer_boundary.js";
+import {baseWaterKind} from "../water_on_mesh/paths.js";
+
+function prepareFootprint(env){
+  const {ctx,cx,cy,baseR,bastionCount}=env, s=ctx.state;
+  s.fortifications=runFortificationsStage(ctx,ctx.rng.fort,cx,cy,baseR,
+    bastionCount,ctx.params.gateDensity);
+  const kind=baseWaterKind(s.worldWater.kind);
+  const angle=s.worldWater.spec.angle;
+  // In the natural frame, +v follows the river axis and points out to sea.
+  const dir=kind==="none" ? null : {x:-Math.sin(angle),y:Math.cos(angle)};
+  s.waterIntent={kind,dir};
+  const {footprint}=runFootprintStage(env);
+  s.initialBoundary=runOuterBoundaryStage(footprint,null);
+}
 
 function buildFort(env){
-  const {ctx,cx,cy,baseR,bastionCount}=env, s=ctx.state, inner=s.inner;
-  const f=s.fortifications=runFortificationsStage(ctx,ctx.rng.fort,cx,cy,baseR,
-    bastionCount,ctx.params.gateDensity);
+  const {ctx,cx,cy}=env, s=ctx.state, inner=s.inner;
+  const f=s.fortifications;
   const warpDebugEnabled=!!ctx.params.warpDebugEnabled;
   const warp=s.warp=runWarpFieldStage({
     ctx,cx,cy,wallBase:f.wallBase,wallFinal:f.wallFinal,
@@ -47,6 +62,7 @@ export function runNaturalPipeline(ctx){
   preparePreliminaryWater(env);
   prepareInner(env);
   prepareNaturalWater(env);
+  if(!prior)prepareFootprint(env);
   prepareNaturalLandComponents(env);
   const {inner,worldWater,worldWaterAudit,naturalEnvelope,wetMask,
     landComponents,landPartitionAudit,naturalPartition}=s;
