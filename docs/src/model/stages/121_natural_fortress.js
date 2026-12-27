@@ -1,5 +1,3 @@
-// Runs only for the split pipeline. Keep the legacy road consumers separate
-// until the natural model is activated as one coherent map.
 import {auditNaturalFortress} from "../terrain/natural_clearance.js";
 import {planNaturalPrimaryRoads} from "../roads/natural_primary_roads.js";
 export function auditNaturalBeforeWarp({ctx}){
