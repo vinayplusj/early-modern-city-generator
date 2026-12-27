@@ -1,6 +1,5 @@
 // Map symbols stay in model coordinates when the viewport changes.
 import { rngFork } from "../../model/rng/rng_fork.js";
-import { drawGround } from "./agriculture.js";
 
 export const BIOME_COLOURS = Object.freeze({
   broadleaf_forest: "#5e992e",
@@ -161,24 +160,6 @@ function drawGroup(ctx, layer, kind, ink) {
   ctx.restore();
 }
 
-export function drawBiomes(ctx, layer, water, projection) {
-  if (!layer) return;
-  drawGround(ctx, layer, water, projection);
-  const {width, height} = ctx.canvas;
-  const sheet = typeof OffscreenCanvas === "function"
-    ? new OffscreenCanvas(width, height)
-    : document.createElement("canvas");
-  if (sheet.width !== width) sheet.width = width;
-  if (sheet.height !== height) sheet.height = height;
-  const ink = sheet.getContext("2d");
-  ink.lineCap = "round";
-  ink.lineJoin = "round";
-  ink.lineWidth = 1.3;
-  for (const kind of layer.kinds) drawGroup(ctx, layer, kind, ink);
-}
-
-// Natural mode already has exact dry polygons. Reuse the existing terrain
-// artwork without drawGround (which would reinsert the old river corridors).
 export function drawNaturalBiomeSymbols(ctx,map) {
   const {a,d,e,f}=ctx.getTransform(),{width,height}=ctx.canvas;
   if(a<=0||d<=0)return;
