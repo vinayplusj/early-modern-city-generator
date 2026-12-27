@@ -70,7 +70,7 @@ const WARP_FORT = {
 // ---------------- Build / version stamp ----------------
 // Update this string when you make meaningful changes.
 export const GENERATOR_BUILD = {
-  version: "5.15",
+  version: "5.17",
   buildDate: "2026-12-26",
   commit: "manual",
 };
@@ -221,14 +221,16 @@ export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDe
             site:{...candidate.site,agriculture:true,biome:activeMap.biomes.mode},
             split:{...candidate.split,naturalPrimaryRoads:approvedPlan}};
         }
-        const original=publish(city,compact);
-        if((original.activeMap.audit.complete && city.growth?.status==="applied") ||
-           (site?.growth??"full")!=="full")return original;
+        if((site?.growth??"full")!=="full")return publish(city,compact);
+        // Full maps must grow along the roads before any belt is built.
+        // Keep the same geography while trying alternative ward sites.
+        const original=city.growth?.status==="applied" ? publish(city,compact) : null;
+        if(original?.activeMap.audit.complete)return original;
         // Rebuild both growth passes with one consistent outer-site stream.
         const attempts=[];
         // Continue searching the same geography when the first set of
         // outer sites cannot form a connected, road-fronted New Town.
-        const siteLimit=original.activeMap.newTown.status==="classified"?3:6;
+        const siteLimit=original?.activeMap.newTown.status==="classified"?3:9;
         for(let siteVariant=1;siteVariant<=siteLimit;siteVariant++){
           const layout={...compact,siteVariant};
           try{
@@ -248,6 +250,7 @@ export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDe
             attempts.push(error.message);
           }
         }
+        if(!original)throw Error(city.growth?.reason??"Natural growth failed");
         return {...original,siteSearch:{selected:0,attempts}};
       }
       if (!city.debug.invariants.ok || !city.debug.bridges.ok ||
