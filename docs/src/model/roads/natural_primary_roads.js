@@ -354,7 +354,9 @@ export function planNaturalPrimaryRoads({partition,transport,fort,anchors,gates,
     errors.push("Previously accepted natural transport station changed");
   if(previous?.audit.ok&&exitExpanded!==true)errors.push("Natural primary exit missed expansion");
   const plan={graph,roads,bridges,dock,gates:gateBindings,exits,plazaNodeId:plaza,citadelNodeId:citadelNode,    primaryExit,
-    audit:{ok:errors.length===0,errors,clearance,gateAudit,isolatedComponents:isolated,rejectedBridgeIds:tried,  if(!previous&&plan.audit.ok){
+    audit:{ok:errors.length===0,errors,clearance,gateAudit,isolatedComponents:isolated,rejectedBridgeIds:tried,  
+                 lostGateIds,lostBridgeIds,lostDockId,exitExpanded}};  
+    if(!previous&&plan.audit.ok){
     // Use the first approved gate routes and the shortest safe through
     // route on each far bank. Interior roads and dock access end in town.
     const links=exits.map(exit=>({exit,road:roads.find(r=>r.intentId==="gate_"+exit.gateId+"_exit")}));
@@ -366,5 +368,5 @@ export function planNaturalPrimaryRoads({partition,transport,fort,anchors,gates,
     });
   }
   return plan;
-      lostGateIds,lostBridgeIds,lostDockId,exitExpanded}};  
+
 }
