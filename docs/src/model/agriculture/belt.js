@@ -117,18 +117,28 @@ export function buildFieldLayout(city, seed) {
   throw Error("Insufficient usable agricultural land");
 }
 
-function makeBelt(city, seed, depth) {
-  const rim = city.outerBoundary, centre = city.anchors.centre;
-  const corridors = reserveCorridors(city).map(c => ({
-    ...c, end: add(c.start, mul(normalize(sub(c.start, centre)), depth * 1.2 + 50)),
-  }));
-  const {strips, dry} = exclusions(city, corridors);
+// Both pipelines use the same seeded variation around the city rim.
+export function beltOutline(rim, centre, seed, depth) {
   const rng = rngFork(seed, "agriculture:depth");
   const depths = rim.map(() => depth * (0.91 + 0.18*rng()));
   const along = rim.map(p => normalize(sub(p, centre)));
   const extend = (i, depth) => add(rim[i], mul(along[i], depth));
   const outline = rim.map((p,i) => extend(i, 0.6*depths[i] +
     0.2*(depths[(i+1)%rim.length] + depths[(i+rim.length-1)%rim.length])));
+  return {outline, extend};
+}
+
+export function fieldPreference(roll) {
+  return roll < 0.56 ? "cropland" : roll < 0.82 ? "pasture" : "orchard";
+}
+
+function makeBelt(city, seed, depth) {
+  const rim = city.outerBoundary, centre = city.anchors.centre;
+  const corridors = reserveCorridors(city).map(c => ({
+    ...c, end: add(c.start, mul(normalize(sub(c.start, centre)), depth * 1.2 + 50)),
+  }));
+  const {strips, dry} = exclusions(city, corridors);
+  const {outline, extend} = beltOutline(rim, centre, seed, depth);
   const fields = [];
   for (let i = 0; i < rim.length; i++) {
     const j = (i+1)%rim.length;
@@ -200,8 +210,7 @@ export function assignFieldUses(layout, biomes) {
   const fields = layout.fields.map(field => {
     const region = neighbour(field, sectors.get(field.sector) ?? biomes.regions);
     const allowed = FIELD_USES[region.kind];
-    const roll = field.useRoll;
-    const preferred = roll < 0.56 ? "cropland" : roll < 0.82 ? "pasture" : "orchard";
+    const preferred = fieldPreference(field.useRoll);
     const use = allowed.includes(preferred) ? preferred : allowed[0];
     areas[use] += field.area;
     counts[use]++;
