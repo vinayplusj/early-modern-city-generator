@@ -3,6 +3,7 @@ import {pointInPoly,pointSegmentDistance} from "../../geom/poly.js";
 import {polygon} from "../../geom/polygon_ops.js";
 import {areaQuery} from "./natural_clearance.js";
 import {loopSelfIntersectionCount} from "../../geom/loop_metrics.js";
+import {moveOut,proximity,ROAD_REACH,ROAD_STRETCH} from "./corridors.js";
 
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const fail=msg=>{throw new Error("[outerEnvelope] "+msg);};
@@ -10,12 +11,6 @@ const fail=msg=>{throw new Error("[outerEnvelope] "+msg);};
 function encloses(ring,p,pad=0){
   return pointInPoly(p,ring)&&ring.every((a,i)=>
     pointSegmentDistance(p,a,ring[(i+1)%ring.length])>pad+1e-6);
-}
-
-function moveOut(p,c,extra){
-  if(extra===0)return p;
-  const k=extra/dist(p,c);
-  return {x:p.x+(p.x-c.x)*k,y:p.y+(p.y-c.y)*k};
 }
 
 function stretchUntil(ring,c,weights,limit,accept){
@@ -54,7 +49,7 @@ function reachWater(ring,c,target,pad,limit){
 }
 
 export function buildOuterEnvelope({worldWater:world,centre=world.spec.centre,
-  protectedLoop,initialBoundary,previousEnvelope,growthExit}){
+  protectedLoop,initialBoundary,previousEnvelope,growthRoads}){
   const limit=world.spec.extent*.75;
   let ring=previousEnvelope??initialBoundary;
   if(!Array.isArray(ring)||ring.length<3||loopSelfIntersectionCount(ring))
@@ -65,9 +60,14 @@ export function buildOuterEnvelope({worldWater:world,centre=world.spec.centre,
     if(!(cross>0)||!(dist(p,centre)<=limit))fail("invalid radial order or extent");
   }
   if(previousEnvelope){
-    if(!growthExit||!(dist(growthExit,centre)>0))fail("missing growth exit");
-    ring=ring.map(p=>moveOut(p,centre,35*Math.max(0,1-(dist(p,growthExit)/120)**2)**2));
-  }else{
+    if(!growthRoads?.length)fail("missing growth roads");
+    // Extend every dry exit in its approach direction. Shared exits use
+    // the strongest local pull, so they cannot double the expansion.
+    ring=ring.map(p=>moveOut(p,centre,ROAD_STRETCH*proximity(p,growthRoads,ROAD_REACH)));
+   }else{
+    // Look partway along the proposed extension. This follows both
+    // ends of a shoreline, river bends and individual tributaries.
+    ring=ring.map(p=>moveOut(p,centre,52*proximity(moveOut(p,centre,26),world.features,115)));
     ring=protectInner(ring,centre,protectedLoop,limit);
     for(const j of world.junctions)ring=reachWater(ring,centre,j.point,55,limit);
     for(const f of world.features){
