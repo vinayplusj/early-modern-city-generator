@@ -26,8 +26,8 @@ function cubic(a,b,c,d,t){
   return mix(mix(mix(a,b,t),mix(b,c,t),t),mix(mix(b,c,t),mix(c,d,t),t),t);
 }
 
-// Continue the real route, not a projection from the centre. With a
-// convex construction envelope, the sampled path must immediately leave it.
+// Continue the actual route. Check every segment against the stretched
+// city boundary because the road can enter it again beyond a bend.
 // The first Bezier handle has the incoming route tangent. Try outward
 // headings in deterministic order; do not force a crossing of water.
 function countryRoads({plan,partition,wet,frame,centre,seed,bridgeOptions}){
