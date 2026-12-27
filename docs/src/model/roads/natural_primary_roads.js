@@ -310,7 +310,11 @@ export function planNaturalPrimaryRoads({partition,transport,fort,anchors,gates,
       const deviation=corridor ? distance(corridor.points.at(-1),q) : 0;
       return {i,score:distance(origin,q)+110*(1-alignment)+.75*deviation};
     }).sort((a,b)=>a.score-b.score||a.i-b.i);
-  const best=candidates.find(c=>exteriorStart(g,c))??
+  const best =
+    candidates.find(c => exteriorStart(g,c)) ??
+    candidates.find(c =>
+      route(g.outerNodeId,c.i,"outer",g.gateId)
+    );
     if(!best){errors.push("No dry exit "+g.gateId);continue;}
     exits.push({gateId:g.gateId,nodeId:best.i,point:point(nodes[best.i])});
     road("gate_"+g.gateId+"_exit",g.nodeId,best.i,"outer",g.gateId);
