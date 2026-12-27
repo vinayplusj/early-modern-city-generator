@@ -26,20 +26,7 @@ import { baseWaterKind, waterPaths } from "../water_on_mesh/paths.js";
 import {
   runDocksStage,
 } from "../stages/130_docks.js";
-import {auditNaturalBeforeWarp,auditNaturalAfterWarp,prepareNaturalPrimaryRoads}
-  from "../stages/121_natural_fortress.js";
-import {reserveBridgeSites} from "../roads/bridges.js";
-import {
-  prepareInnerSeeds,
-  preparePreliminaryWater,
-  prepareInner,
-  prepareNaturalWater,
-  prepareWater,
-  prepareNaturalLandComponents,
-  prepareNaturalBoundaryMesh,
-  prepareNaturalTransport,
-  outerWards
-} from "../split_wards.js";
+
 import {
   runFortressWaterStage,
 } from "../water_on_mesh/fortress_clearance.js";
@@ -839,51 +826,4 @@ export const PIPELINE_STAGES = [
       });
     },
   },
-];
-
-const stage = id =>
-  PIPELINE_STAGES.find(item => item.id === id);
-
-export const SPLIT_STAGES = [
-  stage(5),
-  stage(10),
-  stage(20),
-
-  {id:21, name:"innerSeeds", run:prepareInnerSeeds},
-
-  {id:22, name:"preliminaryWater",
-   run:preparePreliminaryWater},
-
-  {id:25, name:"innerCity", run:prepareInner},
-
-  {id: 29, name: "naturalWater",
-   run: prepareNaturalWater},
-  
-  {id: 30, name: "fixedBanks",
-   run: prepareWater},
-  
-  {id: 31, name: "naturalLandComponents",
-   run: prepareNaturalLandComponents},
-  
-  {id: 50, name: "outerCells",
-   run: outerWards},
-  
-  {id: 55, name: "naturalBoundaryMesh",
-   run: prepareNaturalBoundaryMesh},
-
-  {id: 56, name: "naturalTransport",
-   run: prepareNaturalTransport},
-
-   ...PIPELINE_STAGES.filter(item => item.id >= 60 && item.id < 110),
-  {id:109, name:"naturalPreWarpAudit", run:auditNaturalBeforeWarp},
-  stage(110), stage(111),
-
-  {id:111.5, name:"bridgeCandidates",
-   run:reserveBridgeSites},
-
-  ...PIPELINE_STAGES.filter(item => item.id > 111 && item.id <= 120),
-  {id:121, name:"naturalFinalFortressAudit", run:auditNaturalAfterWarp},
-  ...PIPELINE_STAGES.filter(item => item.id > 120 && item.id <= 150),
-  {id:151, name:"naturalPrimaryRoads", run:prepareNaturalPrimaryRoads},
-  ...PIPELINE_STAGES.filter(item => item.id > 150)
 ];

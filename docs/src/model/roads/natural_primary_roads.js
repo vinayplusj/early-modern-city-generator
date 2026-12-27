@@ -6,6 +6,8 @@ import {routeNaturalGraph} from "../mesh/city_mesh/natural_graph_view.js";
 import {deckIsWet} from "./natural_transport.js";
 import {buildWetMask} from "../terrain/wet_mask.js";
 import {buildGateDistance} from "./natural_gate_distance.js";
+import {bridgeExitChoices} from "./natural_route_alternatives.js";
+import {matchesGrowth,ROAD_STRETCH} from "../terrain/corridors.js";
 
 const PAD=1.5,EPS=1e-6;
 const unit=(a,b)=>{const L=distance(a,b);return L>EPS?{x:(b.x-a.x)/L,y:(b.y-a.y)/L}:null;};
@@ -302,18 +304,17 @@ export function planNaturalPrimaryRoads({partition,transport,fort,anchors,gates,
   for(const g of gateBindings){
     if(g.gateId!==primaryGateId)road("gate_"+g.gateId+"_plaza",g.nodeId,plaza,"inner",g.gateId);
     const origin=nodes[g.nodeId],v=unit(centre,origin);
-    const candidates=exitIds.map(i=>{
+    const corridor=partition.growthRoads?.find(r=>r.gateId===g.gateId);
+    const candidates=exitIds.filter(i=>matchesGrowth(nodes[i],corridor,partition)).map(i=>{
       const q=nodes[i],u=unit(centre,q),alignment=u&&v?u.x*v.x+u.y*v.y:0;
-      const newLand=priorEnvelope&&!priorEnvelope.has(q,true);
-      return {i,score:distance(origin,q)+110*(1-alignment)-
-        (g.gateId===primaryGateId&&newLand?180:0)};
+      const deviation=corridor ? distance(corridor.points.at(-1),q) : 0;
+      return {i,score:distance(origin,q)+110*(1-alignment)+.75*deviation};
     }).sort((a,b)=>a.score-b.score||a.i-b.i);
-    const preferred=g.gateId===primaryGateId&&priorEnvelope?
-      candidates.filter(c=>!priorEnvelope.has(nodes[c.i],true)):candidates;
-    const best=preferred.find(c=>exteriorStart(g,c))??
-      preferred.find(c=>route(g.outerNodeId,c.i,"outer",g.gateId))??
-      candidates.find(c=>exteriorStart(g,c))??
-      candidates.find(c=>route(g.outerNodeId,c.i,"outer",g.gateId));
+  const best =
+    candidates.find(c => exteriorStart(g,c)) ??
+    candidates.find(c =>
+      route(g.outerNodeId,c.i,"outer",g.gateId)
+    );
     if(!best){errors.push("No dry exit "+g.gateId);continue;}
     exits.push({gateId:g.gateId,nodeId:best.i,point:point(nodes[best.i])});
     road("gate_"+g.gateId+"_exit",g.nodeId,best.i,"outer",g.gateId);
@@ -352,8 +353,20 @@ export function planNaturalPrimaryRoads({partition,transport,fort,anchors,gates,
   if(previous?.audit.ok&&(lostGateIds.length||lostBridgeIds.length||lostDockId))
     errors.push("Previously accepted natural transport station changed");
   if(previous?.audit.ok&&exitExpanded!==true)errors.push("Natural primary exit missed expansion");
-  return {graph,roads,bridges,dock,gates:gateBindings,exits,plazaNodeId:plaza,citadelNodeId:citadelNode,
-    primaryExit,
-    audit:{ok:errors.length===0,errors,clearance,gateAudit,isolatedComponents:isolated,rejectedBridgeIds:tried,
-      lostGateIds,lostBridgeIds,lostDockId,exitExpanded}};
+  const plan={graph,roads,bridges,dock,gates:gateBindings,exits,plazaNodeId:plaza,citadelNodeId:citadelNode,    primaryExit,
+    audit:{ok:errors.length===0,errors,clearance,gateAudit,isolatedComponents:isolated,rejectedBridgeIds:tried,  
+                 lostGateIds,lostBridgeIds,lostDockId,exitExpanded}};  
+    if(!previous&&plan.audit.ok){
+    // Use the first approved gate routes and the shortest safe through
+    // route on each far bank. Interior roads and dock access end in town.
+    const links=exits.map(exit=>({exit,road:roads.find(r=>r.intentId==="gate_"+exit.gateId+"_exit")}));
+    for(const choices of bridgeExitChoices(plan,base,partition,worldWet.mp))links.push(choices[0]);
+    plan.growthRoads=links.map(({exit,road})=>{
+      const p=exit.point,v=unit(road.polyline.at(-2),p);
+      if(!v)throw Error("[natural] invalid exit direction");
+      return {gateId:exit.gateId,bridgeId:exit.bridgeId,point:p,points:[p,move(p,v,ROAD_STRETCH)]};
+    });
+  }
+  return plan;
+
 }

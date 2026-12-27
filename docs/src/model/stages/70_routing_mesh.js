@@ -4,13 +4,11 @@
 // Milestone 4.7: Build CityMesh from the final vorGraph, assert invariants, and publish a graph view.
 // Extracted from generate.js without functional changes (geometry behaviour unchanged).
 
-import { bindFixed } from "../split_wards.js";
 import { buildVoronoiPlanarGraph } from "../mesh/voronoi_planar_graph/build.js";
 import { buildWaterOnMesh } from "../water_on_mesh/build.js";
 import {
   buildCoastGeometry,
 } from "../hull/coast_geometry.js";
-
 import {
   applyDeterministicEdgeFlags,
 } from "../mesh/voronoi_planar_graph/water_flags.js";
@@ -137,9 +135,7 @@ export function runRoutingMeshStage({
   );
   let coastGeometry;
   
-  if (ctx.params.splitWards) {
-    ({waterModel,coastGeometry}=bindFixed(ctx,graph,waterModel));
-  } else for (const dock of dockPlans(
+  for (const dock of dockPlans(
     ctx,
     graph,
     cityMesh,

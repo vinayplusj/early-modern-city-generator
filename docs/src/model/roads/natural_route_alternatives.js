@@ -3,6 +3,8 @@
 // bridge and dock. Secondary exits may move to another dry boundary node.
 import {areaQuery,distance,mix} from "../terrain/natural_clearance.js";
 import {polygon} from "../../geom/polygon_ops.js";
+import {matchesGrowth} from "../terrain/corridors.js";
+
 const EPS=1e-6;
 const intent=id=>"gate_"+id+"_exit";
 function tree(graph,start,allowed,weight){
@@ -65,7 +67,9 @@ export function bridgeExitChoices(plan,mesh,partition,wet){
       !used.has(e.a)&&!used.has(e.b);
     const t=tree(g,start,dry,()=>1);
     const choices=[];
+    const corridor=partition.growthRoads?.find(r=>r.bridgeId===bridge.id);
     for(const id of rim){
+      if(!matchesGrowth(g.nodes[id],corridor,partition))continue;
       const tail=path(t,id,g);
       if(!tail?.edgeIds.length||!tangentOK(tail,city,water))continue;
       const road={intentId,...route([...prefix,...tail.nodeIds],
@@ -103,7 +107,9 @@ export function naturalRouteAlternatives({plan,partition,mesh,wet,excludedWardId
       ["wardBoundary","dryConnector"].includes(e.kind)&&graph.nodes[e.a].zone==="outer"&&graph.nodes[e.b].zone==="outer";
     const weight=e=>priority[e.id]===2?.18:priority[e.id]===1?.55:1;
     const t=tree(graph,gate.nodeId,allowed,weight);
-    const rank=targets.filter(id=>Number.isFinite(t.cost[id])).sort((a,b)=>
+    const corridor=partition.growthRoads?.find(r=>r.gateId===gate.gateId);
+    const rank=targets.filter(id=>Number.isFinite(t.cost[id])&&
+      matchesGrowth(graph.nodes[id],corridor,partition)).sort((a,b)=>
       (t.cost[a]+distance(origin,graph.nodes[a])*.35)-(t.cost[b]+distance(origin,graph.nodes[b])*.35)||a-b);
     const goals=gate.gateId===plan.primaryExit.gateId?[oldExit.nodeId]:
       [...new Set([oldExit.nodeId,...rank.slice(0,10)])];

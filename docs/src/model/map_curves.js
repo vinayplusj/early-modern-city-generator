@@ -12,13 +12,12 @@ export function mapProjection(model) {
 
   const pins = [anchors?.docks, ...bridges.flatMap(b => [b.centre,...b.deck]),
     water.tributary?.points.at(-1), water.kind === "river_mouth" && water.riverOnMesh?.at(-1)].filter(Boolean);
-  const paths = [water.riverOnMesh, water.shorelineOnMesh, water.tributary?.points];
   const centre = anchors.centre;
   const radius = p => distance(p, centre);
   // Preserve the city and every crossing. Beyond the city, bend the whole
   // reserved corridor together with its fields, biome polygons and roads.
   const start = Math.max(...model.outerBoundary.map(radius), ...pins.map(radius));
-  function countryside(p) {
+  function project(p) {
     const r = radius(p), d = r-start;
     if (d <= 0) return p;
     const angle = Math.atan2(p.y-centre.y,p.x-centre.x);
@@ -31,43 +30,7 @@ export function mapProjection(model) {
     const theta = angle + shift/r;
     return {x:centre.x+r*Math.cos(theta), y:centre.y+r*Math.sin(theta)};
   }
-  const bends = [];
-  paths.forEach((points, i) => {
-    if (!model.split || !points?.length) return;
-    const a = points[0], b = points.at(-1), L = distance(a,b);
-    if (L < 1) return;
-    const dx = (b.x-a.x)/L, dy = (b.y-a.y)/L;
-    const along = p => (p.x-a.x)*dx + (p.y-a.y)*dy;
-    const across = p => (p.y-a.y)*dx - (p.x-a.x)*dy;
-    // Leave any future naturally curved paths alone.
-    if (points.some(p => Math.abs(across(p)) > 1e-4)) return;
-    const stops = pins.filter(p => Math.abs(across(p)) < 32).map(along);
-    const phase = seed * 2.399963 + i * 1.7;
-    const amplitude = Math.min(i === 1 ? 12 : 10, L/9);
-    // Match the radial tangent at a river's countryside exit. A mouth
-    // or junction retains its own approach. Fade the correction locally.
-    const slope = p => Math.max(-1.5,Math.min(1.5,-across(centre)/(along(p)-along(centre) || 1)));
-    const entry = i === 1 ? 0 : slope(a);
-    const exit = i === 0 && water.kind !== 'river_mouth' ? slope(b) : 0;
-    const fade = t => t * Math.exp(-t/11) * ease(1-t/L);
-    bends.push(p => {
-      const s = along(p), r = Math.abs(across(p));
-      if (r >= 32 || s <= 0 || s >= L) return p;
-      // Zero slope at the end of each run and across the bridge deck.
-      let gain = 1;
-      for (const t of stops) gain = Math.min(gain,ease((Math.abs(s-t)-3)/Math.min(26,L/4)));
-      const wave = 0.74*Math.sin(s/32 + phase) + 0.26*Math.sin(s/17 - phase);
-      const interior = amplitude * wave * ease(Math.min(s,L-s)/Math.min(40,L/3));
-      const offset = gain * (interior + entry*fade(s) - exit*fade(L-s)) * ease(1-r/32);
-      return {x:p.x-dy*offset, y:p.y+dx*offset};
-    });
-  });
 
-  function project(p) {
-    for (const bend of bends) p = bend(p);
-    return countryside(p);
-  }
-  // Sample closing edges too. Opposite traversals share the same samples.
   function line(points, closed = false) {
     if (!points?.length) return points;
     const result = [];
