@@ -1,6 +1,10 @@
 // Clearance is measured against complete sampled segments and channel width.
 // A smooth local offset moves natural water away from the protected hull.
-import { buildWorldWater, worldFrame } from "./world_water.js";
+import {
+  assembleWorldWater,
+  buildWorldWater,
+  worldFrame
+} from "./world_water.js";
 import { pointInPolyOrOn, pointSegmentDistance } from "../../geom/poly.js";
 import { segmentIntersection } from "../../geom/intersections.js";
 
@@ -52,9 +56,8 @@ function clearanceProfile(loop,radius){
     const shift=-radius*slope/n;
     sides.push({lo:Math.min(a.t,b.t)+shift,hi:Math.max(a.t,b.t)+shift,
       slope,intercept:a.h-slope*a.t+radius*n});
-   }
   }
- +  return t=>{
+  return t=>{
     let top=-Infinity;
     for(const p of loop){
       const d=t-p.t;
