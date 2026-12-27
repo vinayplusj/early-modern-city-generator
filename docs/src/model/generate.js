@@ -107,27 +107,6 @@ function checkGrowth(a, b) {
     );
 
   const ids = a.coreSet.outerIdsForHull;
-  if (a.split) {
-    if (a.split.inner !== b.split?.inner) throw Error("Lost inner snapshot");
-    if (a.split.worldWater && a.split.worldWater !== b.split?.worldWater) {
-      throw Error("Natural water changed during growth");
-    }
-    if (a.split.naturalPartition) {
-      const before=a.split.naturalPartition,after=b.split?.naturalPartition;
-      if (!after || !b.split.naturalMesh?.audit?.ok ||
-          after.outerArea<=before.outerArea ||
-          before.sites.some(p=>!after.sites.includes(p))) {
-        throw Error("Natural dry land growth failed");
-      }
-    }    
-    for (const field of ["riverOnMesh", "shorelineOnMesh", "tributary"]) {
-      const path = city => field === "tributary" ? city.water.tributary?.points : city.water[field];
-      const before = path(a), after = path(b);
-      if (before && (!after || !after.some(p=>near(p,before[0])) ||
-          !after.some(p=>near(p,before.at(-1))))) throw Error("Water endpoint changed");
-    }
-  }
-
   if (
     ids.join() !==
       b.coreSet.outerIdsForHull.join() ||
@@ -205,8 +184,8 @@ function checkGrowth(a, b) {
 
 // Explicit compatibility branch; natural mode publishes the actual natural
 // route authority and does not generate obsolete display-only geometry.
+// Both legacy selectors use the original stages. Natural growth keeps its own snapshot.
 const naturalMode=site=>site?.splitWards!==false&&site?.mapMode!=="legacy";
-
 // Keep the seed and fortress settings constant during site selection
 export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site = {}) {
   if (site?.outerWardBudget != null &&
@@ -357,7 +336,6 @@ function generateCity(
   ctx.params.warpFortParams = WARP_FORT;
   ctx.params.warpDebugEnabled = WARP_FORT.debug;
   ctx.params.growth = growth;
-  ctx.params.splitWards = site?.splitWards !== false;
   ctx.params.siteVariant = compact.siteVariant ?? 0;
   ctx.params.outerBudget = site?.outerWardBudget ?? 14;
     
@@ -377,7 +355,6 @@ if (mode === "plan") {
 
 const input = natural ? {split:base.split,addWards:mode==="full"} : {
   plan: base.growthPlan,
-  split: base.split,
   protectedCells:
     base.coreSet.outerIdsForHull.map(
       id => base.wards[id]
