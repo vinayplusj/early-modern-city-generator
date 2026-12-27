@@ -10,6 +10,7 @@ import {auditNaturalBeforeWarp,auditNaturalAfterWarp,prepareNaturalPrimaryRoads}
   from "../stages/121_natural_fortress.js";
 import {runOutworksStage} from "../stages/150_outworks.js";
 import {reserveNaturalGates} from "../roads/natural_gate_plan.js";
+import {commitNaturalTransport} from "../roads/natural_transport.js";
 
 function buildFort(env){
   const {ctx,cx,cy,baseR,bastionCount}=env, s=ctx.state, inner=s.inner;
@@ -61,6 +62,11 @@ export function runNaturalPipeline(ctx){
   auditNaturalAfterWarp(env);
   if(!s.split.naturalFortressAudit.ok)throw Error("[natural] Fortress overlaps water");
   prepareNaturalPrimaryRoads(env);
+  // Publish the post-clearance stations for growth, fields and the active map.
+  const transport=commitNaturalTransport({mesh:s.naturalMesh,transport:s.naturalTransport,
+    plan:s.split.naturalPrimaryRoads,previous:prior?.naturalTransport});
+  s.naturalTransport=transport;
+  s.split.naturalTransport=transport;  
   return {
     cx,cy,baseR,centre:inner.anchors.centre,squareR:baseR*.055,site:ctx.site,
     anchors:inner.anchors,citadel:inner.citadel,coreSet:inner.coreSet,
