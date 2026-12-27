@@ -247,7 +247,10 @@ export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDe
            (site?.growth??"full")!=="full")return original;
         // Rebuild both growth passes with one consistent outer-site stream.
         const attempts=[];
-        for(let siteVariant=1;siteVariant<=3;siteVariant++){
+        // Continue searching the same geography when the first set of
+        // outer sites cannot form a connected, road-fronted New Town.
+        const siteLimit=original.activeMap.newTown.status==="classified"?3:6;
+        for(let siteVariant=1;siteVariant<=siteLimit;siteVariant++){
           const layout={...compact,siteVariant};
           try{
             const next=build(layout);
