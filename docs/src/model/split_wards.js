@@ -23,7 +23,8 @@ export function preparePreliminaryWater({ctx,seed,waterKind:kind}){
   }
   check(s.innerSeedPlan,"Prepare Inner City seeds before preliminary water");
   s.preliminaryWorldWater=generateWorldWater({
-    seed,kind,centre:s.innerSeedPlan.centre,attempt:ctx.params.compact.attempt
+    seed,kind,centre:s.innerSeedPlan.centre,attempt:ctx.params.compact.attempt,
+    deferMouth:true
   });
 }
 
@@ -60,6 +61,7 @@ export function prepareNaturalLandComponents({ctx,seed}){
     initialBoundary:s.initialBoundary,
     siteVariant:ctx.params.siteVariant,
     outerBudget:ctx.params.outerBudget,previous,growthExit,
+    growthRoads:old?.naturalPrimaryRoads.growthRoads,
     addSite:growth?.addWards!==false
   });
   const n=deformNaturalOuterWards(raw,seed);
