@@ -1,44 +1,82 @@
-// The construction frame encloses natural land; it is not the dry city boundary.
-import {worldFrame} from "./world_water.js";
+// Keep the Stage 30 ring in its original angular order. Subtract water later.
+import {pointInPoly,pointSegmentDistance} from "../../geom/poly.js";
+import {polygon} from "../../geom/polygon_ops.js";
+import {areaQuery} from "./natural_clearance.js";
+import {loopSelfIntersectionCount} from "../../geom/loop_metrics.js";
+
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const fail=msg=>{throw new Error("[outerEnvelope] "+msg);};
-const cross=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
-function hull(points){
-  const sorted=points.slice().sort((a,b)=>a.x-b.x||a.y-b.y);
-  function chain(ps){
-    const h=[];
-    for(const p of ps){
-      while(h.length>=2&&cross(h.at(-2),h.at(-1),p)<=1e-9)h.pop();
-      h.push(p);
-    }
-    return h.slice(0,-1);
-  }
-  return [...chain(sorted),...chain(sorted.reverse())];
+
+function encloses(ring,p,pad=0){
+  return pointInPoly(p,ring)&&ring.every((a,i)=>
+    pointSegmentDistance(p,a,ring[(i+1)%ring.length])>pad+1e-6);
 }
 
-// Build a convex *construction* envelope before subtracting sea and channels.
-// Growth takes the hull of the old/new construction frames, never the hull of
-// the already-cut geographic land polygons.
-export function buildOuterEnvelope({worldWater:world,centre=world.spec.centre,protectedLoop,previousEnvelope,growthExit}){
-  const frame=worldFrame(world.spec);
-  const reach=Math.max(...protectedLoop.map(p=>dist(p,centre)));
-  const near=world.features.map(f=>Math.min(...f.points.map(p=>dist(p,centre))));
-  const joints=world.junctions.map(j=>dist(j.point,centre));
-  const R=Math.max(245,reach+80,...near.map(v=>v+65),...joints.map(v=>v+55));
-  if(R>world.spec.extent*.75)fail("envelope exceeds world extent");
-  const shape=t=>Math.sign(t)*Math.sqrt(Math.abs(t));
-  let rim=Array.from({length:56},(_,i)=>{
-    const a=2*Math.PI*(i+.5)/56;
-    return frame.point(R*shape(Math.cos(a)),R*shape(Math.sin(a)));
-  });
-  if(previousEnvelope){
-    if(!growthExit)fail("missing growth exit");
-    const direction={x:growthExit.x-centre.x,y:growthExit.y-centre.y},L=Math.hypot(direction.x,direction.y);
-    if(!L)fail("invalid growth exit");
-    const support=Math.max(...previousEnvelope.map(p=>((p.x-centre.x)*direction.x+(p.y-centre.y)*direction.y)/L));
-    // Extend the frame near the dry exit rather than the entire map.
-    const target={x:centre.x+direction.x/L*(support+35),y:centre.y+direction.y/L*(support+35)};
-    rim=hull([...previousEnvelope,...rim,target]);
+function moveOut(p,c,extra){
+  if(extra===0)return p;
+  const k=extra/dist(p,c);
+  return {x:p.x+(p.x-c.x)*k,y:p.y+(p.y-c.y)*k};
+}
+
+function stretchUntil(ring,c,weights,limit,accept){
+  const stretch=h=>ring.map((p,i)=>moveOut(p,c,h*weights[i]));
+  let lo=0,hi=Math.min(...weights.map((w,i)=>w>0?(limit-dist(ring[i],c))/w:Infinity));
+  if(!Number.isFinite(hi)||hi<=0||!accept(stretch(hi)))fail("insufficient world extent");
+  // Every vertex moves out along its original ray, so the rings are nested.
+  for(let i=0;i<24;i++){
+    const mid=(lo+hi)/2;
+    if(accept(stretch(mid)))hi=mid;
+    else lo=mid;
   }
-  return rim;
+  return stretch(hi);
+}
+
+function protectInner(ring,c,loop,limit){
+  function fits(points,pad){
+    const area=areaQuery(polygon(points));
+    return loop.every((p,i)=>area.inside(p,loop[(i+1)%loop.length],pad));
+  }
+  if(fits(ring,1e-6))return ring;
+  // Scale the entire shape only when it cuts the protected Inner City.
+  return stretchUntil(ring,c,ring.map(p=>dist(p,c)),limit,r=>fits(r,80));
+}
+
+function reachWater(ring,c,target,pad,limit){
+  if(encloses(ring,target))return ring;
+  const d=dist(c,target);
+  if(!(d>0))fail("invalid water target");
+  // The squared cosine tapers to zero at 90 degrees. The far side stays fixed.
+  const weights=ring.map(p=>{
+    const dot=(p.x-c.x)*(target.x-c.x)+(p.y-c.y)*(target.y-c.y);
+    return Math.max(0,dot/(dist(p,c)*d))**2;
+  });
+  return stretchUntil(ring,c,weights,limit,r=>encloses(r,target,pad));
+}
+
+export function buildOuterEnvelope({worldWater:world,centre=world.spec.centre,
+  protectedLoop,initialBoundary,previousEnvelope,growthExit}){
+  const limit=world.spec.extent*.75;
+  let ring=previousEnvelope??initialBoundary;
+  if(!Array.isArray(ring)||ring.length<3||loopSelfIntersectionCount(ring))
+    fail("missing or invalid stretched footprint");
+  for(const [i,p] of ring.entries()){
+    const q=ring[(i+1)%ring.length];
+    const cross=(p.x-centre.x)*(q.y-centre.y)-(p.y-centre.y)*(q.x-centre.x);
+    if(!(cross>0)||!(dist(p,centre)<=limit))fail("invalid radial order or extent");
+  }
+  if(previousEnvelope){
+    if(!growthExit||!(dist(growthExit,centre)>0))fail("missing growth exit");
+    ring=ring.map(p=>moveOut(p,centre,35*Math.max(0,1-(dist(p,growthExit)/120)**2)**2));
+  }else{
+    ring=protectInner(ring,centre,protectedLoop,limit);
+    for(const j of world.junctions)ring=reachWater(ring,centre,j.point,55,limit);
+    for(const f of world.features){
+      if(f.points.some(p=>pointInPoly(p,ring)))continue;
+      const near=f.points.reduce((a,b)=>dist(a,centre)<=dist(b,centre)?a:b);
+      ring=reachWater(ring,centre,near,65,limit);
+    }
+  }
+  if(ring.some(p=>!(dist(p,centre)<=limit))||world.junctions.some(j=>!encloses(ring,j.point)))
+    fail("boundary lost a junction or exceeded the world extent");
+  return ring;
 }
