@@ -143,7 +143,7 @@ function renderCurrentModel() {
   const ratio = h / Math.max(1, canvas.getBoundingClientRect().height);
   const above = Math.ceil(controls.getBoundingClientRect().height * ratio);
   const below = Math.ceil(legend.getBoundingClientRect().height * ratio);
-  const geography = model.activeMap ?? model;
+  const geography = model.activeMap;
   const extent = geography.outerBoundary.concat(geography.agriculture.envelope);
   const view = computeViewTransform(w, Math.max(1, h - above - below), extent);
   view.ty += above;
@@ -216,27 +216,24 @@ function regenerate() {
   }
   const warnings = [];
   if (model.growth?.status==="fallback") warnings.push("Growth retained the original city: "+model.growth.reason+".");
-  if (model.activeMap) {
-    if (model.activeMap.newTown.status!=="classified")
-       warnings.push("No connected New Town met the frontage rules on the tested sites and routes.");
-    const {blockedExitIds,shortExitIds} = model.activeMap.audit;
-    if (blockedExitIds.length)
-      warnings.push("No safe exterior road at gate " + blockedExitIds.join(", ") + ".");
-    if (shortExitIds.length)
-      warnings.push("Exterior road ends within farmland at gate " + shortExitIds.join(", ") + ".");
-  } else {
-    const {ok,built,expected} = model.debug.bridges;
-    if (!ok) warnings.push(`Placed ${built} of ${expected} bridges. No further safe crossing was found.`);
-    if (model.countryside.blocked.length)
-      warnings.push("No safe road extension at exit " + model.countryside.blocked.join(", ") + ".");
+  const { newTown, audit } = model.activeMap;
+  if (newTown.status !== "classified") {
+    warnings.push("No connected New Town met the frontage rules on the tested sites and routes.");
+  }
+  const { blockedExitIds, shortExitIds } = audit;
+  if (blockedExitIds.length) {
+    warnings.push("No safe exterior road at gate " + blockedExitIds.join(", ") + ".");
+  }
+  if (shortExitIds.length) {
+    warnings.push("Exterior road ends within farmland at gate " + shortExitIds.join(", ") + ".");
   }
   document.getElementById("bridgeStatus").textContent = warnings.join(" ");
   displayModel();
 }
 
 function displayModel() {
-  const geography = model.activeMap ?? model;
-  updateBiomeLegend(geography.biomes, geography.agriculture.areas ?? geography.agriculture.counts);
+  const geography = model.activeMap;
+  updateBiomeLegend(geography.biomes, geography.agriculture.areas);
   window.model = model;
   renderCurrentModel();
 }
