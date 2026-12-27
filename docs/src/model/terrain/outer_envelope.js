@@ -67,7 +67,7 @@ export function buildOuterEnvelope({worldWater:world,centre=world.spec.centre,
    }else{
     // Look partway along the proposed extension. This follows both
     // ends of a shoreline, river bends and individual tributaries.
-    ring=ring.map(p=>moveOut(p,centre,52*proximity(moveOut(p,centre,26),world.features,115)));
+    ring=ring.map(p=>moveOut(p,centre,100*proximity(moveOut(p,centre,100),world.features,200)));
     ring=protectInner(ring,centre,protectedLoop,limit);
     for(const j of world.junctions)ring=reachWater(ring,centre,j.point,55,limit);
     for(const f of world.features){
