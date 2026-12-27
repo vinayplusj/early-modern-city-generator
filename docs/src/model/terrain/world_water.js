@@ -98,25 +98,17 @@ function feature(id,points,width) {
   return {id,points,width,arcLengths,length:arcLengths.at(-1)};
 }
 
-export function buildWorldWater(spec,warp={radius:1,main:0,shore:0}) {
+export function buildWorldWater(spec,{deferMouth=false}={}) {
   const {kind,centre,extent:E}=spec;
   const frame=worldFrame(spec),pt=frame.point;
-  const mainU=v=>spec.riverBase+wave(v,spec.mainWave)+warp.main*bump(v,warp.radius);
-  const shoreV=u=>spec.shoreBase+wave(u,spec.shoreWave)+warp.shore*bump(u,warp.radius);
+  const mainU=v=>spec.riverBase+wave(v,spec.mainWave);
+  const shoreV=u=>spec.shoreBase+wave(u,spec.shoreWave);
   const n=Math.ceil(2*E/40);
   let main=["river","river_mouth","confluence"].includes(kind)
     ? sample(v=>pt(mainU(v),v),-E,E,n,centre):null;
-  let shore=["coast","river_mouth"].includes(kind)
+  const shore=["coast","river_mouth"].includes(kind)
     ? sample(u=>pt(u,shoreV(u)),-E,E,n,centre):null;
-  let tributary=null,junctions=[];
-  if(kind==="river_mouth") {
-    const hits=intersections(main,shore,frame);
-    if(hits.length!==1) throw new Error("[worldWater] expected exactly one mouth");
-    const {i,j,t,u,point}=hits[0];
-    const m=insert(main,i,t,point),s=insert(shore,j,u,point);
-    main=m.points.slice(0,m.index+1); shore=s.points;
-    junctions=[{id:"mouth",point,featureIds:["main","shoreline"]}];
-  }
+  let tributary=null;
   if(kind==="confluence") {
     // The junction is an exact sampled point on the main river. The independently
     // shaped branch stays on its far side and flows toward that common endpoint.
@@ -144,11 +136,35 @@ export function buildWorldWater(spec,warp={radius:1,main:0,shore:0}) {
       return pt(u0+(E-u0)*t,v);
     };
     tributary=sample(branch,0,1,Math.ceil(E/40),centre).reverse();
+  }
+  return assembleWorldWater(spec,{main,shore,tributary,deferMouth});
+}
+
+// Finish the sampled geometry only after local clearance. Both lines receive
+// the same junction object. Retain the part upstream of the first contact.
+export function assembleWorldWater(spec,{main,shore,tributary,deferMouth=false,warp=null}){
+  const {kind,extent:E}=spec,frame=worldFrame(spec),pt=frame.point;
+  const junctions=[];
+  if(kind==="river_mouth"&&!deferMouth){
+    const hit=intersections(main,shore,frame)[0];
+    if(!hit)throw Error("[worldWater] channel misses shoreline");
+    const {i,j,t,u,point}=hit;
+    const m=insert(main,i,t,point);
+    main=m.points.slice(0,m.index+1);
+    shore=insert(shore,j,u,point).points;
+    junctions.push({id:"mouth",point,featureIds:["main","shoreline"]});
+  }
+  if(kind==="confluence"){
+    // The tributary arrives from the outside. A local diversion of the
+    // main river can shorten its tail without changing its upstream course.    
     const hits=intersections(main,tributary,frame);
-    if(hits.length!==1 || length(hits[0].point,point)>EPS) {
-      throw new Error("[worldWater] unintended tributary intersection");
-    }
-    junctions=[{id:"confluence",point,featureIds:["main","tributary"]}];
+    const hit=hits.sort((a,b)=>(a.j+a.u)-(b.j+b.u))[0];
+    if(!hit)throw Error("[worldWater] tributary misses main river");
+    const {i,j,t,u,point}=hit;
+    const branch=insert(tributary,j,u,point);
+    tributary=branch.points.slice(0,branch.index+1);
+    main=insert(main,i,t,point).points;
+    junctions.push({id:"confluence",point,featureIds:["main","tributary"]});
   }
   const features=[];
   if(main) features.push(feature("main",main,12));
@@ -157,7 +173,7 @@ export function buildWorldWater(spec,warp={radius:1,main:0,shore:0}) {
   // The rotated model-space square closes the sea on its seaward side.
   const seaPolygon=shore?[...shore,pt(E,E),pt(-E,E)]:null;
   return freeze({
-    kind,spec,warp:{...warp},features,junctions,seaPolygon,
+    kind,spec,warp,features,junctions,seaPolygon,
     worldBounds:[pt(-E,-E),pt(E,-E),pt(E,E),pt(-E,E)],
     // Exact conceptual union of round-capped channel strokes and the sea.
     // Polygonal boolean dissolution is deliberately deferred to C1.
@@ -165,7 +181,7 @@ export function buildWorldWater(spec,warp={radius:1,main:0,shore:0}) {
   });
 }
 
-export function generateWorldWater({seed,kind,centre,extent=4096,attempt=0}) {
+export function generateWorldWater({seed,kind,centre,extent=4096,attempt=0,deferMouth=false}) {
   if(!KINDS.has(kind)||!Number.isFinite(seed)||!finitePoint(centre)||
      !Number.isInteger(attempt)||attempt<0||!Number.isFinite(extent)||extent<512||extent>8192) {
     throw new Error("[worldWater] invalid parameters");
@@ -183,7 +199,7 @@ export function generateWorldWater({seed,kind,centre,extent=4096,attempt=0}) {
     joinV:pick(-65,65),branchRise:pick(90,215)*(rng()<.5?-1:1),
     branchAmplitude:pick(5,20),branchPhase:pick(0,2*Math.PI)
   };
-  return buildWorldWater(spec);
+  return buildWorldWater(spec,{deferMouth});
 }
 
 export function containsWorldWater(world,point) {
