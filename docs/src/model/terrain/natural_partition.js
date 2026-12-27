@@ -78,10 +78,10 @@ function chooseSites(component,count,existing,rng,centre){
 // Inputs: same frozen world water and protected loop on every growth attempt.
 // Output: exact dry polygon components (within the conservative stroke model),
 // polygonal Voronoi wards, stable reusable original sites, and area metrics.
-export function partitionNaturalLand({world,protectedLoop,seed,siteVariant=0,outerBudget=12,previous=null,growthExit=null,addSite=true}){
+export function partitionNaturalLand({world,protectedLoop,initialBoundary,seed,siteVariant=0,outerBudget=12,previous=null,growthExit=null,addSite=true}){
   if(!Number.isInteger(outerBudget)||outerBudget<2)fail("invalid outer budget");
   if(previous&&previous.worldWater!==world)fail("growth requires committed world water");
-  const envelope=buildOuterEnvelope({worldWater:world,protectedLoop,
+  const envelope=buildOuterEnvelope({worldWater:world,protectedLoop,initialBoundary,
     previousEnvelope:previous?.envelope,growthExit
   });
   const wetMask=buildWetMask(world,envelope);
