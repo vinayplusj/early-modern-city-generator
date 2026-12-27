@@ -11,7 +11,17 @@ export function areaQuery(mp){
     r.map((a,i)=>{const b=r[(i+1)%r.length];return {a,b,
       minX:Math.min(a.x,b.x),maxX:Math.max(a.x,b.x),
       minY:Math.min(a.y,b.y),maxY:Math.max(a.y,b.y)};})));
-  const has=(p,boundary=false)=>containsPolygon(mp,p,{boundary});
+  // A quick rejection can skip a detailed ring scan. Include the stroke
+  // width and tolerance before rejecting a segment near the bounding box.
+  let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
+  for(const e of edges){
+    left=Math.min(left,e.minX);right=Math.max(right,e.maxX);
+    top=Math.min(top,e.minY);bottom=Math.max(bottom,e.maxY);
+  }
+  const separate=(a,b,pad)=>Math.max(a.x,b.x)<left-pad-EPS||
+    Math.min(a.x,b.x)>right+pad+EPS||Math.max(a.y,b.y)<top-pad-EPS||
+    Math.min(a.y,b.y)>bottom+pad+EPS;
+  const has=(p,boundary=false)=>!separate(p,p,0)&&containsPolygon(mp,p,{boundary});
   function nearEdges(a,b,pad=0){
     const x0=Math.min(a.x,b.x)-pad,x1=Math.max(a.x,b.x)+pad;
     const y0=Math.min(a.y,b.y)-pad,y1=Math.max(a.y,b.y)+pad;
@@ -44,11 +54,14 @@ export function areaQuery(mp){
     return false;
   }
   // Inclusive containment for dry land; pad is an optional distance to its boundary.
-  const inside=(a,b,pad=0)=>has(a,true)&&has(b,true)&&intervals(a,b).every(p=>has(p,true))&&
+  const inside=(a,b,pad=0)=>has(a,true)&&
+    (a===b||(has(b,true)&&intervals(a,b).every(p=>has(p,true))))&&
     (!pad||!hitsBoundary(a,b,pad));
   // Open segment cannot enter or run along the area. Boundary endpoints may
   // be allowed only for explicitly typed terminals (e.g. dock landing).
   const outside=(a,b,pad=0,terminal=false)=>{
+    if(separate(a,b,pad))return true;
+    if(a===b)return !has(a,true)&&(!pad||!hitsBoundary(a,b,pad));    
     if(has(a,!terminal)||has(b,!terminal)||intervals(a,b).some(p=>has(p,true))||
       (pad&&hitsBoundary(a,b,pad)))return false;
     if(distance(a,b)>EPS)for(const e of nearEdges(a,b)){
