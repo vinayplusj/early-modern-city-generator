@@ -35,9 +35,7 @@ import {
   resolveCompositeWallForDraw,
   buildStage110Return,
 } from "../generate_helpers/warpfield_pipeline.js";
-import {
-  planGates,
-} from "../generate_helpers/snap.js";
+import { reserveNaturalGates } from "../roads/natural_gate_plan.js";
 
 /**
  * @param {object} args
@@ -68,16 +66,11 @@ export function runWarpFieldStage({
   bastionPolys,
   warpFortParams,
   warpDebugEnabled,
-	naturalGatePlanner = null,
 }) {
 
-  if (naturalGatePlanner) {
-    if (!ctx.state.split?.naturalPreWarpAudit?.ok) {
-      throw Error("[110] Natural water and mesh must pass before warp");
-    }
-  } else if (ctx.state?.routingMesh?.waterAudit?.ok !== true) {
-    throw new Error("[110] The indexed water audit must pass before fortress warp");
-  }	
+  if (!ctx.state.split?.naturalPreWarpAudit?.ok) {
+    throw Error("[110] Natural water and mesh must pass before warp");
+  }
   // Keep behaviour: generator stores warp config on ctx.params.warpFort.
   ctx.params.warpFort = warpFortParams;
   const bastionSoft = (ctx.params && ctx.params.bastionSoft) ? ctx.params.bastionSoft : null;
@@ -229,10 +222,7 @@ export function runWarpFieldStage({
 	}
   // Resolve final attachment geometry before
   // computing dependent fortification outputs.
-	ctx.state.gatePlan = (naturalGatePlanner ?? planGates)(
-	  ctx,
-	  wallCurtainForDraw
-	);
+  ctx.state.gatePlan = reserveNaturalGates(ctx, wallCurtainForDraw);
 	const {
     compositeWall,
     wallForDraw,

@@ -18,12 +18,6 @@ export function setRole(wards, id, role) {
   }
 }
 
-function normaliseOutsideBands(value) {
-  if (value === 3 || value === "3") return 3;
-  if (value === 2 || value === "2") return 2;
-  return 1;
-}
-
 function normaliseOuterHullClosureMode(value) {
   return value === "promote-enclosed" ? "promote-enclosed" : "default";
 }
@@ -32,7 +26,6 @@ export function normaliseParams(params = {}) {
   return {
     innerCount: clampInt(params.innerCount, 1, 12, 3),
     maxPlugAdds: clampInt(params.maxPlugAdds, 0, 12, 2),
-    outsideBands: normaliseOutsideBands(params.outsideBands),
     outerHullClosureMode: normaliseOuterHullClosureMode(params.outerHullClosureMode),
 
     // Milestone 4.8 adoption path.

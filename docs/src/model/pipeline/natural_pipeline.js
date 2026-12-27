@@ -1,5 +1,3 @@
-// Standalone natural generation. The legacy stage registry is only used by
-// the compatibility entry point in generate.js.
 import {prepareInnerSeeds,preparePreliminaryWater,prepareInner,prepareNaturalWater,
   prepareNaturalLandComponents,prepareNaturalBoundaryMesh,prepareNaturalTransport}
   from "../split_wards.js";
@@ -9,7 +7,6 @@ import {buildMoatworks} from "../stages/120_warp_dependent_fort_geometry.js";
 import {auditNaturalBeforeWarp,auditNaturalAfterWarp,prepareNaturalPrimaryRoads}
   from "../stages/121_natural_fortress.js";
 import {runOutworksStage} from "../stages/150_outworks.js";
-import {reserveNaturalGates} from "../roads/natural_gate_plan.js";
 import {commitNaturalTransport} from "../roads/natural_transport.js";
 import {runFootprintStage} from "../stages/25_footprint.js";
 import {runOuterBoundaryStage} from "../stages/30_outer_boundary.js";
@@ -34,7 +31,6 @@ function buildFort(env){
     outerHullLoop:inner.hullModel.outerHull.poly,districts:inner.innerDistricts,
     bastionsForWarp:f.bastions,bastionPolys:f.bastionPolys,
     warpFortParams:ctx.params.warpFortParams,warpDebugEnabled,
-    naturalGatePlanner:reserveNaturalGates
   });
   const moat=buildMoatworks(env);
   const {gates:gatesWarped,primary:primaryGateWarped,approaches}=s.gatePlan;

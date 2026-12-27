@@ -30,7 +30,6 @@ function defaultDist(a, b) {
  *   citadelIdx: number|undefined,
  *   innerIdxs: number[],
  *   adj: number[][],
- *   outsideOrder: Array<object>
  * }}
  */
 export function selectCoreWards({
@@ -156,15 +155,6 @@ export function selectCoreWards({
     }
   }
 
-  // Outside wards in deterministic order (order list excluding plaza/citadel/inner).
-  const used = new Set([
-    plazaWard.id,
-    citadelId,
-    ...innerIdxs.map((i) => wardsCopy[i]?.id).filter(Number.isFinite),
-  ]);
-
-  const outsideOrder = order.filter((w) => !used.has(w.id));
-
   return {
     order,
     plazaWard,
@@ -175,6 +165,5 @@ export function selectCoreWards({
     citadelIdx,
     innerIdxs,
     adj,
-    outsideOrder,
   };
 }
