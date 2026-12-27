@@ -40,34 +40,92 @@ export function auditWorldWaterClearance(world,protectedLoop,clearance=0) {
   return {ok:!seaInside&&features.every(f=>f.ok),clearance,seaInside,features};
 }
 
-export function warpWorldWater(preliminary,protectedLoop,{clearance=18,maxIterations=12}={}) {
-  if(!Number.isInteger(maxIterations)||maxIterations<1||maxIterations>100) {
-    throw new Error("[worldWater] invalid warp iteration limit");
+// Work in (station, height). Increase u across a river or v towards the sea.
+// The upper edge of each inflated loop segment is a parallel line between
+// two round end caps. Include the closing segment and vertical edges.
+function clearanceProfile(loop,radius){
+  const sides=[];
+  for(const [a,b] of edges(loop)){
+    const dx=b.t-a.t;
+    if(Math.abs(dx)<1e-9)continue;
+    const slope=(b.h-a.h)/dx,n=Math.hypot(1,slope);
+    const shift=-radius*slope/n;
+    sides.push({lo:Math.min(a.t,b.t)+shift,hi:Math.max(a.t,b.t)+shift,
+      slope,intercept:a.h-slope*a.t+radius*n});
+   }
   }
-  let world=preliminary;
-  let audit=auditWorldWaterClearance(world,protectedLoop,clearance);
-  // Return the same immutable geometry when there is nothing to move.
-  if(audit.ok) return world;
-  const {spec}=preliminary,frame=worldFrame(spec);
-  const local=protectedLoop.map(frame.local);
-  const reach=Math.max(...local.map(p=>Math.hypot(p.u,p.v)));
-  const radius=Math.min(spec.extent*.8,Math.max(360,reach*3+clearance*3+100));
-  if(reach+clearance+30>=radius) throw new Error("[worldWater] protected area exceeds warp support");
-  let main=preliminary.warp.main,shore=preliminary.warp.shore;
-  for(let i=0;i<maxIterations;i++) {
-    for(const f of audit.features) {
-      if(!f.ok) {
-        const next=Math.max(12,(clearance-f.gap)*1.6);
-        if(f.featureId==="shoreline") shore+=next;
-        else main+=next;
-      }
+ +  return t=>{
+    let top=-Infinity;
+    for(const p of loop){
+      const d=t-p.t;
+      if(Math.abs(d)<=radius)top=Math.max(top,p.h+Math.sqrt(radius*radius-d*d));
     }
-    if(audit.seaInside) shore+=Math.max(15,clearance);
-    // Prevent an implausible diversion approaching the frame edge.
-    if(Math.max(main,shore)>spec.extent*.5) break;
-    world=buildWorldWater(spec,{radius,main,shore});
-    audit=auditWorldWaterClearance(world,protectedLoop,clearance);
-    if(audit.ok) return world;
+    for(const e of sides)if(t>=e.lo&&t<=e.hi)top=Math.max(top,e.intercept+e.slope*t);
+    return top;
+  };
+}
+
+// Only conflicting segments seed a detour. A short taper on either side
+// joins the untouched samples. Distances are along the original path.
+const BLEND=36;
+function divert(f,loop,frame,clearance){
+  if(!f)return null;
+  const shore=f.id==="shoreline",pad=clearance+f.width/2;
+  const project=p=>{
+    const {u,v}=frame.local(p);
+    return shore?{t:u,h:v}:{t:v,h:u};
+  };
+  const local=loop.map(project);
+  // A one-unit allowance protects the chords between sampled points.
+  const profile=clearanceProfile(local,pad+1);
+  const {points,arcLengths:s}=f,offset=new Float64Array(points.length);
+  const boundary=edges(loop);
+  const lo=Math.min(...local.map(p=>p.t))-pad;
+  const hi=Math.max(...local.map(p=>p.t))+pad;
+  const affected=new Set();
+  for(let i=1;i<points.length;i++){
+    const a=points[i-1],b=points[i];
+    if(project(b).t<lo||project(a).t>hi)continue;
+    if(pointInPolyOrOn(a,loop)||boundary.some(([c,d])=>
+      Math.max(a.x,b.x)+pad>=Math.min(c.x,d.x)&&Math.max(c.x,d.x)+pad>=Math.min(a.x,b.x)&&
+      Math.max(a.y,b.y)+pad>=Math.min(c.y,d.y)&&Math.max(c.y,d.y)+pad>=Math.min(a.y,b.y)&&
+      segmentDistance(a,b,c,d)<pad)){
+      affected.add(i-1);
+      affected.add(i);
+    }
   }
-  throw new Error("[worldWater] could not obtain protected clearance");
+  if(!affected.size)return points;
+  for(const i of affected){
+    const {t,h}=project(points[i]),raise=profile(t)-h;
+    if(!(raise>0))continue;
+    let j=i;
+    while(j>0&&s[i]-s[j-1]<BLEND)j--;
+    for(;j<s.length&&s[j]-s[i]<BLEND;j++){
+      const x=(s[j]-s[i])/BLEND;
+      offset[j]=Math.max(offset[j],raise*(1-x*x)**2);
+    }
+  }
+  return points.map((p,i)=>{
+    if(!offset[i])return p;
+    const {t,h}=project(p);
+    return shore?frame.point(t,h+offset[i]):frame.point(h+offset[i],t);
+  });
+}
+
+export function warpWorldWater(preliminary,protectedLoop,{clearance=18}={}){
+  const audit=auditWorldWaterClearance(preliminary,protectedLoop,clearance);
+  const {spec,kind}=preliminary,frame=worldFrame(spec);
+  const joined=kind==="river_mouth"&&preliminary.junctions.length>0;
+  if(audit.ok&&(kind!=="river_mouth"||joined))return preliminary;
+  // A direct caller may supply a previously clipped mouth. The browser
+  // supplies the uncut samples, including the channel beyond the old coast.
+  const raw=joined?buildWorldWater(spec,{deferMouth:true}):preliminary;
+  const get=id=>raw.features.find(f=>f.id===id);
+  const shore=divert(get("shoreline"),protectedLoop,frame,clearance);
+  const main=divert(get("main"),protectedLoop,frame,clearance);
+  const world=assembleWorldWater(spec,{main,shore,tributary:get("tributary")?.points,
+    warp:{mode:"local",blend:BLEND}});
+  if(!auditWorldWaterClearance(world,protectedLoop,clearance).ok)
+    throw Error("[worldWater] local clearance failed");
+  return world;
 }
