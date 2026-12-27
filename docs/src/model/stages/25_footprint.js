@@ -278,7 +278,7 @@ function expandFootprint(ctx, ring, origin) {
   return next;
 }
 
-export function runFootprintStage({ ctx, cx, cy, baseR, seed = null } = {}) {
+export function runFootprintStage({ ctx, cx, cy, baseR, seed = null, includeGateCorridors = true } = {}) {
   if (!ctx) throw new Error("[EMCG] Stage 25 requires ctx.");
   if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(baseR)) {
     throw new Error("[EMCG] Stage 25 requires finite cx, cy, and baseR.");
@@ -303,7 +303,7 @@ export function runFootprintStage({ ctx, cx, cy, baseR, seed = null } = {}) {
   const waterDir = unitOrNull(ctx.state.waterIntent && ctx.state.waterIntent.dir);
   const newTownDir = resolveNewTownDir(ctx, cx, cy);
 
-  const corridorIntent = buildCorridorIntent(corridorCentre, fort.gates, waterDir, newTownDir);
+  const corridorIntent = buildCorridorIntent(corridorCentre, includeGateCorridors ? fort.gates : [], waterDir, newTownDir);
   applyWaterCorridorModes(corridorIntent, ctx.state.waterIntent || null);
 
   const stretch = getStretchParams(ctx);
