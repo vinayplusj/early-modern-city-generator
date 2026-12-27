@@ -176,3 +176,21 @@ export function drawBiomes(ctx, layer, water, projection) {
   ink.lineWidth = 1.3;
   for (const kind of layer.kinds) drawGroup(ctx, layer, kind, ink);
 }
+
+// Natural mode already has exact dry polygons. Reuse the existing terrain
+// artwork without drawGround (which would reinsert the old river corridors).
+export function drawNaturalBiomeSymbols(ctx,map) {
+  const {a,d,e,f}=ctx.getTransform(),{width,height}=ctx.canvas;
+  if(a<=0||d<=0)return;
+  const bounds={left:-e/a,right:(width-e)/a,top:-f/d,bottom:(height-f)/d};
+  const detail=Math.max(1,(bounds.right-bounds.left)/2300,(bounds.bottom-bounds.top)/2300);
+  const sheet=typeof OffscreenCanvas==="function"
+    ? new OffscreenCanvas(width,height):document.createElement("canvas");
+  sheet.width=width;sheet.height=height;
+  const ink=sheet.getContext("2d");
+  ink.lineCap="round";ink.lineJoin="round";ink.lineWidth=1.3;
+  const layer={seed:map.seed,detail,bounds,regions:map.biomes.regions.flatMap(r=>
+    r.polygons.map(p=>({kind:r.kind,poly:p.outer})))};
+  // Caller holds the even-odd dry-land clip, including all wet holes.
+  for(const kind of map.biomes.kinds)drawGroup(ctx,layer,kind,ink);
+}

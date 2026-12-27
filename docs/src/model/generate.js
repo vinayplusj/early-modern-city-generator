@@ -21,7 +21,11 @@ import { buildMapGeometry } from "./map_curves.js";
 import {
   pointInPolyOrOn,
 } from "../geom/poly.js";
+import { naturalFields } from "./fields/natural_fields.js";
+import { runNaturalPipeline } from "./pipeline/natural_pipeline.js";
 import { runPipeline } from "./pipeline/run_pipeline.js";
+import { buildNaturalMap, recolourNaturalMap } from "./natural_map.js";
+import {requireNaturalCity,auditNaturalGrowth} from "./terrain/natural_growth.js";
 
 // Canonical generation space.
 //
@@ -66,8 +70,8 @@ const WARP_FORT = {
 // ---------------- Build / version stamp ----------------
 // Update this string when you make meaningful changes.
 export const GENERATOR_BUILD = {
-  version: "5.14",
-  buildDate: "2026-12-24",
+  version: "5.15",
+  buildDate: "2026-12-26",
   commit: "manual",
 };
 
@@ -105,6 +109,17 @@ function checkGrowth(a, b) {
   const ids = a.coreSet.outerIdsForHull;
   if (a.split) {
     if (a.split.inner !== b.split?.inner) throw Error("Lost inner snapshot");
+    if (a.split.worldWater && a.split.worldWater !== b.split?.worldWater) {
+      throw Error("Natural water changed during growth");
+    }
+    if (a.split.naturalPartition) {
+      const before=a.split.naturalPartition,after=b.split?.naturalPartition;
+      if (!after || !b.split.naturalMesh?.audit?.ok ||
+          after.outerArea<=before.outerArea ||
+          before.sites.some(p=>!after.sites.includes(p))) {
+        throw Error("Natural dry land growth failed");
+      }
+    }    
     for (const field of ["riverOnMesh", "shorelineOnMesh", "tributary"]) {
       const path = city => field === "tributary" ? city.water.tributary?.points : city.water[field];
       const before = path(a), after = path(b);
@@ -188,38 +203,83 @@ function checkGrowth(a, b) {
   }
 }
 
-// Try fewer outer seeds first. Keep the same seed and fortress settings.
+// Explicit compatibility branch; natural mode publishes the actual natural
+// route authority and does not generate obsolete display-only geometry.
+const naturalMode=site=>site?.splitWards!==false&&site?.mapMode!=="legacy";
+
+// Keep the seed and fortress settings constant during site selection
 export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site = {}) {
   if (site?.outerWardBudget != null &&
       (!Number.isInteger(site.outerWardBudget) || site.outerWardBudget < 4)) {
     throw new RangeError("outerWardBudget must be an integer of at least four");
   }
-  let failure, attempt = 0;
-  for (const [spiral, boundary, radius] of [
-    [26,10,0.86], [27,9,0.85], [24,10,0.88], [28,9,0.84], [25,11,0.89],
-    [22,9,0.83], [24,8,0.87], [23,10,0.82], [21,9,0.88],
-  ]) {
+  let failure;
+  const legacyLayouts = [
+    [26,15,0.85], [27,14,0.84], [24,16,0.86], [28,12,0.82], [25,17,0.87],
+    [22,11,0.81], [24,18,0.88], [23,19,0.89], [21,20,0.90],
+  ];
+  // In natural mode the attempt changes the water orientation. Legacy
+  // spiral density and radius have no effect on the natural partition.
+  const natural=naturalMode(site);
+  const layouts=natural ? Array.from({length:9},(_,attempt)=>({attempt})) :
+    legacyLayouts.map(([spiral,boundary,radius],attempt)=>({spiral,boundary,radius,attempt}));
+  for (const compact of layouts) {
     try {
-      const compact = {spiral, boundary, radius, attempt:attempt++};
-      const city = generateCity(seed, bastionDensity, bastionTargetN,
-        gateCount, gateDensity, site, compact);
+      function build(layout) {
+        return generateCity(seed, bastionDensity, bastionTargetN,
+          gateCount, gateDensity, site, layout);
+      }
+      const city = build(compact);
+      if(natural){
+        function publish(candidate, layout){
+          requireNaturalCity(candidate);
+          const {approvedPlan,...activeMap}=buildNaturalMap({...candidate,seed},site?.biome);
+          return {...candidate,...naturalFields(candidate),seed,compact:layout,activeMap,
+            gates:activeMap.gates,primaryGate:activeMap.primaryGate,
+            anchors:{...candidate.anchors,primaryGate:activeMap.primaryGate,docks:activeMap.dock},
+            mesh:activeMap.mesh,roadGraph:activeMap.roadGraph,roads:activeMap.roads.routes,
+            water:activeMap.worldWater,wards:activeMap.wards,outerBoundary:activeMap.outerBoundary,
+            site:{...candidate.site,agriculture:true,biome:activeMap.biomes.mode},
+            split:{...candidate.split,naturalPrimaryRoads:approvedPlan}};
+        }
+        const original=publish(city,compact);
+        if((original.activeMap.audit.complete && city.growth?.status==="applied") ||
+           (site?.growth??"full")!=="full")return original;
+        // Rebuild both growth passes with one consistent outer-site stream.
+        const attempts=[];
+        // Continue searching the same geography when the first set of
+        // outer sites cannot form a connected, road-fronted New Town.
+        const siteLimit=original.activeMap.newTown.status==="classified"?3:6;
+        for(let siteVariant=1;siteVariant<=siteLimit;siteVariant++){
+          const layout={...compact,siteVariant};
+          try{
+            const next=build(layout);
+            if(next.growth?.status!=="applied" || !next.growth.audit?.ok){
+              attempts.push(next.growth?.reason??"growth failed");
+              continue;
+            }
+            const result=publish(next,layout);
+            if(result.activeMap.audit.complete){
+              return {...result,siteSearch:{selected:siteVariant,attempts}};
+            }
+            attempts.push(result.activeMap.newTown.status==="classified"?
+              "incomplete countryside":"no valid group");
+          }catch(error){
+            if(error.constructor!==Error)throw error;
+            attempts.push(error.message);
+          }
+        }
+        return {...original,siteSearch:{selected:0,attempts}};
+      }
       if (!city.debug.invariants.ok || !city.debug.bridges.ok ||
           !city.debug.fortressWater.ok || !city.mesh.waterAudit.ok ||
           !city.mesh.geometryAudit.ok) throw Error("Invalid compact layout");
-    const agriculture = buildFieldLayout(city, seed);
-    const model = withBiome({ ...city, seed, agriculture }, site?.biome);
-    const countryside = buildCountryside(model);
-    
-    if (countryside.blocked.length) {
-      throw Error("Blocked exterior road");
-    }
-    
-    const result = { ...model, countryside, compact };
-    
-    return {
-      ...result,
-      mapGeometry: buildMapGeometry(result),
-    };
+      const agriculture = buildFieldLayout(city, seed);
+      const model = withBiome({ ...city, seed, agriculture }, site?.biome);
+      const countryside = buildCountryside(model);
+      if (countryside.blocked.length) throw Error("Blocked exterior road");
+      const result = { ...model, countryside, compact };
+      return {...result,mapGeometry:buildMapGeometry(result)};
     } catch (error) {
       if (error.constructor !== Error) throw error;
       failure = error;
@@ -230,6 +290,10 @@ export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDe
 
 // A change of biome reuses the entire city and its fixed field layout.
 export function withBiome(city, selection) {
+  if(city.activeMap){
+    const activeMap=recolourNaturalMap(city.activeMap,selection);
+    return {...city,activeMap,site:{...city.site,agriculture:true,biome:activeMap.biomes.mode}};
+  }  
   const biomes = buildBiomes(city, city.agriculture, city.seed, selection);
   return {
     ...city,
@@ -294,14 +358,16 @@ function generateCity(
   ctx.params.warpDebugEnabled = WARP_FORT.debug;
   ctx.params.growth = growth;
   ctx.params.splitWards = site?.splitWards !== false;
+  ctx.params.siteVariant = compact.siteVariant ?? 0;
   ctx.params.outerBudget = site?.outerWardBudget ?? 14;
     
   // Phase 1: run the full generator pipeline and return the assembled model.
-  return runPipeline(ctx);
+  return naturalMode(site) ? runNaturalPipeline(ctx) : runPipeline(ctx);
   }
   // First pass. Establish the original city.
 const base = build(null);
-
+const natural=naturalMode(site);
+if(natural)requireNaturalCity(base);
 const mode = site?.growth ?? "full";
 
 // Milestone 5.3A.
@@ -309,7 +375,7 @@ if (mode === "plan") {
   return base;
 }
 
-const input = {
+const input = natural ? {split:base.split,addWards:mode==="full"} : {
   plan: base.growthPlan,
   split: base.split,
   protectedCells:
@@ -327,11 +393,13 @@ try {
   // Second pass. Rebuild the expanded city.
   const city = build(input);
 
-  checkGrowth(base, city);
+  let growthAudit=null;
+  if(natural){
+    growthAudit=auditNaturalGrowth(base,city,{addWards:mode==="full"});
+    if(!growthAudit.ok)throw Error(growthAudit.errors.join("; "));
+  }else checkGrowth(base,city);
 
-  const added =
-    city.wards.length - base.wards.length;
-
+  const added=natural?growthAudit.addedWards:city.wards.length-base.wards.length;
   return {
     ...city,
 
@@ -339,6 +407,7 @@ try {
       mode,
       status: "applied",
       added,
+      ...(natural?{audit:growthAudit}:{}),
     },
   };
 } catch (e) {

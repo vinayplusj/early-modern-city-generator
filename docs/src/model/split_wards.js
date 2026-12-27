@@ -1,10 +1,17 @@
 import { buildCorridorIntent } from "./features.js";
 // Water is fixed in a local coordinate frame before any outer sites exist.
-import { generateInnerCity } from "./inner_city.js";
+import { generateInnerCity, prepareInnerCitySeeds } from "./inner_city.js";
 import { rngFork } from "./rng/rng_fork.js";
 import { signedArea, areaAbs, centroid, pointInPoly, pointSegmentDistance } from "../geom/poly.js";
 import { dist } from "../geom/primitives.js";
 import { indexWaterEdges } from "./water_on_mesh/build.js";
+import { generateWorldWater } from "./terrain/world_water.js";
+import { warpWorldWater, auditWorldWaterClearance } from "./terrain/warp_water.js";
+import { partitionNaturalLand } from "./terrain/natural_partition.js";
+import { containsPolygon } from "../geom/polygon_ops.js";
+import { deformNaturalOuterWards } from "./wards/deform_natural_edges.js";
+import { buildNaturalBoundaryMesh } from "./mesh/city_mesh/build_natural_boundary_mesh.js";
+import { buildNaturalTransport } from "./roads/natural_transport.js";
 
 const EPS = 1e-7;
 const key = p => Math.round(p.x/EPS)+":"+Math.round(p.y/EPS);
@@ -35,11 +42,82 @@ export function componentCells(domain,sites) {
   });
 }
 
+// Stage 21 does not construct Voronoi polygons. Growth skips this work.
+export function prepareInnerSeeds({ctx,seed}){
+  ctx.state.innerSeedPlan=ctx.params.growth?.split?.inner
+    ? null : prepareInnerCitySeeds(seed);
+}
+
+// Ready for Stage 22 once the real curved partition and water binder migrate.
+// A legacy growth snapshot cannot be silently given different geography.
+export function preparePreliminaryWater({ctx,seed,waterKind:kind}){
+  const s=ctx.state,old=ctx.params.growth?.split;
+  if(old){
+    check(old.worldWater?.kind===kind,"Growth requires the committed world water");
+    s.preliminaryWorldWater=old.worldWater;
+    return;
+  }
+  check(s.innerSeedPlan,"Prepare Inner City seeds before preliminary water");
+  s.preliminaryWorldWater=generateWorldWater({
+    seed,kind,centre:s.innerSeedPlan.centre,attempt:ctx.params.compact.attempt
+  });
+}
+
 export function prepareInner(env){
   const {ctx,seed,bastionCount}=env;
   ctx.state.inner=ctx.params.growth?.split?.inner ??
-    generateInnerCity(seed,{bastions:bastionCount,gateDensity:ctx.params.gateDensity});
+    generateInnerCity(seed,{bastions:bastionCount,gateDensity:ctx.params.gateDensity,prepared:ctx.state.innerSeedPlan});
 }
+
+// Water-only portion of future Stage 30. The envelope and land components
+// are intentionally not published by this foundation helper.
+export function prepareNaturalWater({ctx}){
+  const s=ctx.state,old=ctx.params.growth?.split;
+  check(s.inner?.interfaceLoop&&s.preliminaryWorldWater,"Missing protected hull or preliminary water");
+  const clearance=18; // initial protected-hull margin; final fortress audit is separate
+  const water=old?old.worldWater:warpWorldWater(s.preliminaryWorldWater,s.inner.interfaceLoop,{clearance});
+  const audit=auditWorldWaterClearance(water,s.inner.interfaceLoop,clearance);
+  check(audit.ok,"Natural water failed protected clearance");
+  s.worldWater=water;
+  s.worldWaterAudit=audit;
+}
+
+// Stage 31 publishes natural dry geography separately from fixed-bank mesh
+// inputs. Never mix natural ward IDs with the legacy routing graph.
+export function prepareNaturalLandComponents({ctx,seed}){
+  const s=ctx.state,growth=ctx.params.growth,old=growth?.split;
+  check(s.worldWater&&s.inner?.interfaceLoop,"Missing natural water or protected Inner City");
+  let previous=null,growthExit=null;
+  if(old){
+    previous=old.naturalPartition;
+    check(previous&&previous.worldWater===s.worldWater,"Missing committed natural partition");
+    if(old.naturalPrimaryRoads?.audit?.ok){
+      growthExit=old.naturalPrimaryRoads.primaryExit.point;
+    }else if(old.exit){
+      // Explicit legacy split mode can supply a fixed-bank growth direction.
+      const centre=s.worldWater.spec.centre;
+      const exits=previous.envelope.filter(p=>containsPolygon(
+        [previous.outerComponents[0]],mix(centre,p,.96)));
+      growthExit=exits.sort((a,b)=>dist(a,old.exit)-dist(b,old.exit))[0];
+    }
+    check(growthExit,"No natural dry growth direction");
+  }
+  const raw=partitionNaturalLand({
+    world:s.worldWater,protectedLoop:s.inner.interfaceLoop,seed,
+    siteVariant:ctx.params.siteVariant,
+    outerBudget:ctx.params.outerBudget,previous,growthExit,
+    addSite:growth?.addWards!==false
+  });
+  const n=deformNaturalOuterWards(raw,seed);
+  s.naturalPartition=n;
+  s.naturalEnvelope=n.envelope;
+  s.wetMask=n.wetMask;
+  s.landComponents=n.outerComponents;
+  s.landPartitionAudit={
+    ok:true,homeComponentId:0,area:n.area,dryArea:n.dryArea,wetArea:n.wetArea,
+    protectedArea:n.protectedArea,outerArea:n.outerArea,wardCount:n.wards.length,curvedEdgeCount:n.curves.length
+  };
+ }
 
 export function prepareWater({ctx,cx,cy,seed,waterKind:kind}){
   const s=ctx.state, old=ctx.params.growth?.split;
@@ -220,7 +298,42 @@ export function outerWards({ctx,seed}){
   ctx.wards.cells=cells;
   ctx.wards.seeds=w.wardSeeds;
   ctx.wards.roleIndices=w.wardRoleIndices;
-  s.split={inner,groups,rim:f.rim};
+  s.split = {
+    inner,
+    groups,
+    rim: f.rim,
+  
+    worldWater: s.worldWater,
+    worldWaterAudit: s.worldWaterAudit,
+  
+    naturalEnvelope: s.naturalEnvelope,
+    wetMask: s.wetMask,
+    landComponents: s.landComponents,
+    landPartitionAudit: s.landPartitionAudit,
+    naturalPartition: s.naturalPartition
+   };
+}
+
+// Stage 55: publish real natural half-edge topology alongside the still
+// active fixed-bank CityMesh. Route consumers are not migrated in this step.
+export function prepareNaturalBoundaryMesh({ctx}){
+  const s=ctx.state;
+  check(s.naturalPartition&&s.split,"Missing natural land partition");
+  s.naturalMesh=buildNaturalBoundaryMesh({inner:s.inner,partition:s.naturalPartition});
+  s.split.naturalMesh=s.naturalMesh;
+}
+
+// Stage 56: exact natural-bank transport candidates; not yet active roads.
+export function prepareNaturalTransport({ctx}){
+  const s=ctx.state;
+  check(s.naturalMesh&&s.naturalPartition,"Missing natural mesh");
+  s.naturalTransport=buildNaturalTransport({
+    mesh:s.naturalMesh,partition:s.naturalPartition,
+    bridgesEnabled:ctx.site.bridges!==false,hasDock:!!ctx.site.hasDock,
+    previous:ctx.params.growth?.split?.naturalTransport
+  });
+  check(s.naturalTransport.audit.ok,"Natural transport graph inconsistency");
+  s.split.naturalTransport=s.naturalTransport;
 }
 
 export function bindFixed(ctx,graph,water) {

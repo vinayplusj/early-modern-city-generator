@@ -10,7 +10,6 @@
 // - Collinear overlaps are ignored for now (stable first pass for Milestone 3.4).
 // - IMPORTANT: edge dedupe state must be per-run, otherwise later regenerations can silently drop edges.
 
-console.count("buildRoadGraphWithIntersections() calls");
 import { dist2 } from "../../geom/primitives.js";
 
 import {
@@ -237,8 +236,8 @@ export function buildRoadGraph(polylines, eps = 2.0) {
 
 // Convenience wrapper: split + build
 export function buildRoadGraphWithIntersections(polylines, eps = 2.0) {
+    console.count("buildRoadGraphWithIntersections() calls");
     console.log("POLYLINES IN", polylines?.length || 0);
-  
     const split = splitPolylinesAtIntersections(polylines, eps);
   
     console.log("POLYLINES OUT", split?.length || 0);
