@@ -343,10 +343,14 @@ export function buildNaturalMap(city,selection){
   let result=evaluate(plan);
   const repair={attempted:false,examined:0,accepted:false,changedGateIds:[],initialStatus:result.newTown.status,
     rejected:{frontage:0,country:0,geometry:0}};
-  if(result.newTown.status!=="classified"){
+  const needsTown=result.newTown.status!=="classified";
+  const failedExits=new Set([...result.countryside.blocked,...result.short]);
+  if(needsTown||failedExits.size){
     repair.attempted=true;
+    // If the town is already valid, repair only the failed exits.
     const alternatives=naturalRouteAlternatives({plan,partition,mesh,wet,
-      excludedWardIds:result.newTown.boundaryWardIds});
+      excludedWardIds:result.newTown.boundaryWardIds})
+      .filter(group=>needsTown||failedExits.has(group[0]?.gateId));
     // Prefer changing one route. If necessary, test two changed routes.
     // Each candidate goes through exact frontage and planar noding before
     // expensive country-road and land-use checks. Never relax placement.
