@@ -1,6 +1,6 @@
 // Distance fields use the audited boundary graph. Road samples and bridge
 // decks belong to the transport layer and never shift field indices.
-import {buildNaturalTransportGraph} from "../mesh/city_mesh/natural_graph_view.js";
+
 import {computeAllFields} from "./compute_fields.js";
 import {bindCurtainSources,pickNearestVertexId} from "./field_sources.js";
 import {computeVertexDistanceField,makeDistanceToPlazaVertexSpec,makeDistanceToWallVertexSpec,
@@ -8,9 +8,9 @@ import {computeVertexDistanceField,makeDistanceToPlazaVertexSpec,makeDistanceToW
 import {deriveBaseFaceFields} from "./derive_face_fields.js";
 
 export function naturalFields(city){
-  const {naturalTransport:transport,naturalPrimaryRoads:plan}=city.split;
+  const transport=city.split.naturalTransport;
   const {nodes,edges,cells}=transport.base;
-  const graph=buildNaturalTransportGraph(transport.base,plan.bridges,plan.dock);
+  const graph=transport.graph;
   const neighbours=graph.adj.map(row=>row.map(e=>({to:e.to,w:e.length})));
   const banks=new Set(edges.filter(e=>e.kind==="waterBank").flatMap(e=>[e.a,e.b]));
   const meshAccess={
