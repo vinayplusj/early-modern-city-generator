@@ -95,14 +95,26 @@ export function buildNaturalTransport({mesh,partition,bridgesEnabled=true,hasDoc
     a.score-b.score||a.id.localeCompare(b.id));
   dockCandidates.sort((a,b)=>Number(b.id===previous?.graph.dock?.id)-
     Number(a.id===previous?.graph.dock?.id)||a.score-b.score||a.id.localeCompare(b.id));
+  return bindStations({mesh,base,bridgeCandidates,dockCandidates,previous,bridgesEnabled,hasDock});
+}
+
+// Stage 56 proposes stations. Stage 151 can move them to clear the fort.
+// Use one binding routine so the graph and its audit always refer to the
+// same choices. Candidate lists remain available for later planning.
+function bindStations({mesh,base,bridgeCandidates,dockCandidates,previous,
+    bridgesEnabled,hasDock},approved=null){
+  const prior=new Set(previous?.graph.bridges.map(b=>b.id)??[]);
   const parents=mesh.components.map((_,i)=>i);
   function root(i){while(parents[i]!==i)i=parents[i];return i;}
   const chosen=[];
-  if(bridgesEnabled)for(const c of bridgeCandidates){
+  if(bridgesEnabled)for(const c of (approved?.bridges??bridgeCandidates)){
     const [a,b]=c.componentIds.map(root);
     if(a!==b){parents[b]=a;chosen.push(c);}
   }
-  const graph=buildNaturalTransportGraph(base,chosen,hasDock?dockCandidates[0]??null:null);
+  const dock=approved ? approved.dock : (hasDock ? dockCandidates[0]??null : null);
+  if(approved&&(chosen.length!==approved.bridges.length||Boolean(dock)!==hasDock))
+    throw Error("[naturalTransport] Station selection disagrees with the approved plan");
+  const graph=buildNaturalTransportGraph(base,chosen,dock);
   const home=base.homeComponentId;
   const isolated=parents.map((_,i)=>i).filter(i=>root(i)!==root(home));
   // Verify actual routed connectivity from an Inner City boundary node.
@@ -121,4 +133,14 @@ export function buildNaturalTransport({mesh,partition,bridgesEnabled=true,hasDoc
       lostBridgeIds:[...prior].filter(id=>!chosen.some(c=>c.id===id)),
       lostDockId:previous?.graph.dock&&previous.graph.dock.id!==graph.dock?.id?
         previous.graph.dock.id:null}};
+}
+
+export function commitNaturalTransport({mesh,transport,plan,previous}){
+  if(!plan.audit.ok)throw Error("[naturalTransport] "+plan.audit.errors.join(", "));
+  const {base,bridgeCandidates,dockCandidates,audit}=transport;
+  const final=bindStations({mesh,base,bridgeCandidates,dockCandidates,previous,
+    bridgesEnabled:audit.bridgesEnabled,hasDock:audit.hasDock},plan);
+  if(!final.audit.ok||!final.audit.ready||final.audit.lostBridgeIds.length||final.audit.lostDockId)
+    throw Error("[naturalTransport] Final crossings or dock failed the connectivity check");
+  return final;
 }
