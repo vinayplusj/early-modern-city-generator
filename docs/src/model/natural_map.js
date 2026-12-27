@@ -11,6 +11,7 @@ import {rngFork} from "./rng/rng_fork.js";
 import {curveOuterConnectors,sameConnectorTopology} from "./roads/organic_outer_connectors.js";
 import {buildActiveRoadGraph,auditSelectedRoads} from "./roads/active_road_graph.js";
 import {bridgeExitChoices,naturalRouteAlternatives,replaceNaturalRoutes} from "./roads/natural_route_alternatives.js";
+import {moveOut,proximity} from "./terrain/corridors.js";
 
 const fail=m=>{throw Error("[naturalMap] "+m);};
 const EPS=1e-6, RURAL_HALF=1.5;
@@ -128,13 +129,20 @@ function agriculture(partition,wet,roads,centre,frame,seed){
   const city=polygon(partition.envelope);
   const corridors=unionAll(roads.flatMap(r=>segments(r.points).map(([a,b])=>waterCapsule(a,b,r.halfWidth))));
   const target=2*partition.dryArea;
-  let depth=Math.sqrt(partition.dryArea/Math.PI)*.83;
+  let depth=Math.sqrt(partition.dryArea/Math.PI)*.70;
   for(let pass=0;pass<8;pass++){
-    const {outline}=beltOutline(partition.envelope,centre,seed,depth);
+    const base=beltOutline(partition.envelope,centre,seed,depth).outline;
+    // Measure the actual countryside continuations and the full water
+    // lines at this depth. Recompute when the usable area needs more land.
+    const outline=base.map(p=>{
+      const road=proximity(p,roads,155);
+      const water=proximity(p,partition.worldWater.features,145);
+      return moveOut(p,centre,depth*(.36*road+.32*water));
+    });
     const envelope=smoothBelt(outline);
     const polygons=difference(difference(difference(intersection(polygon(envelope),polygon(frame)),city),wet),corridors);
     const totalArea=polygonArea(polygons);
-    if(totalArea>=target)return {outline,envelope,polygons,totalArea,corridors};
+    if(totalArea>=target)return {outline,envelope,polygons,totalArea,corridors,depth};
     depth*=Math.min(1.35,Math.max(1.04,(target/totalArea)**.72*1.02));
   }
   fail("insufficient dry agricultural area");
