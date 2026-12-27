@@ -46,6 +46,38 @@ function tangentOK(r,city,wet){
   const q={x:b.x+3*(b.x-a.x)/L,y:b.y+3*(b.y-a.y)/L};
   return city.outside(b,q,0,true)&&wet.outside(b,q,1.5);
 }
+// A bridge route initially proves access to dry land on the far bank.
+// Keep the prefix through the far taper. Route from there to an actual
+// outer boundary vertex without crossing another deck or returning inland.
+export function bridgeExitChoices(plan,mesh,partition,wet){
+  if(!plan.bridges.length)return [];
+  const g=plan.graph,city=areaQuery(polygon(partition.envelope)),water=areaQuery(wet);
+  const rim=[...new Set(mesh.edges.filter(e=>e.kind==="outerBoundary").flatMap(e=>[e.a,e.b]))]
+    .filter(id=>g.nodes[id].zone==="outer");
+  return plan.bridges.map(bridge=>{
+    const intentId="bridge_"+bridge.id;
+    const r=plan.roads.find(x=>x.intentId===intentId);
+    const i=r?.edgeIds.indexOf(bridge.edgeId)??-1;
+    if(i<1||i+2>=r.edgeIds.length)throw Error("Missing bridge approach "+bridge.id);
+    const start=r.nodeIds[i+2],prefix=r.nodeIds.slice(0,i+2),used=new Set(prefix);
+    const dry=e=>["dryConnector","wardBoundary"].includes(e.kind)&&
+      g.nodes[e.a].zone==="outer"&&g.nodes[e.b].zone==="outer"&&
+      !used.has(e.a)&&!used.has(e.b);
+    const t=tree(g,start,dry,()=>1);
+    const choices=[];
+    for(const id of rim){
+      const tail=path(t,id,g);
+      if(!tail?.edgeIds.length||!tangentOK(tail,city,water))continue;
+      const road={intentId,...route([...prefix,...tail.nodeIds],
+        [...r.edgeIds.slice(0,i+2),...tail.edgeIds],g)};
+      const exit={bridgeId:bridge.id,nodeId:id,point:road.polyline.at(-1)};
+      choices.push({road,exit});
+    }
+    if(!choices.length)throw Error("No dry boundary route beyond bridge "+bridge.id);
+    return choices.sort((a,b)=>a.road.length-b.road.length||a.exit.nodeId-b.exit.nodeId);
+  });
+}
+
 export function naturalRouteAlternatives({plan,partition,mesh,wet,excludedWardIds}){
   const graph=plan.graph,city=areaQuery(polygon(partition.envelope)),water=areaQuery(wet);
   const allowedWards=partition.wards.filter(w=>!excludedWardIds.includes(w.id));
