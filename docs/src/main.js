@@ -1,3 +1,14 @@
+import { CITY_PURPOSES } from "./model/wards/city_profile.js";
+import { BIOME_NAMES } from "./model/biomes/regions.js";
+import { BIOME_COLOURS } from "./render/stages/biomes.js";
+import { render } from "./render/render.js";
+import { FIELD_COLOURS } from "./render/stages/natural_map.js";
+import {
+  generate,
+  withBiome,
+  withCityProfile,
+  MODEL_SPACE,} from "./model/generate.js";
+
 if (window.__EMCG_BOOTED__) {
   console.warn("main.js loaded twice");
   // Prevent duplicate listeners and double rendering loops.
@@ -6,16 +17,6 @@ if (window.__EMCG_BOOTED__) {
 window.__EMCG_BOOTED__ = 1;
 
 console.log("BOOT COUNT", window.__EMCG_BOOTED__);
-import {
-  generate,
-  withBiome,
-  MODEL_SPACE,
-} from "./model/generate.js";
-import { BIOME_NAMES } from "./model/biomes/regions.js";
-import { BIOME_COLOURS } from "./render/stages/biomes.js";
-import { render } from "./render/render.js";
-import { FIELD_COLOURS } from "./render/stages/natural_map.js";
-
 const canvas = document.getElementById("c");
 const ctx = canvas.getContext("2d");
 const controls = document.getElementById("controls");
@@ -81,6 +82,7 @@ function getInputs() {
     gateDensity,
 
     site: {
+      profile: readProfile(),
       water,
       hasDock: water !== "none" && dock,
       biome: document.getElementById("biome").value,
@@ -102,8 +104,51 @@ function syncWaterControls() {
 
 let model = null;
 
+const primaryPurpose=document.getElementById("primaryPurpose");
+const secondaryPurpose=document.getElementById("secondaryPurpose");
+function fillPurposes(select,values) {
+  select.replaceChildren(...values.map(value=>{
+    const option=document.createElement("option");
+    option.value=value;
+    option.textContent=value || "None";
+    return option;
+  }));
+}
+fillPurposes(primaryPurpose,CITY_PURPOSES);
+fillPurposes(secondaryPurpose,["",...CITY_PURPOSES]);
+function readProfile() {
+  const primary=primaryPurpose.value;
+  if (secondaryPurpose.value===primary) secondaryPurpose.value="";
+  for (const option of secondaryPurpose.options) option.disabled=option.value===primary;
+  return {primary,secondary:secondaryPurpose.value || null};
+}
+function changeProfile() {
+  const profile=readProfile();
+  if (!model) return;
+  model=withCityProfile(model,profile);
+  displayModel();
+}
+function showProfile() {
+  const {market,cityProfile:profile}=model;
+  const notice=market.point ? "The market is in "+market.wardId+"." : market.reason;
+  const weight=profile.secondary ? " The demand ratio is "+profile.weights.join(" to ")+"." : "";
+  const status=document.getElementById("marketStatus");
+  status.toggleAttribute("data-empty",!market.point);
+  status.textContent=notice+weight+(profile.warning ? " "+profile.warning : "");
+  const labels=["Commercial","Wealthy residential","Ordinary residential","Poor residential",
+    "Crafts and workshops","Industrial","Educational","Religious","Administrative","Military"];
+  const list=document.getElementById("demandShares");
+  list.replaceChildren(...Object.values(profile.demand).map((share,i)=>{
+    const row=document.createElement("span");
+    row.textContent=labels[i]+" "+(share*100).toFixed(1)+"%";
+    return row;
+  }));
+}
+primaryPurpose.addEventListener("change",changeProfile);
+secondaryPurpose.addEventListener("change",changeProfile);
+
 function computeViewTransform(
-    canvasW,
+  canvasW,
     canvasH,
     boundary
   ) {
@@ -244,6 +289,7 @@ function regenerate() {
 }
 
 function displayModel() {
+  showProfile();
   const geography = model.activeMap;
   updateBiomeLegend(geography.biomes, geography.agriculture.areas);
   window.model = model;
