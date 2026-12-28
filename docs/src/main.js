@@ -2,7 +2,7 @@ import { CITY_PURPOSES } from "./model/wards/city_profile.js";
 import { BIOME_NAMES } from "./model/biomes/regions.js";
 import { BIOME_COLOURS } from "./render/stages/biomes.js";
 import { render } from "./render/render.js";
-import { FIELD_COLOURS } from "./render/stages/natural_map.js";
+import { FIELD_COLOURS, WARD_KEY, wardKey } from "./render/stages/natural_map.js";
 import {
   generate,
   withBiome,
@@ -135,15 +135,40 @@ function showProfile() {
   const status=document.getElementById("marketStatus");
   status.toggleAttribute("data-empty",!market.point);
   status.textContent=notice+weight+(profile.warning ? " "+profile.warning : "");
-  const labels=["Commercial","Wealthy residential","Ordinary residential","Poor residential",
-    "Crafts and workshops","Industrial","Educational","Religious","Administrative","Military"];
+  const {rows,budget,marketArea,reserveArea}=model.wardAllocation;
+  document.getElementById("routeStatus").textContent=model.activeMap.ruralStyle.warning ?? "";
   const list=document.getElementById("demandShares");
-  list.replaceChildren(...Object.values(profile.demand).map((share,i)=>{
+  const summary=document.createElement("strong");
+  summary.textContent="Square model units. Available for demand "+units(budget)+
+    ". Market "+units(marketArea)+". Bastions / Outworks "+units(reserveArea)+".";
+  list.replaceChildren(summary,...rows.map(r=>{
     const row=document.createElement("span");
-    row.textContent=labels[i]+" "+(share*100).toFixed(1)+"%";
+    row.textContent=WARD_KEY[r.use][0]+" · "+(100*r.share).toFixed(1)+
+      "% · Target "+units(r.target)+" · Assigned "+units(r.assigned)+
+      " · Difference "+units(r.difference)+" · Shortfall "+units(r.shortfall)+". "+r.reason;
     return row;
   }));
 }
+
+const units=n=>n.toLocaleString("en-CA",{maximumFractionDigits:1});
+const wardView=document.getElementById("wardView");
+const wardPick=document.getElementById("wardPick");
+function inspectWard() {
+  const w=model.wardFacts[wardPick.value];
+  const text=document.getElementById("wardStatus");
+  if (!w) { text.textContent=""; return; }
+  text.textContent=[w.id,WARD_KEY[w.role][0],WARD_KEY[w.wallClass][0],
+    w.urbanUse ? WARD_KEY[w.urbanUse][0] : "No urban use",
+    "Dry "+units(w.dryArea),"Eligible "+units(w.eligibleArea),
+    "Excluded "+units(w.excludedArea),"Open reserve "+units(w.openArea),
+    "Street frontage "+units(w.streetFrontage),"Water frontage "+units(w.waterFrontage),
+    w.useReason].join(" · ");
+}
+wardView.addEventListener("change",()=>{ if (model) displayModel(); });
+wardPick.addEventListener("change",()=>{
+  if (model) { inspectWard(); renderCurrentModel(); }
+});
+
 primaryPurpose.addEventListener("change",changeProfile);
 secondaryPurpose.addEventListener("change",changeProfile);
 
@@ -203,7 +228,7 @@ function renderCurrentModel() {
     view.ty
   );
 
-  render(ctx, model);
+  render(ctx, {...model,wardView:wardView.value,focusWardId:wardPick.value});
 
   ctx.restore();
 
@@ -235,7 +260,17 @@ function updateBiomeLegend(layer, counts) {
     item.className = "farm";
     return item;
   });
-  legend.replaceChildren(...biomes, ...farms);
+  const keys=new Set(model.wards.map(w=>wardKey(w,wardView.value)));
+  if (wardView.value==="use") keys.add("excluded");
+  if (model.wards.some(w=>w.openArea>0)) keys.add("open");
+  keys.add("works");
+  if (model.wards.some(w=>w.newTown)) keys.add("outline");
+  const districts=Object.keys(WARD_KEY).filter(k=>keys.has(k)).map(k=>{
+    const item=swatch(...WARD_KEY[k]);
+    item.className=k==="outline" ? "district outline" : "district";
+    return item;
+  });
+  legend.replaceChildren(...districts, ...biomes, ...farms);
 }
 
 function regenerate() {
@@ -267,6 +302,8 @@ function regenerate() {
       "City generation failed. "+(model?"Previous map retained. ":"")+error.message;
     return;
   }
+  fillPurposes(wardPick,["",...model.wards.map(w=>w.id)]);
+  wardPick.value="";
   const warnings = [];
   for (const { wardId, anchor } of model.wardAudit.conflicts) {
     warnings.push("Layout conflict. The " + anchor + " is in " + wardId +
@@ -290,6 +327,7 @@ function regenerate() {
 
 function displayModel() {
   showProfile();
+  inspectWard();
   const geography = model.activeMap;
   updateBiomeLegend(geography.biomes, geography.agriculture.areas);
   window.model = model;
@@ -308,7 +346,14 @@ document.getElementById("gateDensity")
 document.getElementById("water").addEventListener("change", regenerate);
 document.getElementById("biome").addEventListener("change", event => {
   if (!model) return;
-  model = withBiome(model, event.target.value);
+  try {
+    model = withBiome(model, event.target.value);
+  } catch (error) {
+    event.target.value=model.site.biome;
+    document.getElementById("routeStatus").textContent="Biome unchanged. "+error.message;
+    console.error(error);
+    return;
+  }
   displayModel();
 });
 document.getElementById("dock").addEventListener("change", () => {
