@@ -79,7 +79,7 @@ export function buildFortWarpFields({
   const shared = {
     enabled: true,
     bastions,
-    clampMinMargin: 2,
+    clampMinMargin: 8,
     clampMaxMargin: 2,
   };
 
