@@ -37,6 +37,7 @@ const WARP_FORT = {
   citadelFortOffset: -10,
 
   targetMargin: 0,
+  tMid: 0.5,
 
   // Bastion protection
   bastionLockPad: 0.12,
@@ -154,49 +155,33 @@ function selectNaturalCity(seed, bastionDensity, bastionTargetN, gateCount, gate
     }
   }
 
-  // Each attempt tries another water orientation with the same seed.
-  let failure;
+  // Each attempt changes water orientation. First try new ward sites
+  // on the same geography. Never publish a failed full layout.
+  const attempts = [];
   for (let attempt = 0; attempt < 9; attempt++) {
-    const compact = { attempt };
-    try {
-      const city = generateCity(compact);
-      if (mode !== "full") return publish(city, seed, compact, site?.biome);
-
-      // Complete road growth before the agricultural belt is built.
-      const original = city.growth?.status === "applied"
-        ? publish(city, seed, compact, site?.biome) : null;
-      if (original?.activeMap.audit.complete) return original;
-
-      // Retry outer ward sites without changing the selected geography.
-      const attempts = [];
-      const limit = original?.activeMap.newTown.status === "classified" ? 3 : 9;
-      for (let siteVariant = 1; siteVariant <= limit; siteVariant++) {
-        const layout = { ...compact, siteVariant };
-        try {
-          const next = generateCity(layout);
-          if (next.growth?.status !== "applied" || !next.growth.audit?.ok) {
-            attempts.push(next.growth?.reason ?? "growth failed");
-            continue;
-          }
-          const result = publish(next, seed, layout, site?.biome);
-          if (result.activeMap.audit.complete) {
-            return { ...result, siteSearch: { selected: siteVariant, attempts } };
-          }
-          attempts.push(result.activeMap.newTown.status === "classified"
-            ? "incomplete countryside" : "no valid group");
-        } catch (error) {
-          if (error.constructor !== Error) throw error;
-          attempts.push(error.message);
+    for (let siteVariant = 0; siteVariant < 10; siteVariant++) {
+      const compact = {attempt,siteVariant};
+      try {
+        const city = generateCity(compact);
+        if (city.growth?.status === "fallback") throw Error(city.growth.reason);
+        const result = publish(city,seed,compact,site?.biome);
+        if (mode !== "full" || result.activeMap.audit.complete) {
+          return {...result,siteSearch:{selected:siteVariant,attempts}};
+        }
+        const a = result.activeMap;
+        attempts.push(a.newTown.status !== "classified" ? "No valid New Town group" :
+          "Incomplete countryside at gates "+[...a.countryside.blocked,...a.countryside.short]);
+      } catch (error) {
+        if (error.constructor !== Error) throw error;
+        attempts.push(error.message);
+        if (/citadel entrance|plaza ward entrance|Insufficient separated ward/.test(error.message)) {
+          throw error;
         }
       }
-      if (!original) throw Error(city.growth?.reason ?? "Natural growth failed");
-      return { ...original, siteSearch: { selected: 0, attempts } };
-    } catch (error) {
-      if (error.constructor !== Error) throw error;
-      failure = error;
     }
+    if (water==="none") break;
   }
-  throw failure;
+  throw Error("No complete layout for seed " + seed + ". " + [...new Set(attempts)].join(" / "));
 }
 
 export function withBiome(city, selection) {
