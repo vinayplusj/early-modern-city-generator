@@ -63,7 +63,7 @@
       content: ""; width: 14px; height: 12px; border: 1px solid #efe7d982;
       border-radius: 3px; background: var(--swatch);
     }
-    #biomeLegend strong { color: #efd5a5; font-weight: 500; }
+    #biomeLegend .farm { color: #efd5a5; font-weight: 500; }
     @media (max-width: 910px) {
       .inputs { grid-template-columns: 1fr 1fr 1fr 1.4fr; gap: 8px 12px; }
       .inputs > label:last-of-type { grid-column: span 2; }
@@ -129,14 +129,13 @@
       </label>
       <div class="checks">
         <label><input id="dock" type="checkbox" disabled /> Dock</label>
-        <label><input id="bridges" type="checkbox" checked disabled /> Bridges</label>
       </div>
       <button id="regen" type="button">Regenerate</button>
     </div>
     <output id="bridgeStatus" aria-live="polite"></output>
   </header>
-  <footer id="biomeLegend" aria-label="Biomes on this map" aria-live="polite"></footer>
-
+  <footer id="biomeLegend" aria-label="Biomes and agricultural land uses" aria-live="polite"></footer>
+  
   <!-- Vendor: d3-delaunay (UMD, self-contained) -->
   <script src="./vendor/d3-delaunay-6.0.4.umd.min.js"></script>
 
