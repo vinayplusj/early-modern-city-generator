@@ -2,12 +2,15 @@
 import { createCtx } from "./ctx.js";
 import { naturalFields } from "./fields/natural_fields.js";
 import { runNaturalPipeline } from "./pipeline/natural_pipeline.js";
-import { buildNaturalMap, recolourNaturalMap } from "./natural_map.js";
+import { buildNaturalMap, applyRuralBiome } from "./natural_map.js";
 import { requireNaturalCity, auditNaturalGrowth } from "./terrain/natural_growth.js";
 import { withWardFacts } from "./wards/ward_facts.js";
 import { withBridgeLinks } from "./mesh/city_mesh/bridge_links.js";
 import {cityProfile} from "./wards/city_profile.js";
 import {chooseMarket} from "./wards/market.js";
+import {measureWardLand} from "./wards/ward_land.js";
+import {assignWardUses} from "./wards/ward_uses.js";
+import {auditWardUses} from "./wards/ward_audit.js";
 
 // Canonical generation space.
 //
@@ -53,8 +56,8 @@ const WARP_FORT = {
 // ---------------- Build / version stamp ----------------
 // Update this string when you make meaningful changes.
 export const GENERATOR_BUILD = {
-  version: "6.3",
-  buildDate: "2026-12-27",
+  version: "6.4",
+  buildDate: "2026-12-28",
   commit: "manual",
 };
 
@@ -71,9 +74,9 @@ function logBuildOnce(seed, width, height, site) {
   console.info("[EMCG] First run params:", { seed, width, height, site });
 }
 
-function publish(city, seed, compact, biome) {
+function publish(city, seed, compact) {
   requireNaturalCity(city);
-  const { approvedPlan, ...activeMap } = buildNaturalMap({ ...city, seed }, biome);
+  const { approvedPlan, ...activeMap } = buildNaturalMap({ ...city, seed }, "broadleaf_forest");
   return {
     ...city, ...naturalFields(city), seed, compact, activeMap,
     gates: activeMap.gates,
@@ -97,7 +100,8 @@ export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDe
   const chosen = selectNaturalCity(
     seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site
   );
-  return withCityProfile(withWardFacts(withBridgeLinks(chosen)),site?.profile);
+  const city=withCityProfile(withWardFacts(withBridgeLinks(chosen)),site?.profile);
+  return withBiome(city,site?.biome);
 }
 
 function selectNaturalCity(seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site = {}) {
@@ -167,7 +171,7 @@ function selectNaturalCity(seed, bastionDensity, bastionTargetN, gateCount, gate
       try {
         const city = generateCity(compact);
         if (city.growth?.status === "fallback") throw Error(city.growth.reason);
-        const result = publish(city,seed,compact,site?.biome);
+        const result = publish(city,seed,compact);
         if (mode !== "full" || result.activeMap.audit.complete) {
           return {...result,siteSearch:{selected:siteVariant,attempts}};
         }
@@ -191,26 +195,31 @@ export function withBiome(city, selection) {
   if (city?.activeMap?.kind !== "natural") {
     throw new TypeError("Generate a Natural city before changing its biome.");
   }
-  const activeMap = recolourNaturalMap(city.activeMap, selection);
+  const activeMap = applyRuralBiome(city, selection);
   return {
-    ...city, activeMap,
+    ...city, activeMap, roadGraph:activeMap.roadGraph,
     site: { ...city.site, agriculture: true, biome: activeMap.biomes.mode }
   };
 }
 
-// Changing purpose reuses all final geometry, ward facts and the selected site.
+// Keep the accepted geometry and cached land measurements for every purpose.
 export function withCityProfile(model, selection={}) {
   if (!model?.wardFacts || !model?.roadGraph?.audit.ok) {
     throw new TypeError("Generate a city with approved roads and ward facts first.");
   }
-  const waterfront=Boolean(model.activeMap.dock) || model.wards.some(w=>
-    !w.reserved && !w.specialTerrain && w.transportAccess && w.waterFrontage>0 &&
-    w.streetFrontage>0);
-  const profile=cityProfile(selection,waterfront);
   const market=model.market ?? chooseMarket(model);
+  const wardLand=model.wardLand ?? measureWardLand(model,market);
+  const waterfront=Boolean(model.activeMap.dock) || wardLand.records.some(w=>
+    w.eligibleArea>0 && w.waterFrontage>0);
+  const profile=cityProfile(selection,waterfront);
+  const {wards,allocation}=assignWardUses(wardLand,market,profile);
+  const wardUseAudit=auditWardUses(model,wards,allocation,profile,market);
+  const wardFacts=Object.fromEntries(wards.map(w=>[w.id,w]));
+  const shared={wards,wardFacts,cityProfile:profile,market,
+    wardAllocation:allocation,wardUseAudit};
   const {primary,secondary}=profile;
-  return {...model,cityProfile:profile,market,
+  return {...model,...shared,wardLand,
     site:{...model.site,profile:{primary,secondary}},
     anchors:{...model.anchors,market:market.point},
-    activeMap:{...model.activeMap,cityProfile:profile,market}};
+    activeMap:{...model.activeMap,...shared}};
 }
