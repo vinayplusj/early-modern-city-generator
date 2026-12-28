@@ -13,8 +13,67 @@ export const FIELD_COLOURS = Object.freeze({
   pasture: "#b0c38c",
   orchard: "#8fa676"
 });
-const WARD_COLOURS={plaza:"#e9bd65",citadel:"#ead1b9",inner:"#f3e7cb",
-  new_town:"#dfb895",unclassified:"#eee1c8"};
+// The controls and the canvas share the same labels and colours.
+export const WARD_KEY = {
+  intramural:["Inside the fortress","#ebce90"],
+  extramural:["Outside the fortress","#bbd2dd"],
+  bastions_outworks:["Bastions / Outworks","#c4909f"],
+  open:["Open defence reserve","#edd0d9"],
+  works:["Existing works","#72566b"],
+  plaza:["Plaza","#e9bd65"], citadel:["Citadel","#ead1b9"],
+  inner:["Inner ward","#f3e7cb"], fortress_ring:["Fortress ring","#c89e91"],
+  new_town:["New Town","#dfb895"], unclassified:["Unclassified","#eee1c8"],
+  excluded:["Other excluded land","#e4e1da"],
+  market:["Market","#e592b6"], commercial:["Commercial","#d8764c"],
+  wealthyResidential:["Wealthy residential","#68b8b0"],
+  ordinaryResidential:["Ordinary residential","#aacea0"],
+  poorResidential:["Poor residential","#a6badd"],
+  crafts:["Crafts and workshops","#e8b961"], industrial:["Industrial","#87919c"],
+  educational:["Educational","#7b9ed0"], religious:["Religious","#b69ad8"],
+  administrative:["Administrative","#e7d590"], military:["Military","#ac6269"],
+  outline:["New Town outline","#143e70"]
+};
+
+export function wardKey(w,view) {
+  if (w.reserved) return "bastions_outworks";
+  if (view==="wall") return w.wallClass;
+  if (view==="role" || w.role==="plaza" || w.role==="citadel") return w.role;
+  return w.urbanUse ?? "excluded";
+}
+
+function drawWards(ctx,model) {
+  const view=model.wardView ?? "use";
+  for (const w of model.wards) {
+    const colour=WARD_KEY[wardKey(w,view)][1];
+    if (view==="use" && w.urbanUse) {
+      fill(ctx,w.polygons,WARD_KEY.excluded[1]);
+      fill(ctx,w.usablePolygons,colour);
+    } else fill(ctx,w.polygons,colour);
+    if (w.reserved && w.openPolygons.length) fill(ctx,w.openPolygons,WARD_KEY.open[1]);
+  }
+  fill(ctx,model.wardLand.works,WARD_KEY.works[1]);
+}
+
+function drawWardOutlines(ctx,model) {
+  ctx.save();
+  for (const w of model.wards) {
+    if (w.newTown) {
+      rings(ctx,w.polygons);
+      ctx.strokeStyle=WARD_KEY.outline[1];
+      ctx.lineWidth=5;
+      ctx.stroke();
+    }
+  }
+  const selected=model.wardFacts[model.focusWardId];
+  if (selected) {
+    rings(ctx,selected.polygons);
+    ctx.setLineDash([6,4]);
+    ctx.strokeStyle="#161e27";ctx.lineWidth=7;ctx.stroke();
+    ctx.strokeStyle="#ffffff";ctx.lineWidth=4;ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function trace(ctx,r,closed=true){
   if(!r.length)return;
   ctx.moveTo(r[0].x,r[0].y);
@@ -46,7 +105,7 @@ export function renderNaturalMap(ctx,model){
   for(const field of map.agriculture.fields)fill(ctx,field.polygons,FIELD_COLOURS[field.use]);
   // Soft edge for the complete agricultural land only, not individual uses.
   rings(ctx,map.agriculture.polygons);ctx.strokeStyle="#a39671";ctx.lineWidth=.55;ctx.stroke();
-  for(const ward of map.wards)fill(ctx,ward.polygons,WARD_COLOURS[ward.role]??"#f3e7cb");
+  drawWards(ctx,model);
   // Draw a shared edge once. Straight protected edges have not been warped.
   const {edges,vertices}=map.mesh;
   for(const kind of ["shared","protectedInterface","outerBoundary"]){
@@ -55,6 +114,7 @@ export function renderNaturalMap(ctx,model){
     ctx.strokeStyle=kind==="outerBoundary"?"#ac906d":"#b4a387";
     ctx.lineWidth=kind==="outerBoundary"?1.15:.7;ctx.stroke();
   }
+  drawWardOutlines(ctx,model);
   // Country roads use their audited width, not a new wider display stroke.
   for(const r of map.countryside.roads)line(ctx,r.points,"#a4794c",2*r.halfWidth);
   ctx.restore();
