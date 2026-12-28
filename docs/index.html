@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Early Modern Fantasy City Generator (Milestone 6.3)</title>
+  <title>Early Modern Fantasy City Generator (Milestone 6.4)</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -97,7 +97,14 @@
     #marketStatus[data-empty]::before { display: none; }
     .purposes details { grid-column: 1 / -1; color: #fff4cf; font-size: 13px; }
     .purposes summary { cursor: pointer; width: fit-content; }
-    #demandShares { display: flex; flex-wrap: wrap; gap: 5px 20px; padding: 6px 0; }
+    #demandShares { display: grid; gap: 4px; padding: 6px 0; }
+    #demandShares span { padding: 4px 8px; background: #002033a8; }
+    #biomeLegend .district { color: #fff; }
+    #biomeLegend .outline::before { border: 3px solid var(--swatch); background: transparent; }
+    .purposes { grid-template-columns: repeat(4,minmax(115px,1fr)) minmax(200px,1.8fr); }
+    .purposes label, .purposes details { min-width: 0; }
+    #wardStatus, #routeStatus { grid-column: 1 / -1; font-size: 13px; }
+    #controls output:empty { display: none; }
     @media (max-width: 760px) {
       .purposes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .purposes output { grid-column: 1 / -1; font-size: 12px; }
@@ -154,15 +161,25 @@
     <div class="purposes">
       <label>Primary purpose<select id="primaryPurpose"></select></label>
       <label>Secondary purpose<select id="secondaryPurpose"></select></label>
+      <label>Ward view
+        <select id="wardView">
+          <option value="use" selected>Urban use</option>
+          <option value="wall">Wall position</option>
+          <option value="role">Original role</option>
+        </select>
+      </label>
+      <label>Inspect ward<select id="wardPick"></select></label>
       <output id="marketStatus" aria-live="polite" data-empty></output>
+      <output id="wardStatus" aria-live="polite"></output>
+      <output id="routeStatus" aria-live="polite"></output>
       <details>
-        <summary>Target demand by urban use</summary>
+        <summary>Target and assigned area by urban use</summary>
         <div id="demandShares"></div>
       </details>
     </div>
     <output id="bridgeStatus" aria-live="polite"></output>
   </header>
-  <footer id="biomeLegend" aria-label="Biomes and agricultural land uses" aria-live="polite"></footer>
+  <footer id="biomeLegend" aria-label="Wards, biomes and agricultural land uses" aria-live="polite"></footer>
   
   <!-- Vendor: d3-delaunay (UMD, self-contained) -->
   <script src="./vendor/d3-delaunay-6.0.4.umd.min.js"></script>
