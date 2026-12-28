@@ -2,8 +2,8 @@
 // deterministic smoothed value noise.
 
 export const RURAL_GEOMETRY = Object.freeze({
-  minBendSpacing: 120,
-  maxBendSpacing: 500,
+  minBendSpacing: 60,
+  maxBendSpacing: 200,
 
   minAmplitude: 15,
   maxAmplitude: 40,
@@ -24,12 +24,12 @@ function preset(minBendSpacing,maxBendSpacing,minAmplitude,maxAmplitude,
 
 const PRESETS = Object.freeze({
   broadleaf_forest: RURAL_GEOMETRY,
-  coniferous_forest: preset(105,390,18,44,16,12),
-  grassland:         preset(200,600, 7,22,25, 8),
-  wetland:           preset( 90,310,20,46,12,14),
-  mountain:          preset( 80,260,22,50,10,16),
-  desert:            preset(230,680, 9,26,28, 8),
-  tundra:            preset(170,540, 5,18,22, 9)
+  coniferous_forest: preset(55,190,18,44,16,12),
+  grassland:         preset(100,300, 7,22,25, 8),
+  wetland:           preset( 40,110,20,46,12,14),
+  mountain:          preset( 40,160,22,50,10,16),
+  desert:            preset(110,380, 9,26,28, 8),
+  tundra:            preset(80,340, 5,18,22, 9)
 });
 
 // Automatic regions and unknown keys use the original geometry.
