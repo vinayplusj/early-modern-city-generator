@@ -58,7 +58,7 @@ export function prepareNaturalLandComponents({ctx,seed}){
   }
   const raw=partitionNaturalLand({
     world:s.worldWater,protectedLoop:s.inner.interfaceLoop,seed,
-    initialBoundary:s.initialBoundary,
+    initialBoundary:s.initialBoundary,bridgesEnabled:ctx.site.bridges!==false,
     siteVariant:ctx.params.siteVariant,
     outerBudget:ctx.params.outerBudget,previous,growthExit,
     growthRoads:old?.naturalPrimaryRoads.growthRoads,
