@@ -10,6 +10,7 @@ import {runOutworksStage} from "../stages/150_outworks.js";
 import {commitNaturalTransport} from "../roads/natural_transport.js";
 import {runFootprintStage} from "../stages/25_footprint.js";
 import {runOuterBoundaryStage} from "../stages/30_outer_boundary.js";
+import { classifyPartition } from "../wards/ward_facts.js";
 
 function prepareFootprint(env){
   const {ctx,cx,cy,baseR,bastionCount}=env, s=ctx.state;
@@ -35,6 +36,7 @@ function buildFort(env){
   const moat=buildMoatworks(env);
   const {gates:gatesWarped,primary:primaryGateWarped,approaches}=s.gatePlan;
   const fortGeometryWarped={...moat,gatesWarped,primaryGateWarped};
+  s.split.wardClasses = classifyPartition(s.split, warp.wallForDraw);
   const outworks=runOutworksStage({
     paths:approaches,gatesWarped,primaryGateWarped,cx,cy,
     fortR:moat.fortR,ditchWidth:moat.ditchWidth,glacisWidth:moat.glacisWidth,
@@ -65,6 +67,11 @@ export function runNaturalPipeline(ctx){
   auditNaturalBeforeWarp(env);
   // The expansion rebuilds dry faces, mesh and transport. Its fortress is fixed.
   const fort=s.split.fort=prior?.fort??buildFort(env);
+  if (prior) {
+    s.split.wardClasses = classifyPartition(
+      s.split, fort.warp.wallForDraw, prior.wardClasses
+    );
+  }  
   const {warp,fortGeometryWarped:moat,outworks}=fort;
   Object.assign(s,fort,{anchors:inner.anchors,citadel:inner.citadel});
   auditNaturalAfterWarp(env);

@@ -12,6 +12,8 @@ import {curveOuterConnectors,sameConnectorTopology} from "./roads/organic_outer_
 import {buildActiveRoadGraph,auditSelectedRoads} from "./roads/active_road_graph.js";
 import {bridgeExitChoices,naturalRouteAlternatives,replaceNaturalRoutes} from "./roads/natural_route_alternatives.js";
 import {moveOut,proximity} from "./terrain/corridors.js";
+import { frontage, urbanStreets } from "./wards/ward_frontage.js";
+import { rimWardIds } from "./wards/ward_facts.js";
 
 const fail=m=>{throw Error("[naturalMap] "+m);};
 const EPS=1e-6, RURAL_HALF=1.5;
@@ -176,49 +178,6 @@ function selectedRoads(plan){
     routes:plan.roads,exits:plan.exits,bridgeExits:plan.bridgeExits,primaryExit:plan.primaryExit};
 }
 
-// Positive-length frontage, including a road following a shared ward edge.
-// A point contact is not frontage. Main-road side is measured against the
-// longest frontage segment using the ward's actual interior site.
-function frontage(ward,segments,connectorIds=[]){
-  const query=areaQuery(ward.dryPolygons);
-  const banks=ward.dryPolygons.flatMap(p=>[p.outer,...p.holes].flatMap(r=>segmentsOfRing(r)));
-  // Compare one connector with its peers as a whole. Sampling a street
-  // more finely must not reduce its influence on the side calculation.
-  const spans=new Map();  
-  let total=0,best=0,side=0;
-  for(const [index,[a,b]] of segments.entries()){
-    const L=distance(a,b);if(L<EPS)continue;
-    const cuts=[0,1],dx=b.x-a.x,dy=b.y-a.y;
-    for(const [c,d] of banks){
-      const h=segmentIntersection(a,b,c,d);
-      if(h.type==="proper"||h.type==="touch")cuts.push(h.t);
-      if(h.type==="collinear")for(const p of [c,d]){
-        const t=((p.x-a.x)*dx+(p.y-a.y)*dy)/(L*L);
-        if(t>0&&t<1)cuts.push(t);
-      }
-    }
-    cuts.sort((a,b)=>a-b);
-    let covered=0;
-    for(let i=1;i<cuts.length;i++)
-      if(query.has(mix(a,b,(cuts[i-1]+cuts[i])/2),true))covered+=(cuts[i]-cuts[i-1])*L;
-    total+=covered;
-    const cross=dx*(ward.site.y-a.y)-dy*(ward.site.x-a.x);
-    const id=connectorIds[index];
-    if(id!=null){
-      const span=spans.get(id)??{length:0,moment:0};
-      span.length+=covered;
-      span.moment+=covered*cross/L;
-      spans.set(id,span);
-    }else if(covered>best){
-      best=covered;side=Math.abs(cross)<EPS?0:Math.sign(cross);
-    }
-  }
-  for(const span of spans.values())if(span.length>best){
-    best=span.length;
-    side=Math.abs(span.moment)<EPS?0:Math.sign(span.moment);
-  }
-  return {length:total,side};
-}
 const segmentsOfRing=r=>segments([...r,r[0]]);
 
 // Given connected, count-valid groups and measured frontage, choose the
@@ -254,60 +213,87 @@ export function chooseNewTownGroup(groups,candidates,primaryGateIds,mainId){
   return best;
 }
 
-// Classify only a valid connected and road-fronted non-rim group. Do not
-// reuse the legacy New Town polygon or force a group when the rules conflict.
-function classifyNewTown(mesh,partition,roads,roadGraph){
-  const rimVertices=new Set(mesh.edges.filter(e=>e.kind==="outerBoundary").flatMap(e=>[e.a,e.b]));
-  const boundary=new Set(),adj=new Map(partition.wards.map(w=>[w.id,new Set()]));
-  for(const f of mesh.faces)if(f.kind==="outer"&&f.rings.some(r=>
-    r.some(id=>rimVertices.has(mesh.halfEdges[id].origin))))boundary.add(f.wardId);
-  for(const e of mesh.edges)if(e.halfEdges.length===2){
-    const [a,b]=e.halfEdges.map(id=>mesh.faces[mesh.halfEdges[id].face]);
-    if(a.kind==="outer"&&b.kind==="outer"&&a.wardId!==b.wardId){
-      adj.get(a.wardId).add(b.wardId);adj.get(b.wardId).add(a.wardId);
+// Count once for this partition. Roads affect eligibility, never the limits.
+export function newTownPopulation(mesh, partition, classes) {
+  const rim = rimWardIds(mesh);
+  const outside = new Set(), boundaryWardIds = [], wallExcludedWardIds = [];
+  for (const w of partition.wards) {
+    const key = "outer:" + w.id;
+    if (!classes[key]) throw Error("Missing wall class for " + key);
+    if (classes[key].wallClass === "extramural") outside.add(w.id);
+    else wallExcludedWardIds.push(w.id);
+    if (rim.has(key)) boundaryWardIds.push(w.id);
+  }
+  const wardCount = outside.size;
+  const min = Math.max(2, Math.ceil(0.10 * wardCount));
+  const max = Math.floor(0.30 * wardCount);
+  const skipped = new Set([...boundaryWardIds, ...wallExcludedWardIds]);
+  const wards = partition.wards.filter(w => !skipped.has(w.id));
+  const adj = new Map(wards.map(w => [w.id, new Set()]));
+  for (const edge of mesh.edges) {
+    if (edge.halfEdges.length !== 2 || edge.length <= 0) continue;
+    const [a, b] = edge.halfEdges.map(h => mesh.faces[mesh.halfEdges[h].face]);
+    if (a.kind !== "outer" || b.kind !== "outer" || a.wardId === b.wardId) continue;
+    if (!adj.has(a.wardId) || !adj.has(b.wardId)) continue;
+    adj.get(a.wardId).add(b.wardId);
+    adj.get(b.wardId).add(a.wardId);
+  }
+  const ascending = (a, b) => a - b;
+  return {
+    wards, adj, excludedWardIds: [...skipped].sort(ascending),
+    counts: {
+      wardCount, min, max, boundaryWardIds: boundaryWardIds.sort(ascending),
+      wallExcludedWardIds: wallExcludedWardIds.sort(ascending)
+    }
+  };
+}
+
+export function classifyNewTown(population, roads, roadGraph) {
+  const { wards, adj, counts } = population;
+  const { min, max } = counts;
+  const all = urbanStreets(roadGraph).segments;
+  const mainId = roads.primaryExit.gateId;
+  const primary = roads.exits.map(e => ({
+    gateId: e.gateId,
+    route: roads.routes.find(r => r.intentId === "gate_" + e.gateId + "_exit")
+  })).filter(p => p.route).sort((a, b) =>
+    Number(b.gateId === mainId) - Number(a.gateId === mainId) || a.gateId - b.gateId
+  );
+  const byEdge = new Map(roads.edges.map(e => [e.id, e.connectorId]));
+  for (const p of primary) p.connectorIds = p.route.edgeIds.map(id => byEdge.get(id));
+  const candidates = wards.map(w => {
+    const primaryFrontage = primary.map(p => {
+      const m = frontage(w, segments(p.route.polyline), p.connectorIds);
+      return { gateId: p.gateId, length: m.length, side: m.side };
+    });
+    return { id: w.id, frontage: frontage(w, all).length, primaryFrontage };
+  });
+  const eligible = candidates.filter(c => c.frontage >= 2);
+  const ids = new Set(eligible.map(c => c.id));
+  const groups = [], queue = eligible.map(c => [c.id]);
+  const seen = new Set(queue.map(group => group.join(",")));
+  let searchLimited = false;
+  for (let i = 0; i < queue.length; i++) {
+    const group = queue[i];
+    if (group.length > max) continue;
+    if (group.length >= min) groups.push(group);
+    if (group.length === max) continue;
+    const neighbours = new Set(group.flatMap(id => [...adj.get(id)]));
+    for (const id of neighbours) {
+      if (!ids.has(id) || group.includes(id)) continue;
+      const next = [...group, id].sort((a, b) => a - b), key = next.join(",");
+      if (seen.has(key)) continue;
+      if (queue.length >= 12000) { searchLimited = true; continue; }
+      seen.add(key);
+      queue.push(next);
     }
   }
-  const all=roadGraph.edges.filter(e=>!e.kinds.includes("bridge")&&!e.kinds.includes("country"))
-    .map(e=>[roadGraph.nodes[e.a],roadGraph.nodes[e.b]]);
-  // The main gate-to-exit route is preferred. If it cannot supply a legal
-  // group, allow up to two distinct primary gate-to-exit routes. A pair
-  // containing the main road is preferred to a pair of other primary roads.
-  const mainId=roads.primaryExit.gateId;
-  const primary=roads.exits.map(e=>({gateId:e.gateId,route:roads.routes.find(r=>
-    r.intentId==="gate_"+e.gateId+"_exit")})).filter(p=>p.route)
-    .sort((a,b)=>Number(b.gateId===mainId)-Number(a.gateId===mainId)||a.gateId-b.gateId);
-  const byEdge=new Map(roads.edges.map(e=>[e.id,e.connectorId]));
-  for(const p of primary)p.connectorIds=p.route.edgeIds.map(id=>byEdge.get(id));
-  const candidates=partition.wards.filter(w=>!boundary.has(w.id)).map(w=>{
-    const f=frontage(w,all);
-    const primaryFrontage=primary.map(p=>{
-    const m=frontage(w,segments(p.route.polyline),p.connectorIds);
-      return {gateId:p.gateId,length:m.length,side:m.side};
-    });
-    return {id:w.id,frontage:f.length,primaryFrontage};
-  });
-  const eligible=candidates.filter(c=>c.frontage>=2),byId=new Map(eligible.map(c=>[c.id,c]));
-  const n=partition.wards.length,min=Math.max(2,Math.ceil(.1*n)),max=Math.floor(.3*n);
-  const groups=[];
-  // Enumerate connected groups only. IDs are sorted for deterministic ties.
-  const queue=eligible.map(c=>[c.id]),seen=new Set(queue.map(ids=>ids.join(",")));
-  const limit=12000;let searchLimited=false;
-  for(let i=0;i<queue.length;i++){
-    const ids=queue[i];
-    if(ids.length>max)continue;
-    if(ids.length>=min)groups.push(ids);
-    if(ids.length<max)for(const id of new Set(ids.flatMap(q=>[...adj.get(q)])))
-      if(byId.has(id)&&!ids.includes(id)){
-        const next=[...ids,id].sort((a,b)=>a-b),k=next.join(",");
-        if(seen.has(k))continue;
-        if(queue.length>=limit){searchLimited=true;continue;}
-        seen.add(k);queue.push(next);
-      }
-  }
-  const best=chooseNewTownGroup(groups,eligible,primary.map(p=>p.gateId),mainId);
-  return {status:best?"classified":"noValidGroup",wardIds:best?.ids??[],
-    primaryGateIds:best?.gateIds??[],searchLimited,
-    boundaryWardIds:[...boundary].sort((a,b)=>a-b),candidates,min,max,wardCount:n};
+  const best = chooseNewTownGroup(groups, eligible, primary.map(p => p.gateId), mainId);
+  return {
+    ...counts, status: best ? "classified" : "noValidGroup",
+    wardIds: best?.ids ?? [], primaryGateIds: best?.gateIds ?? [],
+    searchLimited, candidates, eligibleWardIds: [...ids]
+  };
 }
 
 // Compute explicit physical gate openings on the composite wall. Keep the
@@ -351,6 +337,7 @@ export function buildNaturalMap(city,selection){
   let plan=split?.naturalPrimaryRoads;
   if(!partition||!plan?.audit.ok||!mesh?.audit.ok||!split.naturalFortressAudit?.ok)
     fail("natural geometry not approved");
+  const population = newTownPopulation(mesh, partition, split.wardClasses);  
   const centre=partition.worldWater.spec.centre;
   // Finite geography in canonical units, independent of browser dimensions.
   const frame=rect(centre,2200),wet=buildWetMask(partition.worldWater,frame).polygons;
@@ -381,7 +368,7 @@ export function buildNaturalMap(city,selection){
     const roads=selectedRoads(approved);
     const short=unfinished.flatMap(r=>r.gateIds);
     const roadGraph=buildActiveRoadGraph(roads,countryside.roads,fortPassages.openings);
-    const newTown=classifyNewTown(mesh,partition,roads,roadGraph);
+    const newTown=classifyNewTown(population,roads,roadGraph);
     return {approved,roads,countryside,fields,short,roadGraph,newTown};
   }
   let result=evaluate(plan);
@@ -394,7 +381,7 @@ export function buildNaturalMap(city,selection){
     repair.attempted=true;
     // If the town is already valid, repair only the failed exits.
     const alternatives=naturalRouteAlternatives({plan,partition,mesh,wet,
-      excludedWardIds:result.newTown.boundaryWardIds})
+      excludedWardIds:population.excludedWardIds})
       .filter(group=>needsTown||failedExits.has(group[0]?.gateId));
     // Prefer changing one route. If necessary, test two changed routes.
     // Each candidate goes through exact frontage and planar noding before
@@ -408,7 +395,7 @@ export function buildNaturalMap(city,selection){
       const candidate=replaceNaturalRoutes(plan,changes),roads=selectedRoads(candidate);
       try{
         const urban=buildActiveRoadGraph(roads,[],fortPassages.openings);
-        if(classifyNewTown(mesh,partition,roads,urban).status!=="classified"){
+        if(classifyNewTown(population,roads,urban).status!=="classified"){
           repair.rejected.frontage++;continue;
         }
         const next=evaluate(candidate);
@@ -442,7 +429,7 @@ export function buildNaturalMap(city,selection){
     if(!sameConnectorTopology(result.roadGraph,roadGraph,roads)){
       curves={...curves,reason:"junction change"}; continue;
     }
-    const newTown=classifyNewTown(mesh,partition,roads,roadGraph);
+    const newTown=classifyNewTown(population,roads,roadGraph);
     if(!sameIds(newTown.wardIds,result.newTown.wardIds)||
        !sameIds(newTown.primaryGateIds,result.newTown.primaryGateIds)){
       // If the full set changes the group, retain an individually safe
