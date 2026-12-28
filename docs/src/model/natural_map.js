@@ -137,7 +137,7 @@ function agriculture(partition,wet,roads,centre,frame,seed){
     const outline=base.map(p=>{
       const road=proximity(p,roads,155);
       const water=proximity(p,partition.worldWater.features,145);
-      return moveOut(p,centre,depth*(.36*road+.32*water));
+      return moveOut(p,centre,depth*(.5*road+.6*water));
     });
     const envelope=smoothBelt(outline);
     const polygons=difference(difference(difference(intersection(polygon(envelope),polygon(frame)),city),wet),corridors);
