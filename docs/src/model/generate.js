@@ -6,6 +6,8 @@ import { buildNaturalMap, recolourNaturalMap } from "./natural_map.js";
 import { requireNaturalCity, auditNaturalGrowth } from "./terrain/natural_growth.js";
 import { withWardFacts } from "./wards/ward_facts.js";
 import { withBridgeLinks } from "./mesh/city_mesh/bridge_links.js";
+import {cityProfile} from "./wards/city_profile.js";
+import {chooseMarket} from "./wards/market.js";
 
 // Canonical generation space.
 //
@@ -51,7 +53,7 @@ const WARP_FORT = {
 // ---------------- Build / version stamp ----------------
 // Update this string when you make meaningful changes.
 export const GENERATOR_BUILD = {
-  version: "6.2",
+  version: "6.3",
   buildDate: "2026-12-27",
   commit: "manual",
 };
@@ -91,10 +93,11 @@ function publish(city, seed, compact, biome) {
 }
 
 export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site = {}) {
+  if (site?.profile !== undefined) cityProfile(site.profile);
   const chosen = selectNaturalCity(
     seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site
   );
-  return withWardFacts(withBridgeLinks(chosen));
+  return withCityProfile(withWardFacts(withBridgeLinks(chosen)),site?.profile);
 }
 
 function selectNaturalCity(seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site = {}) {
@@ -193,4 +196,21 @@ export function withBiome(city, selection) {
     ...city, activeMap,
     site: { ...city.site, agriculture: true, biome: activeMap.biomes.mode }
   };
+}
+
+// Changing purpose reuses all final geometry, ward facts and the selected site.
+export function withCityProfile(model, selection={}) {
+  if (!model?.wardFacts || !model?.roadGraph?.audit.ok) {
+    throw new TypeError("Generate a city with approved roads and ward facts first.");
+  }
+  const waterfront=Boolean(model.activeMap.dock) || model.wards.some(w=>
+    !w.reserved && !w.specialTerrain && w.transportAccess && w.waterFrontage>0 &&
+    w.streetFrontage>0);
+  const profile=cityProfile(selection,waterfront);
+  const market=model.market ?? chooseMarket(model);
+  const {primary,secondary}=profile;
+  return {...model,cityProfile:profile,market,
+    site:{...model.site,profile:{primary,secondary}},
+    anchors:{...model.anchors,market:market.point},
+    activeMap:{...model.activeMap,cityProfile:profile,market}};
 }
