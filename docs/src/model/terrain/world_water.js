@@ -101,10 +101,14 @@ function feature(id,points,width) {
 export function buildWorldWater(spec,{deferMouth=false}={}) {
   const {kind,centre,extent:E}=spec;
   const frame=worldFrame(spec),pt=frame.point;
-  const mainU = v =>
-    spec.riverBase +
-    (spec.riverCurvature ?? 0) * (v / E) ** 2 +
+const mainU = v => {
+  const t = v / E;
+
+  return spec.riverBase +
+    (spec.riverCubic ?? 0) * t ** 3 +
+    (spec.riverCurvature ?? 0) * t ** 2 +
     wave(v, spec.mainWave);
+    };
   const shoreV=u=>spec.shoreBase+wave(u,spec.shoreWave);
   const n=Math.ceil(2*E/40);
   let main=["river","river_mouth","confluence"].includes(kind)
@@ -201,7 +205,8 @@ export function generateWorldWater({seed,kind,centre,extent=4096,attempt=0,defer
     shoreWave:waveParams([25,55],[8,20],[100,200],[35,70]),
     joinV:pick(-65,65),branchRise:pick(90,215)*(rng()<.5?-1:1),
     branchAmplitude:pick(5,20),branchPhase:pick(0,2*Math.PI),
-    riverCurvature:pick(-3000,1500)
+    riverCurvature:pick(-750,750),
+    riverCubic:pick(-2250,2250)
   };
   return buildWorldWater(spec,{deferMouth});
 }
