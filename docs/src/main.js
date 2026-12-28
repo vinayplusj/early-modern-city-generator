@@ -14,6 +14,7 @@ import {
 import { BIOME_NAMES } from "./model/biomes/regions.js";
 import { BIOME_COLOURS } from "./render/stages/biomes.js";
 import { render } from "./render/render.js";
+import { FIELD_COLOURS } from "./render/stages/natural_map.js";
 
 const canvas = document.getElementById("c");
 const ctx = canvas.getContext("2d");
@@ -83,7 +84,7 @@ function getInputs() {
       water,
       hasDock: water !== "none" && dock,
       biome: document.getElementById("biome").value,
-      bridges: document.getElementById("bridges").checked,
+      bridges: ["river", "river_mouth", "confluence"].includes(water),
     },
   };
 }
@@ -94,8 +95,7 @@ function syncWaterControls() {
 
   const enabled = water !== "none";
   dockEl.disabled = !enabled;
-  document.getElementById("bridges").disabled =
-    !["river", "river_mouth", "confluence"].includes(water);
+
   // If there is no water, docks cannot exist.
   if (!enabled) dockEl.checked = false;
 }
@@ -173,16 +173,24 @@ function renderCurrentModel() {
 }
 
 function updateBiomeLegend(layer, counts) {
-  const items = layer.kinds.map(kind => {
+  function swatch(label, colour) {
     const item = document.createElement("span");
-    item.style.setProperty("--swatch", BIOME_COLOURS[kind]);
-    item.textContent = BIOME_NAMES[kind];
+    item.style.setProperty("--swatch", colour);
+    item.textContent = label;
+    return item;
+  }
+
+  const biomes = layer.kinds.map(kind =>
+    swatch(BIOME_NAMES[kind], BIOME_COLOURS[kind])
+  );
+  const labels = { cropland: "Cropland", pasture: "Pasture", orchard: "Orchards" };
+  const farms = Object.entries(labels).map(([use, label]) => {
+    const present = (counts?.[use] ?? 0) > 0;
+    const item = swatch(present ? label : label + " (none)", FIELD_COLOURS[use]);
+    item.className = "farm";
     return item;
   });
-  const totals = document.createElement("strong");
-  const labels={cropland:"Cropland",pasture:"Pasture",orchard:"Orchards"};
-  totals.textContent = Object.keys(labels).filter(k=>(counts?.[k]??0)>0).map(k=>labels[k]).join(" · ");
-  document.getElementById("biomeLegend").replaceChildren(...items, totals);
+  legend.replaceChildren(...biomes, ...farms);
 }
 
 function regenerate() {
@@ -257,7 +265,6 @@ document.getElementById("biome").addEventListener("change", event => {
   model = withBiome(model, event.target.value);
   displayModel();
 });
-document.getElementById("bridges").addEventListener("change", regenerate);
 document.getElementById("dock").addEventListener("change", () => {
   regenerate();
 });
