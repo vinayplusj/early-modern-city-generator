@@ -1,4 +1,4 @@
-// Provisional demand percentages. No ward receives an urban use in 6.3.
+// Provisional area shares for land left after the market and exclusions.
 const MIXED = Object.freeze({
   commercial:11, wealthyResidential:7, ordinaryResidential:29, poorResidential:15,
   crafts:10, industrial:6, educational:4, religious:6, administrative:6, military:6
