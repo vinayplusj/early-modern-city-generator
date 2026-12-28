@@ -3,13 +3,13 @@
 
 export const RURAL_GEOMETRY = Object.freeze({
   minBendSpacing: 120,
-  maxBendSpacing: 250,
+  maxBendSpacing: 500,
 
   minAmplitude: 15,
   maxAmplitude: 40,
 
-  sampleSpacing: 14,
-  minSamples: 16,
+  sampleSpacing: 20,
+  minSamples: 10,
 
   maxLength: 1200
 });
