@@ -8,7 +8,11 @@ import {drawCitadel} from "./citadel.js";
 import {drawLandmarksAndCentre} from "./landmarks.js";
 import {drawWardLandmarks} from "./wards_debug.js";
 
-const FIELD_COLOURS={cropland:"#dfce91",pasture:"#b0c38c",orchard:"#8fa676"};
+export const FIELD_COLOURS = Object.freeze({
+  cropland: "#dfce91",
+  pasture: "#b0c38c",
+  orchard: "#8fa676"
+});
 const WARD_COLOURS={plaza:"#e9bd65",citadel:"#ead1b9",inner:"#f3e7cb",
   new_town:"#dfb895",unclassified:"#eee1c8"};
 function trace(ctx,r,closed=true){
