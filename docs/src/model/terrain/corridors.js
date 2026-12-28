@@ -3,7 +3,7 @@
 import {pointInPolyOrOn,pointSegmentDistance} from "../../geom/poly.js";
 
 export const ROAD_REACH=120;
-export const ROAD_STRETCH=35;
+export const ROAD_STRETCH=50;
 
 // A repaired route still has to leave through the land that grew for it.
 export function matchesGrowth(p,road,partition){
