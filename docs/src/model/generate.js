@@ -5,6 +5,7 @@ import { runNaturalPipeline } from "./pipeline/natural_pipeline.js";
 import { buildNaturalMap, recolourNaturalMap } from "./natural_map.js";
 import { requireNaturalCity, auditNaturalGrowth } from "./terrain/natural_growth.js";
 import { withWardFacts } from "./wards/ward_facts.js";
+import { withBridgeLinks } from "./mesh/city_mesh/bridge_links.js";
 
 // Canonical generation space.
 //
@@ -49,7 +50,7 @@ const WARP_FORT = {
 // ---------------- Build / version stamp ----------------
 // Update this string when you make meaningful changes.
 export const GENERATOR_BUILD = {
-  version: "6.1",
+  version: "6.2",
   buildDate: "2026-12-27",
   commit: "manual",
 };
@@ -92,7 +93,7 @@ export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDe
   const chosen = selectNaturalCity(
     seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site
   );
-  return withWardFacts(chosen);
+  return withWardFacts(withBridgeLinks(chosen));
 }
 
 function selectNaturalCity(seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site = {}) {
