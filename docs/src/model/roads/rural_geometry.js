@@ -28,8 +28,8 @@ const PRESETS = Object.freeze({
   grassland:         preset(200,600, 7,22,25, 8),
   wetland:           preset( 90,310,20,46,12,14),
   mountain:          preset( 80,260,22,50,10,16),
-  desert:            preset(230,680, 5,18,28, 8),
-  tundra:            preset(170,540, 9,26,22, 9)
+  desert:            preset(230,680, 9,26,28, 8),
+  tundra:            preset(170,540, 5,18,22, 9)
 });
 
 // Automatic regions and unknown keys use the original geometry.
