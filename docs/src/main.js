@@ -215,6 +215,10 @@ function regenerate() {
     return;
   }
   const warnings = [];
+  for (const { wardId, anchor } of model.wardAudit.conflicts) {
+    warnings.push("Layout conflict. The " + anchor + " is in " + wardId +
+      ". This ward remains reserved for Bastions / Outworks.");
+  }  
   if (model.growth?.status==="fallback") warnings.push("Growth retained the original city: "+model.growth.reason+".");
   const { newTown, audit } = model.activeMap;
   if (newTown.status !== "classified") {
