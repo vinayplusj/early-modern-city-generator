@@ -1,6 +1,5 @@
 // Routing view of the natural half-edge mesh. IDs belong to this graph only.
 const length=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-const mix=(a,b,t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});
 const check=(v,m)=>{if(!v)throw Error("[naturalGraph] "+m);};
 
 export function makeNaturalGraphView(mesh){
@@ -25,42 +24,21 @@ export function makeNaturalGraphView(mesh){
     homeComponentId:cells.find(f=>f.kind==="inner").componentId};
 }
 
-// Insert physical landing points by splitting exact source bank edges.
-// Do not mutate face rings or allocate new base mesh half-edges.
+// A station uses a shared dry boundary ending on an existing bank vertex.
 export function buildNaturalTransportGraph(base,bridges,dock){
-  const nodes=base.nodes.map(n=>({...n})),edges=[],cuts=new Map();
+  const nodes=base.nodes.map(n=>({...n})),edges=base.edges.map(e=>({...e}));
   const landings=[...bridges.flatMap(b=>b.landings),...(dock?[dock.landing]:[])];
   const landingIds=new Map();
   for(const l of landings){
     const e=base.edges[l.edgeId];
-    check(e?.kind==="waterBank","landing not on bank");
-    const a=base.nodes[e.a],b=base.nodes[e.b];
-    const t=Math.max(0,Math.min(1,l.t));
-    const p=mix(a,b,t);
-    check(length(p,l.point)<1e-5,"landing coordinate mismatch");
-    if(t<=1e-8){landingIds.set(l,e.a);continue;}
-    if(t>=1-1e-8){landingIds.set(l,e.b);continue;}
-    if(!cuts.has(e.id))cuts.set(e.id,[]);
-    const list=cuts.get(e.id);
-    let cut=list.find(c=>Math.abs(c.t-t)<1e-8);
-    if(!cut){
-      cut={t,id:nodes.length};list.push(cut);
-      nodes.push({id:cut.id,...p,shapeSample:false,landing:true});
-    }
-    landingIds.set(l,cut.id);
+    check(e?.kind==="waterBank" && (l.t===0 || l.t===1),"invalid bank endpoint");
+    const id=l.t===0 ? e.a : e.b;
+    check(length(nodes[id],l.point)<1e-5,"landing coordinate mismatch");
+    check(base.edges.some(s=>(s.a===id || s.b===id) &&
+      ["shared","protectedInterface"].includes(s.kind)),"detached landing");
+    landingIds.set(l,id);
   }
-  const edgeParts=base.edges.map(e=>{
-    const path=[e.a,...(cuts.get(e.id)??[]).sort((a,b)=>a.t-b.t).map(c=>c.id),e.b];
-    const ids=[];
-    for(let i=1;i<path.length;i++){
-      const a=path[i-1],b=path[i],id=edges.length;
-      ids.push(id);
-      edges.push({...e,id,a,b,length:length(nodes[a],nodes[b])});
-    }
-    const L=ids.reduce((sum,id)=>sum+edges[id].length,0);
-    check(Math.abs(L-e.length)<1e-5,"bank split changed length");
-    return ids;
-  });
+  const edgeParts=base.edges.map(e=>[e.id]);
   const bridgeLinks=bridges.map(bridge=>{
     const [a,b]=bridge.landings.map(l=>landingIds.get(l));
     const id=edges.length;
