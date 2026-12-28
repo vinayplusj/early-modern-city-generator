@@ -60,9 +60,9 @@ export function bridgeExitChoices(plan,mesh,partition,wet){
     const intentId="bridge_"+bridge.id;
     const r=plan.roads.find(x=>x.intentId===intentId);
     const i=r?.edgeIds.indexOf(bridge.edgeId)??-1;
-    if(i<1||i+2>=r.edgeIds.length)throw Error("Missing bridge approach "+bridge.id);
+    if(i<1||i+1>=r.edgeIds.length)throw Error("Missing bridge approach "+bridge.id);
     const start=r.nodeIds[i+2],prefix=r.nodeIds.slice(0,i+2),used=new Set(prefix);
-    const dry=e=>["dryConnector","wardBoundary"].includes(e.kind)&&
+    const dry=e=>e.kind==="wardBoundary"&&
       g.nodes[e.a].zone==="outer"&&g.nodes[e.b].zone==="outer"&&
       !used.has(e.a)&&!used.has(e.b);
     const t=tree(g,start,dry,()=>1);
@@ -103,8 +103,8 @@ export function naturalRouteAlternatives({plan,partition,mesh,wet,excludedWardId
     const oldExit=plan.exits.find(e=>e.gateId===gate.gateId);
     const origin=graph.nodes[gate.nodeId];
     const allowed=e=>e.kind==="gatePassage"?e.gateId===gate.gateId&&
-      [e.a,e.b].some(id=>graph.nodes[id].zone==="outer"):
-      ["wardBoundary","dryConnector"].includes(e.kind)&&graph.nodes[e.a].zone==="outer"&&graph.nodes[e.b].zone==="outer";
+      e.gateSide==="outer":
+      e.kind==="wardBoundary"&&graph.nodes[e.a].zone==="outer"&&graph.nodes[e.b].zone==="outer";
     const weight=e=>priority[e.id]===2?.18:priority[e.id]===1?.55:1;
     const t=tree(graph,gate.nodeId,allowed,weight);
     const corridor=partition.growthRoads?.find(r=>r.gateId===gate.gateId);

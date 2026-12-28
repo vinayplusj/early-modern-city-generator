@@ -7,6 +7,7 @@ import { buildLandComponents } from "./land_components.js";
 import { polygon, polygonArea, containsPolygon, intersection, difference } from "../../geom/polygon_ops.js";
 import { rngFork } from "../rng/rng_fork.js";
 import { pointSegmentDistance } from "../../geom/poly.js";
+import {bankSites} from "../roads/natural_transport.js";
 
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const mix=(a,b,t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});
@@ -79,7 +80,7 @@ function chooseSites(component,count,existing,rng,centre){
 // Output: exact dry polygon components (within the conservative stroke model),
 // polygonal Voronoi wards, stable reusable original sites, and area metrics.
 export function partitionNaturalLand({world,protectedLoop,initialBoundary,seed,siteVariant=0,
-  outerBudget=12,previous=null,growthExit=null,growthRoads=null,addSite=true}){
+  bridgesEnabled=true,outerBudget=12,previous=null,growthExit=null,growthRoads=null,addSite=true}){
   if(!Number.isInteger(outerBudget)||outerBudget<2)fail("invalid outer budget");
   if(previous&&previous.worldWater!==world)fail("growth requires committed world water");
   const envelope=buildOuterEnvelope({worldWater:world,protectedLoop,initialBoundary,
@@ -89,11 +90,12 @@ export function partitionNaturalLand({world,protectedLoop,initialBoundary,seed,s
   const land=buildLandComponents({envelope,wetMask,protectedLoop});
   const {components,protectedArea,tolerance}=land;
   const centre=world.spec.centre,oldSites=previous?.sites??[];
+  const paired = !previous && bridgesEnabled ? bankSites(world,components,siteVariant) : null;
   const groups=[],wards=[],sites=[];
   const stream="naturalOuter:"+world.spec.attempt;
   const rng=rngFork(seed,siteVariant ? stream+":variant:"+siteVariant : stream);
   for(const [i,component] of components.entries()){
-    const existing=oldSites.filter(p=>containsPolygon([component],p));
+    const existing=paired?.[i] ?? oldSites.filter(p=>containsPolygon([component],p));
     let count=i===0?outerBudget:Math.min(4,Math.max(1,Math.round(polygonArea([component])/8000)));
     if(previous&&i===0&&addSite){
       // Seed at least one genuinely new dry site nearest the requested exit.

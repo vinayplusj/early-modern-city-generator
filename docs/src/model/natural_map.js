@@ -1,3 +1,4 @@
+import {auditBoundaryPlan} from "./roads/boundary_audit.js";
 // Milestone 5.15F: active, model-space geography from the audited natural branch.
 import {polygon,polygonArea,difference,intersection,unionAll} from "../geom/polygon_ops.js";
 import {segmentIntersection} from "../geom/intersections.js";
@@ -8,11 +9,10 @@ import {beltOutline} from "./agriculture/belt.js";
 import {smoothBelt,broadUses,classifyBelt} from "./agriculture/broad_fields.js";
 import {biomeMode} from "./biomes/regions.js";
 import {rngFork} from "./rng/rng_fork.js";
-import {curveOuterConnectors,sameConnectorTopology} from "./roads/organic_outer_connectors.js";
 import {buildActiveRoadGraph,auditSelectedRoads} from "./roads/active_road_graph.js";
 import {bridgeExitChoices,naturalRouteAlternatives,replaceNaturalRoutes} from "./roads/natural_route_alternatives.js";
 import {moveOut,proximity} from "./terrain/corridors.js";
-import { frontage, urbanStreets } from "./wards/ward_frontage.js";
+import { gateFrontage, urbanStreets, streetFacts } from "./wards/ward_frontage.js";
 import { rimWardIds } from "./wards/ward_facts.js";
 
 const fail=m=>{throw Error("[naturalMap] "+m);};
@@ -47,9 +47,12 @@ function countryRoads({plan,partition,wet,frame,centre,seed,bridgeOptions}){
     return road;
   }
   function continuation(exit,route,key){
-    if(grouped.has(exit.nodeId))return grouped.get(exit.nodeId);
     const start=exit.point,tangent=route&&unit(route.polyline.at(-2),start),radial=unit(centre,start);
     if(!tangent||!radial)fail("missing exterior road tangent");
+    const shared=grouped.get(exit.nodeId);
+    if (shared) {
+      return distance(shared.initialTangent,tangent)<EPS ? shared : null;
+    }
     const random=rngFork(seed,"naturalCountry:"+key);
     const sign=random()<.5?-1:1,bend=15+random()*28;
     let accepted=null;
@@ -66,6 +69,8 @@ function countryRoads({plan,partition,wet,frame,centre,seed,bridgeOptions}){
         const c=add(add(end,v,-length*.32),n,-sign*bend*.75);
         const N=Math.max(16,Math.ceil(length/14));
         const path=Array.from({length:N+1},(_,i)=>i===0?start:cubic(start,b,c,end,i/N));
+        // Preserve the final urban direction exactly on the first rural sample.
+        path.splice(1,0,add(start,tangent,Math.min(2,distance(start,path[1])/2)));
         if(distance(path.at(-1),centre)<distance(start,centre)+length*.2)continue;
         const safe=segments(path).every(([a,b],i)=>
           extent.inside(a,b)&&city.outside(a,b,0,i===0)&&
@@ -251,7 +256,7 @@ export function newTownPopulation(mesh, partition, classes) {
 export function classifyNewTown(population, roads, roadGraph) {
   const { wards, adj, counts } = population;
   const { min, max } = counts;
-  const all = urbanStreets(roadGraph).segments;
+  const all = urbanStreets(roadGraph);
   const mainId = roads.primaryExit.gateId;
   const primary = roads.exits.map(e => ({
     gateId: e.gateId,
@@ -259,14 +264,12 @@ export function classifyNewTown(population, roads, roadGraph) {
   })).filter(p => p.route).sort((a, b) =>
     Number(b.gateId === mainId) - Number(a.gateId === mainId) || a.gateId - b.gateId
   );
-  const byEdge = new Map(roads.edges.map(e => [e.id, e.connectorId]));
-  for (const p of primary) p.connectorIds = p.route.edgeIds.map(id => byEdge.get(id));
   const candidates = wards.map(w => {
     const primaryFrontage = primary.map(p => {
-      const m = frontage(w, segments(p.route.polyline), p.connectorIds);
+      const m = gateFrontage(w,p.route,roadGraph);
       return { gateId: p.gateId, length: m.length, side: m.side };
     });
-    return { id: w.id, frontage: frontage(w, all).length, primaryFrontage };
+    return { id: w.id, frontage: streetFacts({id:"outer:"+w.id}, all).streetFrontage, primaryFrontage };
   });
   const eligible = candidates.filter(c => c.frontage >= 2);
   const ids = new Set(eligible.map(c => c.id));
@@ -367,7 +370,8 @@ export function buildNaturalMap(city,selection){
     }
     const roads=selectedRoads(approved);
     const short=unfinished.flatMap(r=>r.gateIds);
-    const roadGraph=buildActiveRoadGraph(roads,countryside.roads,fortPassages.openings);
+    auditBoundaryPlan(approved,mesh,split.naturalTransport.audit.hasDock);
+    const roadGraph=buildActiveRoadGraph(roads,countryside.roads,fortPassages.openings,mesh);
     const newTown=classifyNewTown(population,roads,roadGraph);
     return {approved,roads,countryside,fields,short,roadGraph,newTown};
   }
@@ -394,7 +398,8 @@ export function buildNaturalMap(city,selection){
       repair.examined++;
       const candidate=replaceNaturalRoutes(plan,changes),roads=selectedRoads(candidate);
       try{
-        const urban=buildActiveRoadGraph(roads,[],fortPassages.openings);
+        auditBoundaryPlan(candidate,mesh,split.naturalTransport.audit.hasDock);
+        const urban=buildActiveRoadGraph(roads,[],fortPassages.openings,mesh);
         if(classifyNewTown(population,roads,urban).status!=="classified"){
           repair.rejected.frontage++;continue;
         }
@@ -410,37 +415,6 @@ export function buildNaturalMap(city,selection){
         // A geometric candidate failed; the original approved plan stays intact.
       }
     }
-  }
-  // Shape only after choosing the routes. The final short tangent stays
-  // fixed, so the country continuation and agricultural footprint stay fixed.
-  const sameIds=(a,b)=>a.length===b.length&&a.every(id=>b.includes(id));
-  let curves={ids:[],scale:0,skipped:[],reason:"no eligible links"};
-  const attempts=[{scale:1},{scale:.5},{scale:.25}];
-  for(const {scale,only} of attempts){
-    const candidate=curveOuterConnectors(city,plan,result,wet,scale,only);
-    const info=candidate.connectorCurves;
-    if(!info.ids.length){
-      curves={...curves,skipped:info.skipped,reason:info.skipped.length?"protected links":"no eligible links"};
-      if(info.skipped.some(e=>e.reason==="clearance"))continue;
-      break;
-    }
-    const roads=selectedRoads(candidate);
-    const roadGraph=buildActiveRoadGraph(roads,result.countryside.roads,fortPassages.openings);
-    if(!sameConnectorTopology(result.roadGraph,roadGraph,roads)){
-      curves={...curves,reason:"junction change"}; continue;
-    }
-    const newTown=classifyNewTown(population,roads,roadGraph);
-    if(!sameIds(newTown.wardIds,result.newTown.wardIds)||
-       !sameIds(newTown.primaryGateIds,result.newTown.primaryGateIds)){
-      // If the full set changes the group, retain an individually safe
-      // curve when possible. Test in stable edge order with a finite bound.
-      if(scale===.25&&only==null)
-        for(const id of info.ids.slice(0,8))attempts.push({scale:1,only:id});
-      curves={...curves,reason:"frontage change"}; continue;
-    }
-    plan=candidate; curves=info;
-    result={...result,roads,roadGraph,newTown};
-    break;
   }
   const {roads,countryside,fields,short,roadGraph,newTown}=result;
   const network=auditSelectedRoads(plan,roadGraph,countryside.blocked);
@@ -460,7 +434,7 @@ export function buildNaturalMap(city,selection){
   return recolourNaturalMap({kind:"natural",seed:city.seed,centre,frame,worldWater:partition.worldWater,
     wetPolygons:wet,dryLandscape,outerBoundary:partition.envelope,wards,mesh,transport:split.naturalTransport,
     roads,roadGraph,countryside:{...countryside,short},agriculture:{...fields,preferences},gates,primaryGate,bridges,dock,
-    newTown,fortPassages,routeRepair:repair,connectorCurves:curves,approvedPlan:plan,
+    newTown,fortPassages,routeRepair:repair,approvedPlan:plan,
     audit:{ok:network.ok,network, // Planning completeness is reported separately.
       complete:newTown.status==="classified"&&!countryside.blocked.length&&!short.length,
       agriculturalRatio:fields.totalArea/partition.dryArea,

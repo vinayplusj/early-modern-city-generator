@@ -1,7 +1,7 @@
-// Post-fortress road plan on natural geometry. Additional connectors are
-// explicit transport overlay links; they are never disguised as ward edges.
+// Boundary-only routes on the current dry mesh.
+import {gateCrossings} from "./natural_gate_plan.js";
 import {polygon,polygonArea,intersection} from "../../geom/polygon_ops.js";
-import {areaQuery,distance,mix,point,auditNaturalFortress} from "../terrain/natural_clearance.js";
+import {areaQuery,distance,point,auditNaturalFortress} from "../terrain/natural_clearance.js";
 import {routeNaturalGraph} from "../mesh/city_mesh/natural_graph_view.js";
 import {deckIsWet} from "./natural_transport.js";
 import {buildWetMask} from "../terrain/wet_mask.js";
@@ -12,12 +12,9 @@ import {matchesGrowth,ROAD_STRETCH} from "../terrain/corridors.js";
 const PAD=1.5,EPS=1e-6;
 const unit=(a,b)=>{const L=distance(a,b);return L>EPS?{x:(b.x-a.x)/L,y:(b.y-a.y)/L}:null;};
 const move=(p,v,d)=>({x:p.x+d*v.x,y:p.y+d*v.y});
-const rotate=(v,a)=>({x:v.x*Math.cos(a)-v.y*Math.sin(a),y:v.x*Math.sin(a)+v.y*Math.cos(a)});
-const angles=[0,.20,-.20,.40,-.40,.65,-.65,1,-1,1.25,-1.25,1.45,-1.45,1.65,-1.65];
-const ringEdges=r=>r.map((a,i)=>[a,r[(i+1)%r.length]]);
-export function planNaturalPrimaryRoads({partition,transport,fort,anchors,gates,citadelWardId,primaryGateId,previous,previousEnvelope}){
+export function planNaturalPrimaryRoads({partition,transport,fort,anchors,gates,plazaWardId,citadelWardId,primaryGateId,previous,previousEnvelope}){
   const base=transport.base,clearance=auditNaturalFortress({partition,...fort});
-  const {curtain,wall,bastions,ditch,glacis,ravelins=[],citadel}=fort;
+  const {curtain,bastions,glacis,ravelins=[],citadel}=fort;
   const dry=areaQuery(partition.dryPolygons),wet=areaQuery(partition.wetPolygons);
   const inside=areaQuery(polygon(curtain)),outside=areaQuery(polygon(glacis));
   const cit=areaQuery(polygon(citadel));
@@ -46,211 +43,174 @@ export function planNaturalPrimaryRoads({partition,transport,fort,anchors,gates,
     if(regular("inner",n,n))n.zone="inner";
     else if(regular("outer",n,n))n.zone="outer";
   }
-  for(const e of base.edges){
-    const a=nodes[e.a],b=nodes[e.b];
-    if(a.zone&&a.zone===b.zone&&["shared","protectedInterface"].includes(e.kind)&&regular(a.zone,a,b))
-      edge(e.a,e.b,"wardBoundary",{sourceEdgeId:e.id});
+  // A directed interval names the actual straight sample in the dry mesh.
+  const permitted = base.edges.filter(e =>
+    e.kind === "shared" || e.kind === "protectedInterface");
+  const incident = nodes.map(() => []);
+  const other = (e,id) => e.a === id ? e.b : e.a;
+  function segment(e, a, b, kind, extra = {}) {
+    const t = i => i === e.a ? 0 : i === e.b ? 1 :
+      distance(nodes[e.a], nodes[i]) / e.length;
+    const t0=t(a), t1=t(b);
+    return edge(a,b,kind,{sourceEdgeId:e.id,t0,t1,direction:t1>t0?1:-1,...extra});
   }
-  // Safe waypoints from the actual mesh; supplemental connectors are
-  // recorded separately and tested against the same physical domain.
-  const pools={inner:nodes.filter(n=>n.zone==="inner").map(n=>n.id),
-    outer:nodes.filter(n=>n.zone==="outer").map(n=>n.id)};
-  // Near a citadel or fortress curve, safe ward vertices can be too sparse.
-  // These audited interior waypoints provide explicit short access links
-  // around the citadel without treating fortress walls as streets.
-  for(const [ring,c,sign,step] of [[citadel,anchors.citadel,1,1],[curtain,anchors.centre,-1,8]]){
-    for(let i=0;i<ring.length;i+=step){
-      const p=ring[i],v=unit(c,p);if(!v)continue;
-      for(const margin of [4,8]){
-        const q=move(p,v,sign*margin);
-        if(regular("inner",q,q)){
-          pools.inner.push(node(q,"clearanceWaypoint","inner"));break;
-        }
-      }
+  for (const e of permitted) {
+    incident[e.a].push(e);
+    incident[e.b].push(e);
+    const a = nodes[e.a], b = nodes[e.b];
+    if (a.zone && a.zone === b.zone && regular(a.zone,a,b)) {
+      segment(e,e.a,e.b,"wardBoundary");
     }
   }
-  function options(p,z,limit=6,exclude=-1){
-    const ranked=pools[z].filter(i=>i!==exclude&&distance(p,nodes[i])>EPS)
-      .map(i=>({i,d:distance(p,nodes[i])})).sort((a,b)=>a.d-b.d||a.i-b.i);
-    const chosen=[];
-    for(const q of ranked)if(regular(z,p,nodes[q.i])){
-      chosen.push(q.i);if(chosen.length===limit)break;
+  const rim = new Set(base.edges.filter(e => e.kind === "outerBoundary")
+    .flatMap(e => [e.a,e.b]));
+  function reach(start) {
+    const seen = new Set(start);
+    for (const v of seen) for (const s of adj[v]) seen.add(s.to);
+    return seen;
+  }
+  const exterior = reach([...rim].filter(i => adj[i].length));
+  const entrances = (wardId,anchor) => base.cells
+    .find(c => c.kind === "inner" && c.wardId === wardId)
+    .rings.flatMap(r => r.nodeIds)
+    .filter(i => nodes[i].zone === "inner" && adj[i].length)
+    .sort((a,b) => distance(nodes[a],anchor)-distance(nodes[b],anchor) || a-b);
+  const plazas = entrances(plazaWardId, anchors.plaza);
+  const citadels = entrances(citadelWardId, anchors.citadel);
+  const seen = new Set();
+  let plaza, citadelNode, interior = new Set();
+  for (const start of plazas) {
+    if (seen.has(start)) continue;
+    const connected=reach([start]);
+    for (const id of connected) seen.add(id);
+    if (connected.size > interior.size) {
+      plaza=start;
+      interior=connected;
     }
-    return chosen;
   }
-  // Reconnect clipped boundary paths with short, physically valid links.
-  // No use of water bank segments, and no joining through a fortress barrier.
-  for(const z of ["inner","outer"])for(const i of pools[z]){
-    if(adj[i].length>=2&&nodes[i].kind!=="clearanceWaypoint")continue;
-    for(const j of options(nodes[i],z,5,i))edge(i,j,"dryConnector");
-  }
-  function attach(p,z,kind,extras={}){
-    if(!regular(z,p,p))return null;
-    const targets=options(p,z);
-    if(!targets.length)return null;
-    const id=node(p,kind,z);
-    for(const j of targets)edge(id,j,"dryConnector",extras);
-    return id;
-  }
-  // Select a genuine plaza point, not a vertex ID borrowed from the fixed mesh.
-  const plaza=attach(anchors.plaza,"inner","plaza");
-  if(plaza==null)errors.push("No clear plaza access");
-  const innerReachable=new Set(plaza==null?[]:[plaza]);
-  for(const i of innerReachable)for(const step of adj[i])
-    if(nodes[step.to].zone==="inner")innerReachable.add(step.to);
-  const linkedInside=q=>options(q,"inner").some(i=>innerReachable.has(i));
-  const centre=anchors.centre;
-  const gatesById=new Map();
-  const measureGate=buildGateDistance(base,citadelWardId,inside);
-  const requestedGateId=primaryGateId;
-  // Allow exactly one dedicated gate passage across the fortress exclusion.
-  // Each side is checked against the actual curtain and other obstacles.
-  function passage(p){
-    const out=unit(centre,p);
-    let inner=null,outer=null;
-    if(out)for(const angle of angles){
-      const d=rotate(out,angle);
-      for(const r of [3,5,8,12,16,22,30,40,50]){
-        const q=move(p,d,-r);
-        if(!regular("inner",q,q)||!inside.inside(p,q)||!cit.outside(p,q,PAD)||
-          !wet.outside(p,q,PAD)||!unobstructed(p,q,PAD)||!linkedInside(q))continue;
-        inner=q;break;
-      }
-      if(inner)break;
-    }
-    if(!inner)return null;
-    for(const angle of angles){
-      const d=rotate(out,angle);
-      for(let r=5;r<=95;r+=2){
-        const q=move(p,d,r);
-        if(!regular("outer",q,q)||!inside.outside(p,q,0,true)||!dry.inside(p,q)||
-          !wet.outside(p,q,PAD)||!unobstructed(p,q,PAD)||!options(q,"outer",1).length)continue;
-        outer=q;break;
-      }
-      if(outer)break;
-    }
-    return inner&&outer?{p,inner,outer}:null;
-  }
-  for(const g of gates){
-    // Preserve the committed natural gate point if it remains safe. If an
-    // inherited fixed-bank gate conflicts with the citadel, relocate it to a
-    // nearby exact curtain station in the natural plan, not the legacy map.
-    const priorGate=previous?.gates.find(q=>q.gateId===g.idx);
-    const pinned=priorGate?.point;
-    const original=point(g);
-    const nearby=ringEdges(curtain).map(([a,b])=>mix(a,b,.5))
-      .filter(p=>distance(p,original)<=150)
-      .sort((a,b)=>distance(a,original)-distance(b,original));
-    const choices=pinned?[pinned]:[original,...nearby];
-    const found=choices.filter(p=>!gates.some(h=>h.idx!==g.idx&&distance(p,h)<15)&&
-       !gateBindings.some(h=>distance(p,h.point)<15));
-    let selected=null, firstClear=null;
-    for(const p of found){
-      const candidate=passage(p);
-      if(!candidate)continue;
-      const separation=measureGate(p,candidate.inner);
-      firstClear??={...candidate,separation};
-      if(g.idx!==requestedGateId || separation.ok){
-        selected={...candidate,separation};
-        break;
-      }
-    }
-    // A safe but close gate can still serve as a secondary gate.
-    selected??=firstClear;
-    if(!selected){errors.push("No clear gate passage "+g.idx);continue;}
-    const {p,inner,outer}=selected;
-    const i=attach(inner,"inner","gateInner"),o=attach(outer,"outer","gateOuter");
-    if(i==null||o==null){errors.push("No gate links "+g.idx);continue;}
-    const id=node(p,"gate",null);
-    const links=[edge(i,id,"gatePassage",{gateId:g.idx}),edge(id,o,"gatePassage",{gateId:g.idx})];
-    const item={gateId:g.idx,point:p,originalPoint:original,relocated:distance(p,original)>EPS,
-      separation:selected.separation,initialSteps:priorGate?.initialSteps??firstClear.separation.steps,                
-      nodeId:id,innerNodeId:i,outerNodeId:o,edgeIds:links};
-    gateBindings.push(item);gatesById.set(g.idx,item);
-  }
-  // Citadel access terminates on its own boundary: no civilian street
-  // through the citadel. Prefer the closest auditable entrance to the plaza.
-  let citadelNode=null;
-  const citCandidates=ringEdges(citadel).flatMap(([a,b])=>[mix(a,b,.5),a])
-    .sort((a,b)=>distance(a,anchors.plaza)-distance(b,anchors.plaza));
-  for(const p of citCandidates){
-    const v=unit(anchors.citadel,p);if(!v)continue;
-    for(const angle of angles){
-      const q=move(p,rotate(v,angle),4);
-      if(!regular("inner",q,q)||!cit.outside(p,q,0,true)||
-        !inside.inside(p,q,PAD)||!wet.outside(p,q,PAD)||!unobstructed(p,q,PAD)||!linkedInside(q))continue;
-      const i=attach(q,"inner","citadelApproach");
-      citadelNode=node(p,"citadelEntrance",null);edge(i,citadelNode,"citadelAccess");break;
-    }
-    if(citadelNode!=null)break;
-  }
-  if(citadelNode==null)errors.push("No clear citadel entrance");
-  // A terminal taper is allowed at the precise bank. Its dry-side point
-  // must accommodate the complete road half-width; the entire taper is dry.
-  function bankApproach(landing,preferred){
-    for(const angle of angles){
-      const d=rotate(preferred,angle);
-      for(const depth of [5,8,12]){
-        const q=move(landing.point,d,depth);
-        if(!regular("outer",q,q)||!dry.inside(landing.point,q)||
-          !wet.outside(landing.point,q,0,true)||!outside.outside(landing.point,q,PAD)||
-          !unobstructed(landing.point,q)||!options(q,"outer",1).length)continue;
-        const n={x:-d.y,y:d.x};
-        const taper=polygon([landing.point,move(q,n,PAD),move(q,n,-PAD)]);
-        if(polygonArea(taper)-polygonArea(intersection(taper,partition.dryPolygons))>1e-5)continue;
-        return q;
+  if (plaza==null) throw Error("No accessible plaza ward entrance");
+  citadelNode=citadels.find(i=>i!==plaza && interior.has(i));
+  if (citadelNode==null) throw Error("No connected citadel entrance");
+  const centre = anchors.centre, gatesById = new Map();
+  const requestedGateId = primaryGateId;
+  const measureGate = buildGateDistance(base,citadelWardId,inside);
+  const clear = (a,b) => cit.outside(a,b,PAD) && unobstructed(a,b) &&
+    dry.inside(a,b) && wet.outside(a,b,PAD);
+  // The passage alone may cross the curtain and moat. Walk the mesh
+  // to the first clear street on each side. Do not tunnel under a bastion.
+  function approach(start, inner) {
+    const target = inner ? interior : exterior;
+    const queue = [{id:start, steps:[], length:0}], seen = new Set([start]);
+    for (const path of queue) {
+      if (target.has(path.id)) return path;
+      if (adj[path.id].length) continue;
+      for (const e of incident[path.id]) {
+        const id = other(e,path.id), a=nodes[path.id], b=nodes[id];
+        if (seen.has(id) || path.length+e.length > 95 || !clear(a,b)) continue;
+        if (inner ? !inside.inside(a,b) : !inside.outside(a,b)) continue;
+        seen.add(id);
+        queue.push({id,steps:[...path.steps,{e,from:path.id,to:id}],
+          length:path.length+e.length});
       }
     }
     return null;
   }
-  function addBank(landing,q,kind){
-    const approach=attach(q,"outer",kind+"Approach");
-    const id=node(landing.point,kind,null);
-    edge(id,approach,"bankApproach",{bankEdgeId:landing.edgeId});
+  const candidates = [];
+  for (const p of gateCrossings(base,curtain)) {
+    const e = base.edges[p.source];
+    if (!clear(nodes[e.a],nodes[e.b])) continue;
+    const left=approach(p.inner,true), right=approach(p.outer,false);
+    if (!left || !right) continue;
+    const separation=measureGate(p,nodes[left.id]);
+    candidates.push({p,e,left,right,separation});
+  }
+  const taken = new Set();
+  const order = gates.slice().sort((a,b) =>
+    Number(b.idx===requestedGateId)-Number(a.idx===requestedGateId));
+  for (const g of order) {
+    const old = previous?.gates.find(q=>q.gateId===g.idx);
+    const valid = candidates.filter(({p,e,left,right,separation}) =>
+      (!old || distance(p,old.point)<EPS) &&
+      (g.idx!==requestedGateId || separation.ok) &&
+      gateBindings.every(b=>distance(p,b.point)>=15) && !taken.has(e.id) &&
+      [...left.steps,...right.steps].every(s=>!taken.has(s.e.id)));
+    valid.sort((a,b)=>distance(a.p,g)-distance(b.p,g)||a.e.id-b.e.id);
+    if (!valid.length) throw Error("No clear boundary passage for gate "+g.idx+
+      " ("+candidates.length+" usable crossings)");
+    const {p,e,left,right,separation}=valid[0];
+    const id=node(p,"gate",null), links=[];
+    function bind(side,first,path) {
+      const add=(sample,a,b)=>{
+        taken.add(sample.id);
+        links.push(segment(sample,a,b,"gatePassage",{gateId:g.idx,gateSide:side}));
+      };
+      add(e,id,first);
+      for (const s of path.steps) add(s.e,s.from,s.to);
+    }
+    bind("inner",p.inner,left);
+    bind("outer",p.outer,right);
+    const gate={gateId:g.idx,point:point(p),originalPoint:point(g),
+      relocated:distance(g,p)>EPS,separation,initialSteps:separation.steps,
+      nodeId:id,innerNodeId:left.id,outerNodeId:right.id,edgeIds:links};
+    gateBindings.push(gate); gatesById.set(g.idx,gate);
+  }
+  // Every approach starts at a real bank junction. Taper only the
+  // terminal part. Verify all three sides against the dry polygon.
+  function bankApproach(l) {
+    const bank=base.edges[l.edgeId], id=l.t===0?bank.a:bank.b;
+    if ((l.t!==0 && l.t!==1) || distance(nodes[id],l.point)>EPS) return null;
+    for (const e of incident[id]) {
+      const goal=other(e,id), a=nodes[id], b=nodes[goal];
+      if (!exterior.has(goal) || e.length<1.6 || !outside.outside(a,b,PAD) ||
+          !unobstructed(a,b) || !dry.inside(a,b) || !wet.outside(a,b,0,true)) continue;
+      const d=unit(a,b), n={x:-d.y,y:d.x};
+      const q=e.length>6 ? move(a,d,Math.min(5,e.length/2)) : b;
+      if (!regular("outer",q,b)) continue;
+      const taper=polygon([a,move(q,n,PAD),move(q,n,-PAD)]);
+      if (polygonArea(taper)-polygonArea(intersection(taper,partition.dryPolygons))>1e-5) continue;
+      return {id,e,goal,q,bankEdgeId:l.edgeId};
+    }
+    return null;
+  }
+  function bindBank({id,e,goal,q,bankEdgeId}) {
+    const mid=q===nodes[goal]?goal:node(q,"bankJunction","outer");
+    segment(e,id,mid,"bankApproach",{bankEdgeId});
+    if (mid!==goal) segment(e,mid,goal,"wardBoundary");
     return id;
   }
   const parents=Array.from({length:Math.max(...base.faceComponents)+1},(_,i)=>i);
   const root=i=>{while(parents[i]!==i)i=parents[i];return i;};
   const oldBridge=new Set(previous?.bridges.map(b=>b.id)??[]);
-  const candidates=transport.bridgeCandidates.slice().sort((a,b)=>
-    Number(oldBridge.has(b.id))-Number(oldBridge.has(a.id))||a.score-b.score||a.id.localeCompare(b.id));
-  const tried=[];
-  if(transport.audit.bridgesEnabled)for(const c of candidates){
-    const [a,b]=c.componentIds.map(root);if(a===b)continue;
-    const [l,r]=c.landings,v=unit(r.point,l.point);if(!v)continue;
-    const q1=bankApproach(l,v),q2=bankApproach(r,{x:-v.x,y:-v.y});
-    if(!q1||!q2||!deckIsWet(l.point,r.point,partition.wetPolygons)||
-      !outside.outside(l.point,r.point,PAD)||!unobstructed(l.point,r.point,PAD)){
-      tried.push(c.id);continue;
-    }
-    const id1=addBank(l,q1,"bridgeLanding"),id2=addBank(r,q2,"bridgeLanding");
-    const edgeId=edge(id1,id2,"bridge",{bridgeId:c.id,featureId:c.featureId});
-    bridges.push({...c,nodeIds:[id1,id2],edgeId,approachPoints:[q1,q2]});parents[b]=a;
+  const tried=[], occupied=new Set();
+  if (transport.audit.bridgesEnabled) for (const c of transport.bridgeCandidates) {
+    const [a,b]=c.componentIds.map(root);
+    if (a===b) continue;
+    const sides=c.landings.map(bankApproach);
+    if (sides.some(v=>!v || occupied.has(v.id))) {tried.push(c.id);continue;}
+    const [u,v]=c.landings.map(l=>l.point);
+    if (!deckIsWet(u,v,partition.wetPolygons) ||
+        !outside.outside(u,v,PAD) || !unobstructed(u,v)) continue;
+    const ids=sides.map(bindBank);
+    ids.forEach(i=>occupied.add(i));
+    const edgeId=edge(ids[0],ids[1],"bridge",{bridgeId:c.id,featureId:c.featureId});
+    bridges.push({...c,nodeIds:ids,edgeId,approachPoints:sides.map(s=>point(s.q))});
+    parents[b]=a;
   }
   let dock=null;
-  if(transport.audit.hasDock){
-    const list=transport.dockCandidates.slice().sort((a,b)=>
-      Number(b.id===previous?.dock?.id)-Number(a.id===previous?.dock?.id)||a.score-b.score||a.id.localeCompare(b.id));
-    for(const c of list){
-      const l=c.landing;
-      // Ring orientation: the left normal of the face half-edge points to dry land.
-      const e=base.edges[l.edgeId],f=base.cells[e.faceIds[0]];
-      const ring=f.rings.find(r=>r.edgeIds.includes(e.id)),i=ring.edgeIds.indexOf(e.id);
-      const a=base.nodes[ring.nodeIds[i]],b=base.nodes[ring.nodeIds[(i+1)%ring.nodeIds.length]];
-      const v=unit(a,b);if(!v)continue;
-      const q=bankApproach(l,{x:-v.y,y:v.x});if(!q)continue;
-      if(plaza==null||!options(q,"outer").some(i=>routeNaturalGraph(graph,plaza,i)))continue;
-      const id=addBank(l,q,"dock");
-      dock={...c,nodeId:id,approachPoint:q};break;
+  if (transport.audit.hasDock) {
+    const connected=reach([plaza]);
+    for (const c of transport.dockCandidates) {
+      if (previous?.dock && previous.dock.id!==c.id) continue;
+      const s=bankApproach(c.landing);
+      if (!s || occupied.has(s.id) || !connected.has(s.goal)) continue;
+      dock={...c,nodeId:bindBank(s),approachPoint:point(s.q)};break;
     }
-    if(!dock)errors.push("No reachable clear dock");
+    if (!dock) errors.push("No reachable dock on a shared boundary");
   }
   function route(a,b,scope=null,gateId=null){
     if(!scope)return routeNaturalGraph(graph,a,b);
     const allowed=e=>{
-      if(e.kind==="gatePassage")return e.gateId===gateId&&
-        [e.a,e.b].some(i=>nodes[i].zone===scope);
-      if(e.kind==="citadelAccess")return scope==="inner";
+      if(e.kind==="gatePassage")return e.gateId===gateId && e.gateSide===scope;
       return nodes[e.a].zone===scope&&nodes[e.b].zone===scope;
     };
     const scoped={...graph,adj:adj.map(list=>list.filter(s=>allowed(edges[s.edgeId])))};
@@ -310,36 +270,25 @@ export function planNaturalPrimaryRoads({partition,transport,fort,anchors,gates,
       const deviation=corridor ? distance(corridor.points.at(-1),q) : 0;
       return {i,score:distance(origin,q)+110*(1-alignment)+.75*deviation};
     }).sort((a,b)=>a.score-b.score||a.i-b.i);
-  const best =
-    candidates.find(c => exteriorStart(g,c)) ??
-    candidates.find(c =>
-      route(g.outerNodeId,c.i,"outer",g.gateId)
-    );
+    const best=candidates.find(c=>exteriorStart(g,c));
     if(!best){errors.push("No dry exit "+g.gateId);continue;}
     exits.push({gateId:g.gateId,nodeId:best.i,point:point(nodes[best.i])});
     road("gate_"+g.gateId+"_exit",g.nodeId,best.i,"outer",g.gateId);
   }
   const isolated=parents.map((_,i)=>i).filter(i=>root(i)!==root(base.homeComponentId));
-  // Landing order follows the water feature. Either side can face the plaza.
-  // attach() inserted dry neighbours in distance order. Route through both
-  // tapers to the first actual ward vertex on the opposite bank.
-  for(const bridge of bridges){
-    const sides=bridge.nodeIds.map(id=>{
-      const taper=adj[id].find(step=>edges[step.edgeId].kind==="bankApproach");
-      if(!taper)return null;
-      const street=adj[taper.to].find(step=>step.to<base.nodes.length&&
-        nodes[step.to].zone==="outer"&&edges[step.edgeId].kind==="dryConnector");
-      return street ? {edgeId:taper.edgeId,goal:street.to} : null;
-    });
+  // Keep both real approaches. The far-bank search adds the remaining
+  // ward edges up to the final exit.
+  for (const bridge of bridges) {
     let crossing=null;
-    if(plaza!=null&&sides.every(Boolean))for(const side of sides){
-      const path=route(plaza,side.goal);
-      if(path?.edgeIds.includes(bridge.edgeId)&&
-         sides.every(s=>path.edgeIds.includes(s.edgeId))){
-        crossing=path;break;
+    for (const id of bridge.nodeIds) {
+      const taper=adj[id].find(s=>edges[s.edgeId].kind==="bankApproach");
+      if (!taper) continue;
+      const path=route(plaza,taper.to);
+      if (path?.edgeIds.includes(bridge.edgeId) && path.edgeIds.includes(taper.edgeId)) {
+        crossing=path; break;
       }
     }
-    if(!crossing)errors.push("Missing through route for bridge "+bridge.id);
+    if (!crossing) errors.push("Missing through route for bridge "+bridge.id);
     else recordRoad("bridge_"+bridge.id,crossing);
   }
   if(transport.audit.bridgesEnabled&&isolated.length)errors.push("Unbridged dry components "+isolated.join(","));
@@ -353,10 +302,10 @@ export function planNaturalPrimaryRoads({partition,transport,fort,anchors,gates,
   if(previous?.audit.ok&&(lostGateIds.length||lostBridgeIds.length||lostDockId))
     errors.push("Previously accepted natural transport station changed");
   if(previous?.audit.ok&&exitExpanded!==true)errors.push("Natural primary exit missed expansion");
-  const plan={graph,roads,bridges,dock,gates:gateBindings,exits,plazaNodeId:plaza,citadelNodeId:citadelNode,    primaryExit,
+  const plan={graph,roads,bridges,dock,gates:gateBindings,exits,plazaNodeId:plaza,citadelNodeId:citadelNode,primaryExit,
     audit:{ok:errors.length===0,errors,clearance,gateAudit,isolatedComponents:isolated,rejectedBridgeIds:tried,  
                  lostGateIds,lostBridgeIds,lostDockId,exitExpanded}};  
-    if(!previous&&plan.audit.ok){
+  if(!previous&&plan.audit.ok){
     // Use the first approved gate routes and the shortest safe through
     // route on each far bank. Interior roads and dock access end in town.
     const links=exits.map(exit=>({exit,road:roads.find(r=>r.intentId==="gate_"+exit.gateId+"_exit")}));

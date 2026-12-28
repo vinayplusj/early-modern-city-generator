@@ -17,6 +17,43 @@ function sample(f,s){
     (s-f.arcLengths[i])/(f.arcLengths[i+1]-f.arcLengths[i]));
 }
 
+// Put two Voronoi sites on each bank. Their bisector follows the deck line.
+// Only real shared edges surviving the final partition can carry approaches.
+export function bankSites(world, components, variant) {
+  const byComponent = components.map(() => []);
+  const home = world.spec.centre;
+  for (let index = 1; index < components.length; index++) {
+    const options = [];
+    for (const f of world.features) {
+      if (f.id === "shoreline") continue;
+      for (let station = STEP; station < f.arcLengths.at(-1) - STEP; station += STEP) {
+        const p = sample(f, station);
+        if (distance(home, p) > 580 ||
+            world.junctions.some(j => distance(j.point, p) < 42)) continue;
+        const a = sample(f, station - 2), b = sample(f, station + 2);
+        const dx = (b.x - a.x) / distance(a, b), dy = (b.y - a.y) / distance(a, b);
+        const at = (s, t) => ({ x: p.x + dx*s - dy*t, y: p.y + dy*s + dx*t });
+        for (const side of [1, -1]) {
+          const pairs = [0, index].map(i => {
+            const v = (i ? side : -side) * (f.width / 2 + 15);
+            return [at(-18, v), at(18, v)];
+          });
+          if (!pairs.every((pair, j) => pair.every(q =>
+            containsPolygon([components[j ? index : 0]], q)))) continue;
+          if (pairs[0].some(q => byComponent[0].some(r => distance(r, q) < 42))) continue;
+          options.push({ pairs, cost: Math.abs(distance(p, home) - 195) });
+        }
+      }
+    }
+    options.sort((a,b) => a.cost - b.cost);
+    if (!options.length) throw Error("No paired bank sites for component " + index);
+    const { pairs } = options[(variant * 3) % options.length];
+    byComponent[0].push(...pairs[0]);
+    byComponent[index].push(...pairs[1]);
+  }
+  return byComponent;
+}
+
 // Check the entire open deck against the actual wet polygon, not just its midpoint.
 export function deckIsWet(a,b,wet,wetEdges=segments(rings(wet))){
   const cuts=[0,1];
@@ -43,7 +80,23 @@ export function buildNaturalTransport({mesh,partition,bridgesEnabled=true,hasDoc
   const wet=partition.wetPolygons,dry=partition.dryPolygons,wetEdges=segments(rings(wet));
   const bridgeCandidates=[],dockCandidates=[];
   const centre=world.spec.centre;
+  // A station is eligible only where a shared dry edge ends at the bank.
+  const ends = new Set(base.edges.filter(e => e.kind === "shared")
+    .flatMap(e => [e.a, e.b]));
+  const seen = new Set();
+  for (const e of bankEdges) {
+    if (base.faceComponents[e.faceIds[0]] !== base.homeComponentId) continue;
+    for (const [t, nodeId] of [e.a, e.b].entries()) {
+      if (!ends.has(nodeId) || seen.has(nodeId)) continue;
+      seen.add(nodeId);
+      const p = base.nodes[nodeId];
+      const id = "dock:" + p.x.toFixed(4) + ":" + p.y.toFixed(4);
+      dockCandidates.push({id, score:distance(centre,p),
+        landing:{edgeId:e.id, t, point:{x:p.x,y:p.y}, componentId:base.homeComponentId}});
+    }
+  }
   for(const f of world.features){
+    if(!bridgesEnabled || f.id==="shoreline")continue;
     const clipped=partition.waterChains.find(c=>c.featureId===f.id);
     for(const chain of clipped?.chains??[]){
       const arc=(s,t)=>f.arcLengths[s.segmentIndex]+t*
@@ -63,7 +116,12 @@ export function buildNaturalTransport({mesh,partition,bridgesEnabled=true,hasDoc
           if(!isHit(h))continue;
           const signed=(2*h.t-1)*span;
           if(Math.abs(signed)<EPS||Math.abs(signed)>f.width*.85)continue;
-          hits.push({edgeId:e.id,t:h.u,point:h.p,signed,
+          const t = distance(h.p,base.nodes[e.a]) < 1e-5 ? 0 :
+            distance(h.p,base.nodes[e.b]) < 1e-5 ? 1 : null;
+          const id = t === 0 ? e.a : e.b;
+          if (t == null || !ends.has(id)) continue;
+          const { x, y } = base.nodes[id];
+          hits.push({edgeId:e.id,t,point:{x,y},signed,
             componentId:base.faceComponents[e.faceIds[0]]});
         }
         const landing=side=>{
@@ -78,9 +136,7 @@ export function buildNaturalTransport({mesh,partition,bridgesEnabled=true,hasDoc
         };
         const left=landing(-1),right=landing(1);
         const id=f.id+":"+s,score=distance(centre,p);
-        for(const [side,l] of [[-1,left],[1,right]])if(l?.componentId===base.homeComponentId)
-          dockCandidates.push({id:id+":"+side,featureId:f.id,station:s,landing:l,score});
-        if(f.id==="shoreline"||!left||!right||left.componentId===right.componentId)continue;
+        if(!left||!right||left.componentId===right.componentId)continue;
         const width=distance(left.point,right.point);
         if(width<f.width*.98||width>f.width*1.6||!deckIsWet(left.point,right.point,wet,wetEdges))continue;
         bridgeCandidates.push({id,featureId:f.id,station:s,landings:[left,right],

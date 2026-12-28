@@ -23,6 +23,7 @@ export function prepareNaturalPrimaryRoads({ctx}){
   s.split.naturalPrimaryRoads=planNaturalPrimaryRoads({
     partition:s.naturalPartition,transport:s.naturalTransport,fort,
     anchors:s.anchors,gates:s.fortGeometryWarped.gatesWarped,
+    plazaWardId:s.inner.coreSet.plazaWardId,
     citadelWardId:s.inner.coreSet.citadelWardId,
     primaryGateId:old?.naturalPrimaryRoads?.primaryExit?.gateId ?? s.fortGeometryWarped.primaryGateWarped.idx,
     previous:old?.naturalPrimaryRoads,previousEnvelope:old?.naturalPartition?.envelope

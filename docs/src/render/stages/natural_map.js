@@ -66,22 +66,31 @@ export function renderNaturalMap(ctx,model){
   for(const path of map.fortPassages.wallSegments)trace(ctx,path,false);
   ctx.strokeStyle=model.warp?.wall?.drawComposite?.stroke??"#53636b";
   ctx.lineWidth=model.warp?.wall?.drawComposite?.width??3;ctx.stroke();
-  const graph=map.roads;
-  for(const e of graph.edges)if(e.kind!=="bridge"){
-    const a=graph.nodes[e.a],b=graph.nodes[e.b];
-    if(e.kind==="bankApproach"){
-      // E audited this exact triangle from the dry-side approach to the bank.
-      const L=Math.hypot(b.x-a.x,b.y-a.y),dx=-(b.y-a.y)/L*1.5,dy=(b.x-a.x)/L*1.5;
-      fill(ctx,[{outer:[a,{x:b.x+dx,y:b.y+dy},{x:b.x-dx,y:b.y-dy}],holes:[]}],"#91431f");
-    }else line(ctx,[a,b],"#91431f",3);
+  const graph=map.roadGraph;
+  for (const e of graph.edges) {
+    if (!e.boundary || e.kinds.includes("bankApproach")) continue;
+    line(ctx,[graph.nodes[e.a],graph.nodes[e.b]],"#91431f",3);
+  }
+  // Render each audited taper once, from its bank tip to its full width.
+  for (const e of map.roads.edges) if (e.kind==="bankApproach") {
+    const a=map.roads.nodes[e.a], b=map.roads.nodes[e.b];
+    const L=Math.hypot(b.x-a.x,b.y-a.y),dx=-(b.y-a.y)/L*1.5,dy=(b.x-a.x)/L*1.5;
+    fill(ctx,[{outer:[a,{x:b.x+dx,y:b.y+dy},{x:b.x-dx,y:b.y-dy}],holes:[]}],"#91431f");
   }
   // Exact accepted wet decks. No older bridge symbols or road paths.
   for(const b of map.bridges)line(ctx,b.deck,"#c7955d",b.width);
   drawCitadel(ctx,model);
   drawGatesAndPrimaryGate(ctx,{...model,gates:map.gates,primaryGate:map.primaryGate});
-  const anchors={...model.anchors,docks:map.dock,
-    plaza:graph.nodes[model.split.naturalPrimaryRoads.plazaNodeId]};
+  const anchors={...model.anchors,docks:map.dock};
   drawLandmarksAndCentre(ctx,{...model,anchors,outerBoundary:map.outerBoundary});
   drawWardLandmarks(ctx,{wards:[],anchors});
+  if (anchors.market) {
+    const {x,y}=anchors.market;
+    ctx.beginPath();
+    ctx.moveTo(x,y-5);ctx.lineTo(x+5,y);
+    ctx.lineTo(x,y+5);ctx.lineTo(x-5,y);ctx.closePath();
+    ctx.fillStyle="#892453";ctx.fill();
+    ctx.strokeStyle="#ffffff";ctx.lineWidth=1.4;ctx.stroke();
+  }
   ctx.restore();
 }

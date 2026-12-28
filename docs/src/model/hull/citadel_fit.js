@@ -124,16 +124,16 @@ function buildFittedCitadelPolygon({
 
   // Each pair describes a position along
   // the ward edge and its radial extent.
-
+  // Leave a street beside the ward edge while keeping the area floor.
   const profile = [
-    [0.00, 0.985],
-    [0.34, 0.985],
-    [0.30, 0.898],
-    [0.50, 0.716],
-    [0.70, 0.898],
-    [0.66, 0.985],
+    [0.00, 0.82],
+    [0.34, 0.83],
+    [0.30, 0.75],
+    [0.50, 0.65],
+    [0.70, 0.74],
+    [0.66, 0.81],
   ];
-
+  
   const poly = corners.flatMap((a, i) => {
     const b =
       corners[(i + 1) % corners.length];
@@ -167,7 +167,7 @@ function buildFittedCitadelPolygon({
 
   if (
     polygonAbsArea(poly) <
-      0.76 * polygonAbsArea(w) ||
+      0.55 * polygonAbsArea(w) ||
 
     loopSelfIntersectionCount(poly) ||
 

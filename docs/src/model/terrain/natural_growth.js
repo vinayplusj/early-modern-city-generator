@@ -3,6 +3,8 @@
 import {intersection,polygonArea,polygon} from "../../geom/polygon_ops.js";
 import {areaQuery,distance} from "./natural_clearance.js";
 import {buildGateDistance} from "../roads/natural_gate_distance.js";
+import {auditBoundaryPlan} from "../roads/boundary_audit.js";
+
 const EPS=1e-5;
 const near=(a,b)=>!!a&&!!b&&distance(a,b)<=EPS;
 function sameRing(a,b){
@@ -19,6 +21,7 @@ export function requireNaturalCity(city){
     !r.audit.gateAudit?.ok||r.audit.gateAudit.gateId!==r.primaryExit.gateId||
     !Number.isInteger(r.audit.gateAudit.steps)||r.audit.gateAudit.steps<2)
      throw Error("Invalid natural city: "+(r?.audit?.errors?.join("; ")||"geometry not approved"));
+  auditBoundaryPlan(r,s.naturalMesh,s.naturalTransport.audit.hasDock);
   const primary=r.gates.find(g=>g.gateId===r.primaryExit.gateId);
   if(!primary)throw Error("[natural] Missing committed primary gate");
   const measure=buildGateDistance(s.naturalTransport.base,s.inner.coreSet.citadelWardId,
