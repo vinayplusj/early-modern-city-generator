@@ -15,6 +15,7 @@ import {moveOut,proximity} from "./terrain/corridors.js";
 import { gateFrontage, urbanStreets, streetFacts } from "./wards/ward_frontage.js";
 import { rimWardIds } from "./wards/ward_facts.js";
 import {
+  ruralGeometryFor,
   buildRuralNoiseProfile,
   buildRuralNoisePath
 } from "./roads/rural_geometry.js";
@@ -36,7 +37,8 @@ const segments=path=>path.slice(1).map((b,i)=>[path[i],b]);
 // Try outward headings and progressively reduce curvature
 // when necessary. Validate every segment against the city,
 // water, world extent and existing countryside roads.
-function countryRoads({plan,partition,wet,frame,centre,seed,bridgeOptions}){
+function countryRoads({plan,partition,wet,frame,centre,seed,bridgeOptions,
+  geometry=ruralGeometryFor("broadleaf_forest")}){
   const city=areaQuery(polygon(partition.envelope)),water=areaQuery(wet);
   const extent=areaQuery(polygon(frame)),roads=[],blocked=[];
   const grouped=new Map();
@@ -88,18 +90,15 @@ function continuation(exit, route, key) {
 
   // Generate the profile only once.
   const profile = buildRuralNoiseProfile(
-    noiseRandom
+    noiseRandom, geometry.maxLength, geometry
   );
 
   let accepted = null;
 
   const lengths = [
-    1200,
-    1000,
+    geometry.maxLength,
     800,
-    600,
     400,
-    220,
     100
   ];
 
@@ -159,6 +158,7 @@ function continuation(exit, route, key) {
             direction: v,
             length,
             profile,
+            geometry,
             amplitudeScale:
               variant.amplitudeScale,
             transitionLength:
@@ -344,6 +344,68 @@ export function recolourNaturalMap(map,selection){
   }
     return {...map,biomes:{mode,regions,kinds:[...new Set(regions.map(r=>r.kind))]},
     agriculture:classifyBelt(map.agriculture,kinds,bandPolygons)};
+}
+
+// Use the accepted Broadleaf routes as a stable reference for every switch.
+// Replace the country graph, road exclusions, fields and audit together.
+export function applyRuralBiome(model,selection) {
+  const map=model.activeMap, mode=biomeMode(selection);
+  if (map.ruralStyle && mode===map.biomes.mode) return map;
+  const base=map.ruralBase ?? {
+    countryside:map.countryside, roadGraph:map.roadGraph,
+    agriculture:map.agriculture, audit:map.audit
+  };
+  const fixed={...map,...base,ruralBase:base};
+  const reference=ruralGeometryFor("broadleaf_forest");
+  const geometry=ruralGeometryFor(mode);
+  function finish(changes,settings,warning=null) {
+    return recolourNaturalMap({...fixed,...changes,
+      ruralStyle:{mode,settings,warning}},mode);
+  }
+  if (geometry===reference) return finish({},reference);
+  if (!base.audit.complete) {
+    return finish({},reference,"The incomplete plan keeps its original countryside.");
+  }
+  const plan=model.split.naturalPrimaryRoads, partition=model.split.naturalPartition;
+  const {centre,frame,seed,wetPolygons:wet}=fixed;
+  // Reuse only the selected bridge exits, in their original order.
+  const bridgeOptions=plan.bridgeExits.map(exit=>[{
+    exit,road:plan.roads.find(r=>r.intentId==="bridge_"+exit.bridgeId)
+  }]);
+  try {
+    const {countryside}=countryRoads({plan,partition,wet,frame,centre,seed,bridgeOptions,geometry});
+    const belt=base.agriculture, limit=areaQuery(polygon(belt.envelope));
+    if (countryside.blocked.length ||
+        countryside.roads.some(r=>limit.has(r.points.at(-1),true))) {
+      fail("an exit cannot reach beyond the original fields");
+    }
+    const corridors=unionAll(countryside.roads.flatMap(r=>segments(r.points)
+      .map(([a,b])=>waterCapsule(a,b,r.halfWidth))));
+    const land=difference(intersection(polygon(belt.envelope),polygon(frame)),
+      polygon(partition.envelope));
+    const polygons=difference(difference(land,wet),corridors);
+    const totalArea=polygonArea(polygons);
+    if (totalArea<2*partition.dryArea) fail("insufficient dry agricultural area");
+    const fields={outline:belt.outline,envelope:belt.envelope,depth:belt.depth,
+      corridors,polygons,totalArea};
+    const preferences=broadUses(fields,partition.envelope,centre,seed);
+    const roadGraph=buildActiveRoadGraph(fixed.roads,countryside.roads,
+      fixed.fortPassages.openings,fixed.mesh);
+    const network=auditSelectedRoads(plan,roadGraph,countryside.blocked);
+    // Market, street frontage and bridge links use these original IDs.
+    const urban=g=>g.edges.filter(e=>!e.kinds.includes("country"))
+      .map(e=>[e,g.nodes[e.a],g.nodes[e.b]]);
+    if (JSON.stringify(urban(roadGraph))!==JSON.stringify(urban(base.roadGraph))) {
+      fail("the urban graph changed");
+    }
+    return finish({roadGraph,countryside:{...countryside,short:[]},
+      agriculture:{...fields,preferences},
+      audit:{...base.audit,network,agriculturalRatio:totalArea/partition.dryArea}},geometry);
+  } catch (error) {
+    if (error.constructor!==Error ||
+        !/^\[(naturalMap|activeRoadGraph|polygonOps|ward boundaries)\]/.test(error.message)) throw error;
+    return finish({},reference,"Original countryside roads retained. "+error.message);
+  }
 }
 
 // Only draw selected routes, not every possible graph edge. Keep the
