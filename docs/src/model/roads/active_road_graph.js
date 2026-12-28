@@ -5,12 +5,14 @@
 import {segmentIntersection} from "../../geom/intersections.js";
 import {pointSegmentDistance} from "../../geom/poly.js";
 import {distance} from "../terrain/natural_clearance.js";
+import {traceBoundaryPieces} from "./boundary_audit.js";
+
 const EPS=1e-6;
 const fail=m=>{throw Error("[activeRoadGraph] "+m);};
 const parameter=(p,s)=>((p.x-s.a.x)*(s.b.x-s.a.x)+(p.y-s.a.y)*(s.b.y-s.a.y))/(s.L*s.L);
 const overlap=(a,b)=>a.x0<=b.x1+EPS&&b.x0<=a.x1+EPS&&a.y0<=b.y1+EPS&&b.y0<=a.y1+EPS;
 
-export function buildActiveRoadGraph(roads,country,openings=[]){
+export function buildActiveRoadGraph(roads,country,openings,mesh){
   const input=[];
   function segment(a,b,source,kind){
     const L=distance(a,b);if(L<EPS)return;
@@ -84,8 +86,7 @@ export function buildActiveRoadGraph(roads,country,openings=[]){
     id:r.id,exitNodeId:r.exitNodeId,gateIds:r.gateIds,bridgeIds:r.bridgeIds,
     segmentCount:r.points.length-1,end:r.points.at(-1)
   }));
-  return {nodes,edges,adj,sourcePieces,gateNodes,countryLinks,audit:{ok:true}};
-}
+  return traceBoundaryPieces({nodes,edges,adj,sourcePieces,gateNodes,countryLinks},roads,mesh);}
 
 // Confirm that the actual, split roads still carry every planned crossing.
 // A deck drawn as a dead end cannot pass this check.
