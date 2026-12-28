@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Early Modern Fantasy City Generator (Milestone 6.1)</title>
+  <title>Early Modern Fantasy City Generator (Milestone 6.3)</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -83,6 +83,25 @@
       .inputs > label { gap: 2px; }
       button, select, input[type=number] { height: 30px; }
     }
+    .purposes {
+      display: grid; align-items: end; gap: 8px 12px;
+      grid-template-columns: repeat(2, minmax(0, 208px)) minmax(200px, 1fr);
+      margin: 8px auto 0; max-width: 1040px;
+    }
+    .purposes label { display: grid; gap: 3px; }
+    .purposes output { color: #fff; align-self: center; }
+    #marketStatus::before {
+      content: ""; display: inline-block; width: 9px; height: 9px; margin: 0 7px 0 3px;
+      background: #892453; border: 1px solid white; transform: rotate(45deg);
+    }
+    #marketStatus[data-empty]::before { display: none; }
+    .purposes details { grid-column: 1 / -1; color: #fff4cf; font-size: 13px; }
+    .purposes summary { cursor: pointer; width: fit-content; }
+    #demandShares { display: flex; flex-wrap: wrap; gap: 5px 20px; padding: 6px 0; }
+    @media (max-width: 760px) {
+      .purposes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .purposes output { grid-column: 1 / -1; font-size: 12px; }
+    }
   </style>
   <link rel="icon" href="./favicon.ico">
 </head>
@@ -131,6 +150,15 @@
         <label><input id="dock" type="checkbox" disabled /> Dock</label>
       </div>
       <button id="regen" type="button">Regenerate</button>
+    </div>
+    <div class="purposes">
+      <label>Primary purpose<select id="primaryPurpose"></select></label>
+      <label>Secondary purpose<select id="secondaryPurpose"></select></label>
+      <output id="marketStatus" aria-live="polite" data-empty></output>
+      <details>
+        <summary>Target demand by urban use</summary>
+        <div id="demandShares"></div>
+      </details>
     </div>
     <output id="bridgeStatus" aria-live="polite"></output>
   </header>
