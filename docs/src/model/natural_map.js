@@ -14,6 +14,10 @@ import {bridgeExitChoices,naturalRouteAlternatives,replaceNaturalRoutes} from ".
 import {moveOut,proximity} from "./terrain/corridors.js";
 import { gateFrontage, urbanStreets, streetFacts } from "./wards/ward_frontage.js";
 import { rimWardIds } from "./wards/ward_facts.js";
+import {
+  buildRuralNoiseProfile,
+  buildRuralNoisePath
+} from "./roads/rural_geometry.js";
 
 const fail=m=>{throw Error("[naturalMap] "+m);};
 const EPS=1e-6, RURAL_HALF=1.5;
@@ -25,14 +29,13 @@ const rect=(c,r)=>[{x:c.x-r,y:c.y-r},{x:c.x+r,y:c.y-r},
   {x:c.x+r,y:c.y+r},{x:c.x-r,y:c.y+r}];
 const segments=path=>path.slice(1).map((b,i)=>[path[i],b]);
 
-function cubic(a,b,c,d,t){
-  return mix(mix(mix(a,b,t),mix(b,c,t),t),mix(mix(b,c,t),mix(c,d,t),t),t);
-}
-
-// Continue the actual route. Check every segment against the stretched
-// city boundary because the road can enter it again beyond a bend.
-// The first Bezier handle has the incoming route tangent. Try outward
-// headings in deterministic order; do not force a crossing of water.
+// Continue the actual route beyond the city envelope.
+// Generate organic meanders using deterministic smoothed
+// value noise while preserving the incoming road tangent.
+//
+// Try outward headings and progressively reduce curvature
+// when necessary. Validate every segment against the city,
+// water, world extent and existing countryside roads.
 function countryRoads({plan,partition,wet,frame,centre,seed,bridgeOptions}){
   const city=areaQuery(polygon(partition.envelope)),water=areaQuery(wet);
   const extent=areaQuery(polygon(frame)),roads=[],blocked=[];
@@ -46,48 +49,217 @@ function countryRoads({plan,partition,wet,frame,centre,seed,bridgeOptions}){
     }
     return road;
   }
-  function continuation(exit,route,key){
-    const start=exit.point,tangent=route&&unit(route.polyline.at(-2),start),radial=unit(centre,start);
-    if(!tangent||!radial)fail("missing exterior road tangent");
-    const shared=grouped.get(exit.nodeId);
-    if (shared) {
-      return distance(shared.initialTangent,tangent)<EPS ? shared : null;
-    }
-    const random=rngFork(seed,"naturalCountry:"+key);
-    const sign=random()<.5?-1:1,bend=15+random()*28;
-    let accepted=null;
-    // Keep the total reach long enough to leave the agricultural belt.
-    // Try shorter dry alternatives only after all long headings fail.
-    const angles=[0,.15,-.15,.3,-.3,.45,-.45,.65,-.65,.9,-.9,1.15,-1.15,1.4,-1.4,1.65,-1.65];
-    for(const length of [1200,1000,800,600,400,220,100]){
-      for(const handle of [70,28,12])for(const base of [angle(tangent),angle(radial)])for(const offset of angles){
-        if(accepted)break;
-        const v=at(base+offset*sign),n={x:-v.y,y:v.x};
-        if(v.x*radial.x+v.y*radial.y<-.12)continue;
-        const end=add(add(start,v,length),n,sign*bend);
-        const b=add(start,tangent,Math.min(handle,length*.19));
-        const c=add(add(end,v,-length*.32),n,-sign*bend*.75);
-        const N=Math.max(16,Math.ceil(length/14));
-        const path=Array.from({length:N+1},(_,i)=>i===0?start:cubic(start,b,c,end,i/N));
-        // Preserve the final urban direction exactly on the first rural sample.
-        path.splice(1,0,add(start,tangent,Math.min(2,distance(start,path[1])/2)));
-        if(distance(path.at(-1),centre)<distance(start,centre)+length*.2)continue;
-        const safe=segments(path).every(([a,b],i)=>
-          extent.inside(a,b)&&city.outside(a,b,0,i===0)&&
-          water.outside(a,b,RURAL_HALF)&&
-          roads.every(r=>segments(r.points).every(([c,d])=>{
-            const h=segmentIntersection(a,b,c,d);
-            if(h.type==="proper"||h.type==="touch")return false;
-            return Math.min(pointSegmentDistance(a,c,d),pointSegmentDistance(b,c,d),
-              pointSegmentDistance(c,a,b),pointSegmentDistance(d,a,b))>=RURAL_HALF*2;
-          })));
-        if(safe)accepted={id:roads.length,exitNodeId:exit.nodeId,gateIds:[],bridgeIds:[],
-          points:path,halfWidth:RURAL_HALF,initialTangent:tangent};
-      }
-      if(accepted)break;
-    }
-    return accepted;
+function continuation(exit, route, key) {
+  const start = exit.point;
+
+  const tangent =
+    route && unit(route.polyline.at(-2), start);
+
+  const radial = unit(centre, start);
+
+  if (!tangent || !radial) {
+    fail("missing exterior road tangent");
   }
+
+  // Preserve shared exit handling.
+  const shared = grouped.get(exit.nodeId);
+
+  if (shared) {
+    return distance(
+      shared.initialTangent,
+      tangent
+    ) < EPS ? shared : null;
+  }
+
+  // Preserve deterministic heading selection.
+  const random = rngFork(
+    seed,
+    "naturalCountry:" + key
+  );
+
+  const sign = random() < 0.5 ? -1 : 1;
+
+  // Use a separate deterministic random stream
+  // for the noise profile.
+  const noiseRandom = rngFork(
+    seed,
+    "naturalCountryNoise:" + key
+  );
+
+  // Generate the profile only once.
+  const profile = buildRuralNoiseProfile(
+    noiseRandom
+  );
+
+  let accepted = null;
+
+  const lengths = [
+    1200,
+    1000,
+    800,
+    600,
+    400,
+    220,
+    100
+  ];
+
+  const angles = [
+    0,
+    .15, -.15,
+    .3, -.3,
+    .45, -.45,
+    .65, -.65,
+    .9, -.9,
+    1.15, -1.15,
+    1.4, -1.4,
+    1.65, -1.65
+  ];
+
+  // Try organic roads first.
+  // Reduce curvature before reducing road length.
+  const variants = [
+    {
+      amplitudeScale: 1,
+      transitionLength: 80
+    },
+    {
+      amplitudeScale: 0.5,
+      transitionLength: 50
+    },
+    {
+      amplitudeScale: 0,
+      transitionLength: 28
+    }
+  ];
+
+  for (const length of lengths) {
+    for (const variant of variants) {
+      for (
+        const base of [
+          angle(tangent),
+          angle(radial)
+        ]
+      ) {
+        for (const offset of angles) {
+          const v = at(base + offset * sign);
+
+          // Reject strongly inward-facing headings.
+          if (
+            v.x * radial.x +
+            v.y * radial.y < -.12
+          ) {
+            continue;
+          }
+
+          // Generate the countryside road using
+          // smoothed value noise.
+          const path = buildRuralNoisePath({
+            start,
+            tangent,
+            direction: v,
+            length,
+            profile,
+            amplitudeScale:
+              variant.amplitudeScale,
+            transitionLength:
+              variant.transitionLength
+          });
+
+          // Preserve the exact final urban direction
+          // on the first countryside segment.
+          path.splice(
+            1,
+            0,
+            add(
+              start,
+              tangent,
+              Math.min(
+                2,
+                distance(start, path[1]) / 2
+              )
+            )
+          );
+
+          // Require sufficient outward progress.
+          if (
+            distance(path.at(-1), centre) <
+            distance(start, centre) + length * .2
+          ) {
+            continue;
+          }
+
+          // Preserve all existing geographical checks.
+          const safe = segments(path).every(
+            ([a, b], i) =>
+              extent.inside(a, b) &&
+
+              city.outside(
+                a,
+                b,
+                0,
+                i === 0
+              ) &&
+
+              water.outside(
+                a,
+                b,
+                RURAL_HALF
+              ) &&
+
+              roads.every(r =>
+                segments(r.points).every(
+                  ([c, d]) => {
+                    const h =
+                      segmentIntersection(
+                        a, b, c, d
+                      );
+
+                    if (
+                      h.type === "proper" ||
+                      h.type === "touch"
+                    ) {
+                      return false;
+                    }
+
+                    return Math.min(
+                      pointSegmentDistance(a,c,d),
+                      pointSegmentDistance(b,c,d),
+                      pointSegmentDistance(c,a,b),
+                      pointSegmentDistance(d,a,b)
+                    ) >= RURAL_HALF * 2;
+                  }
+                )
+              )
+          );
+
+          if (!safe) {
+            continue;
+          }
+
+          accepted = {
+            id: roads.length,
+            exitNodeId: exit.nodeId,
+            gateIds: [],
+            bridgeIds: [],
+            points: path,
+            halfWidth: RURAL_HALF,
+            initialTangent: tangent
+          };
+
+          break;
+        }
+
+        if (accepted) break;
+      }
+
+      if (accepted) break;
+    }
+
+    if (accepted) break;
+  }
+
+  return accepted;
+}
   for(const exit of exits){
     const route=plan.roads.find(r=>r.intentId==="gate_"+exit.gateId+"_exit");
     const road=continuation(exit,route,exit.gateId);
