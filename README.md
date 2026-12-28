@@ -7,23 +7,11 @@ Procedural generator with deterministic geometry, fortifications, ward generatio
 Future Plans by Milestone Number
 ---
 
-### 5 Primary roads (intent + route on mesh)
-
-* Define required connections: gate↔plaza, plaza↔citadel, plaza↔docks (if present)
-* Route on `CityMesh`: Use a cost model (water, ditch/glacis, citadel avoidance, slope later)
-* Output roads as mesh-referenced paths (edge lists + polyline) for stability
-* Add choice for water location to be Mouth of a river and Confluence of Rivers
-* Bridge generation. River edges remain outside the fortress curtain walls
-* Create Agricultural lands and Biomes beyond the Outer Boundary
-* Primary roads extend as splines through Agricultural lands and Biomes
-
----
-
 ### 6 Ward partition and extramural classification
 
 * Introduce City commercial profile as a generation parameter. Provide user Choice of Primary and secondary purpose of City
 * * Military headquarters, Government, Manufacture, Education, Religion, Inland trade, Maritime trade, Perishable trade, Non perishable trade, Finance, Mixed
-* Classify wards (intra-mural vs extra-mural, water-adjacent, market-adjacent)
+* Classify wards (intra-mural vs extra-mural, water-adjacent, market-adjacent etc.)
 * Allocate, Classify and style ward as per demand for different urban functions
 * * Commercial, Wealthy residential, Ordinary residential, Poor residential, Crafts and workshops, Industrial, Educational, Religious, Administrative, Military, Market etc
 * If River mouth vertex has >150 degree angle opposite to the river ray, the 2 wards next to confluence vertex become a Delta with Farmlands
