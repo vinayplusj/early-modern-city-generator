@@ -14,7 +14,7 @@ Future Plans by Milestone Number
 * Classify wards (intra-mural vs extra-mural, water-adjacent, market-adjacent etc.)
 * Allocate, Classify and style ward as per demand for different urban functions
 * * Commercial, Wealthy residential, Ordinary residential, Poor residential, Crafts and workshops, Industrial, Educational, Religious, Administrative, Military, Market etc
-* If River mouth vertex has >150 degree angle opposite to the river ray, the 2 wards next to confluence vertex become a Delta with Farmlands
+* If River mouth vertex has >180 degree angle opposite to the river ray, the 2 wards next to confluence vertex become a Delta with Farmlands
 * * If any angle of River mouth vertex with the river ray is less than 30 degrees, the respective ward becomes a beach
 * Add choices for coast relationship: Bay, Lagoon, Island and Tied Island
 * Explicitly enforce “new town = adjacent wards not on Outer Boundary of city”
