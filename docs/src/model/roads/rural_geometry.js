@@ -15,6 +15,28 @@ export const RURAL_GEOMETRY = Object.freeze({
 });
 
 
+// Model units. The last argument is a minimum number of intervals.
+function preset(minBendSpacing,maxBendSpacing,minAmplitude,maxAmplitude,
+                sampleSpacing,minSamples) {
+  return Object.freeze({minBendSpacing,maxBendSpacing,minAmplitude,maxAmplitude,
+    sampleSpacing,minSamples,maxLength:RURAL_GEOMETRY.maxLength});
+}
+
+const PRESETS = Object.freeze({
+  broadleaf_forest: RURAL_GEOMETRY,
+  coniferous_forest: preset(105,390,18,44,16,12),
+  grassland:         preset(200,600, 7,22,25, 8),
+  wetland:           preset( 90,310,20,46,12,14),
+  mountain:          preset( 80,260,22,50,10,16),
+  desert:            preset(230,680, 5,18,28, 8),
+  tundra:            preset(170,540, 9,26,22, 9)
+});
+
+// Automatic regions and unknown keys use the original geometry.
+export function ruralGeometryFor(mode) {
+  return Object.hasOwn(PRESETS,mode) ? PRESETS[mode] : RURAL_GEOMETRY;
+}
+
 // Cubic smoothstep interpolation.
 function smoothstep(t) {
   return t * t * (3 - 2 * t);
@@ -27,7 +49,8 @@ function smoothstep(t) {
 // generating new random values for every candidate.
 export function buildRuralNoiseProfile(
   random,
-  maxLength = RURAL_GEOMETRY.maxLength
+  maxLength = RURAL_GEOMETRY.maxLength,
+  geometry = RURAL_GEOMETRY
 ) {
   const knots = [{ s: 0, offset: 0 }];
 
@@ -36,17 +59,17 @@ export function buildRuralNoiseProfile(
 
   while (s < maxLength) {
     const spacing =
-      RURAL_GEOMETRY.minBendSpacing +
+      geometry.minBendSpacing +
       random() * (
-        RURAL_GEOMETRY.maxBendSpacing -
-        RURAL_GEOMETRY.minBendSpacing
+        geometry.maxBendSpacing -
+        geometry.minBendSpacing
       );
 
     const amplitude =
-      RURAL_GEOMETRY.minAmplitude +
+      geometry.minAmplitude +
       random() * (
-        RURAL_GEOMETRY.maxAmplitude -
-        RURAL_GEOMETRY.minAmplitude
+        geometry.maxAmplitude -
+        geometry.minAmplitude
       );
 
     s += spacing;
@@ -81,7 +104,8 @@ export function buildRuralNoisePath({
   length,
   profile,
   amplitudeScale = 1,
-  transitionLength = 80
+  transitionLength = 80,
+  geometry = RURAL_GEOMETRY
 }) {
   const normal = {
     x: -direction.y,
@@ -94,9 +118,9 @@ export function buildRuralNoisePath({
   );
 
   const N = Math.max(
-    RURAL_GEOMETRY.minSamples,
+    geometry.minSamples,
     Math.ceil(
-      length / RURAL_GEOMETRY.sampleSpacing
+      length / geometry.sampleSpacing
     )
   );
 
