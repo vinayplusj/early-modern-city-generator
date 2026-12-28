@@ -4,6 +4,7 @@ import { naturalFields } from "./fields/natural_fields.js";
 import { runNaturalPipeline } from "./pipeline/natural_pipeline.js";
 import { buildNaturalMap, recolourNaturalMap } from "./natural_map.js";
 import { requireNaturalCity, auditNaturalGrowth } from "./terrain/natural_growth.js";
+import { withWardFacts } from "./wards/ward_facts.js";
 
 // Canonical generation space.
 //
@@ -88,6 +89,13 @@ function publish(city, seed, compact, biome) {
 }
 
 export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site = {}) {
+  const chosen = selectNaturalCity(
+    seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site
+  );
+  return withWardFacts(chosen);
+}
+
+function selectNaturalCity(seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site = {}) {
   if (site?.outerWardBudget != null &&
       (!Number.isInteger(site.outerWardBudget) || site.outerWardBudget < 4)) {
     throw new RangeError("outerWardBudget must be an integer of at least four");
