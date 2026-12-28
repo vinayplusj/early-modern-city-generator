@@ -167,7 +167,7 @@ function buildFittedCitadelPolygon({
 
   if (
     polygonAbsArea(poly) <
-      0.76 * polygonAbsArea(w) ||
+      0.55 * polygonAbsArea(w) ||
 
     loopSelfIntersectionCount(poly) ||
 
