@@ -1,19 +1,13 @@
-import {auditBoundaryPlan} from "./roads/boundary_audit.js";
 // Milestone 5.15F: active, model-space geography from the audited natural branch.
-import {polygon,polygonArea,difference,intersection,unionAll} from "../geom/polygon_ops.js";
 import {segmentIntersection} from "../geom/intersections.js";
+import {polygon,polygonArea,containsPolygon,difference,intersection,unionAll} from "../geom/polygon_ops.js";
 import {pointSegmentDistance} from "../geom/poly.js";
-import {areaQuery,distance,mix} from "./terrain/natural_clearance.js";
-import {buildWetMask,waterCapsule} from "./terrain/wet_mask.js";
 import {beltOutline} from "./agriculture/belt.js";
 import {smoothBelt,broadUses,classifyBelt} from "./agriculture/broad_fields.js";
-import {biomeMode} from "./biomes/regions.js";
-import {rngFork} from "./rng/rng_fork.js";
+import {biomeMode,biomeSelection,sameBiomes} from "./biomes/regions.js";
 import {buildActiveRoadGraph,auditSelectedRoads} from "./roads/active_road_graph.js";
+import {auditBoundaryPlan} from "./roads/boundary_audit.js";
 import {bridgeExitChoices,naturalRouteAlternatives,replaceNaturalRoutes} from "./roads/natural_route_alternatives.js";
-import {moveOut,proximity} from "./terrain/corridors.js";
-import { gateFrontage, urbanStreets, streetFacts } from "./wards/ward_frontage.js";
-import { rimWardIds } from "./wards/ward_facts.js";
 import {
   ruralGeometryFor,
   buildRuralNoiseProfile,
@@ -21,8 +15,14 @@ import {
   sampleRuralOffsets,
   buildRuralNoisePath
 } from "./roads/rural_geometry.js";
-import {bankPairs,chooseBankTown} from "./wards/river_town.js";
+import {rngFork} from "./rng/rng_fork.js";
 import {auditCoast} from "./terrain/coast_audit.js";
+import {moveOut,proximity} from "./terrain/corridors.js";
+import {areaQuery,distance,mix} from "./terrain/natural_clearance.js";
+import { gateFrontage, urbanStreets, streetFacts } from "./wards/ward_frontage.js";
+import {buildWetMask,waterCapsule} from "./terrain/wet_mask.js";
+import { rimWardIds } from "./wards/ward_facts.js";
+import {bankPairs,chooseBankTown} from "./wards/river_town.js";
 
 const fail=m=>{throw Error("[naturalMap] "+m);};
 const EPS=1e-6, RURAL_HALF=1.5;
@@ -42,7 +42,7 @@ const segments=path=>path.slice(1).map((b,i)=>[path[i],b]);
 // when necessary. Validate every segment against the city,
 // water, world extent and existing countryside roads.
 function countryRoads({plan,partition,wet,frame,centre,seed,bridgeOptions,
-  geometry=ruralGeometryFor("broadleaf_forest")}){
+  geometryAt=()=>ruralGeometryFor("broadleaf_forest")}){
   const city=areaQuery(polygon(partition.envelope)),water=areaQuery(wet);
   const extent=areaQuery(polygon(frame)),roads=[],blocked=[];
   const grouped=new Map();
@@ -57,6 +57,7 @@ function countryRoads({plan,partition,wet,frame,centre,seed,bridgeOptions,
   }
   function continuation(exit, route, key) {
     const start = exit.point;
+    const geometry=geometryAt(start);
     const tangent = route && unit(route.polyline.at(-2), start);
     const radial = unit(centre, start);
     if (!tangent || !radial) fail("missing exterior road tangent");
@@ -157,14 +158,14 @@ function countryRoads({plan,partition,wet,frame,centre,seed,bridgeOptions,
 }
 
 // These strips determine the background biomes only.
-function strips(frame,centre,seed,count){
+function strips(frame,centre,seed,count,spread){
   const R=distance(frame[0],frame[1])/2,rng=rngFork(seed,"naturalMap:bands");
   const phase=rng()*Math.PI*2,L=R*2.5;
   // A rotated coordinate frame avoids the same orientation for every seed.
   const u=at(rng()*Math.PI*2),v={x:-u.y,y:u.x};
   const world=(x,y)=>add(add(centre,u,x),v,y);
   const boundaries=Array.from({length:count+1},(_,i)=>{
-    const x=i===0?-L:i===count?L:(i/count-.5)*R*1.3;
+    const x=i===0?-L:i===count?L:(i/count-.5)*R*spread;
     return Array.from({length:65},(_,j)=>{
       const y=-L+j*2*L/64;
       return world(x+(i===0||i===count?0:16*Math.sin(y/310+phase+i*.4)),y);
@@ -198,23 +199,40 @@ function agriculture(partition,wet,roads,centre,frame,seed){
   fail("insufficient dry agricultural area");
 }
 
-// Recolour only: preserve all water, ward, road, and agricultural footprints.
-// Automatic mode uses three broad compatible biome regions; a selected
-// biome is uniform. The agricultural uses follow their actual biome.
-export function recolourNaturalMap(map,selection){
-  const mode=biomeMode(selection),random=rngFork(map.seed,"naturalMap:biomes");
+// A fixed landscape needs at most four layouts. Reordering colours reuses
+// the same cuts. The two custom layouts put the joins near the city.
+const layouts=new WeakMap();
+function layoutFor(map,selection) {
+  const mode=biomeMode(selection);
   const palettes=[["broadleaf_forest","grassland","coniferous_forest"],
     ["grassland","broadleaf_forest","mountain"],["coniferous_forest","grassland","mountain"],
     ["desert","grassland","mountain"],["tundra","mountain","coniferous_forest"]];
-  const kinds=mode==="auto"?palettes[Math.floor(random()*palettes.length)]:[mode,mode,mode];
-  const bandPolygons=strips(map.frame,map.centre,map.seed,3);
-  const regions=[];
-  for(const [i,kind] of kinds.entries()){
-    const poly=intersection(map.dryLandscape,bandPolygons[i]);
-    if(polygonArea(poly)>EPS)regions.push({kind,polygons:poly});
+  const random=rngFork(map.seed,"naturalMap:biomes");
+  const kinds=mode==="auto" ? palettes[Math.floor(random()*palettes.length)] :
+    mode==="custom" ? selection : [mode];
+  const key=mode==="auto" ? "auto" : kinds.length;
+  let cache=layouts.get(map.dryLandscape);
+  if (!cache) { cache=new Map(); layouts.set(map.dryLandscape,cache); }
+  if (!cache.has(key)) {
+    const masks=kinds.length===1 ? [] :
+      strips(map.frame,map.centre,map.seed,kinds.length,mode==="custom" ? .34 : 1.3);
+    const parts=masks.length ? masks.map(m=>intersection(map.dryLandscape,m)) :
+      [map.dryLandscape];
+    const areas=parts.map(polygonArea),dry=polygonArea(map.dryLandscape);
+    if (Math.abs(areas.reduce((a,b)=>a+b,0)-dry)>Math.max(.02,dry*1e-7) ||
+        (mode==="custom" && areas.some(a=>a<=EPS))) fail("invalid biome coverage");
+    cache.set(key,{masks,parts,areas});
   }
-    return {...map,biomes:{mode,regions,kinds:[...new Set(regions.map(r=>r.kind))]},
-    agriculture:classifyBelt(map.agriculture,kinds,bandPolygons)};
+  return {mode,kinds,...cache.get(key)};
+}
+
+export function recolourNaturalMap(map,value) {
+  const selection=biomeSelection(value);
+  const {mode,kinds,masks,parts,areas}=layoutFor(map,selection);
+  const regions=kinds.flatMap((kind,i)=>areas[i]>EPS ?
+    [{kind,polygons:parts[i],area:areas[i]}] : []);
+  return {...map,biomes:{mode,selection,regions,kinds:regions.map(r=>r.kind)},
+    agriculture:classifyBelt(map.agriculture,kinds,masks)};
 }
 
 // Keep at most two alternate sets per approved geometry. Never cache a
@@ -228,33 +246,55 @@ function ruralLayers(map) {
 // Use the accepted Broadleaf routes as a stable reference for every switch.
 // Replace the country graph, road exclusions, fields and audit together.
 export function applyRuralBiome(model,selection) {
-  const map=model.activeMap, mode=biomeMode(selection);
-  if (map.ruralStyle && mode===map.biomes.mode) return map;
+  const map=model.activeMap, chosen=biomeSelection(selection);
+  if (map.ruralStyle && sameBiomes(chosen,map.biomes.selection)) return map;
+  const {mode,kinds,masks}=layoutFor(map,chosen);
+  const key=JSON.stringify(chosen);
   const base=map.ruralBase ?? {
     countryside:map.countryside, roadGraph:map.roadGraph,
     agriculture:map.agriculture, audit:map.audit, biomes:map.biomes
   };
   const fixed={...map,...base,ruralBase:base};
   const reference=ruralGeometryFor("broadleaf_forest");
-  const geometry=ruralGeometryFor(mode);
-  function finish(changes,settings,warning=null) {
-    return recolourNaturalMap({...fixed,...changes,
-      ruralStyle:{mode,settings,warning}},mode);
+  // Use the biome at the exit for the entire curve. The earlier band
+  // wins a tie. Automatic retains its original road preset.
+  function kindAt(point) {
+    if (mode!=="custom") return mode;
+    const i=masks.findIndex(m=>containsPolygon(m,point,{boundary:true}));
+    if (i<0) fail("road exit outside biome bands");
+    return kinds[i];
+  }
+  const geometryAt=p=>ruralGeometryFor(kindAt(p));
+  function finish(changes,warning=null) {
+    const next={...fixed,...changes};
+    const settings=mode==="custom" && !warning ? null :
+      warning ? reference : ruralGeometryFor(mode);
+    const presets=next.countryside.roads.map(r=>({
+      roadId:r.id,kind:warning || mode==="auto" ? "broadleaf_forest" : kindAt(r.points[0])
+    }));
+    return recolourNaturalMap({...next,ruralStyle:{mode,settings,presets,warning}},chosen);
   }
   if (mode==="broadleaf_forest" && base.biomes.mode===mode) {
-    return {...fixed,ruralStyle:{mode,settings:reference,warning:null}};
+    return {...fixed,ruralStyle:{mode,settings:reference,warning:null,
+      presets:base.countryside.roads.map(r=>({roadId:r.id,kind:mode}))}};
   }
   const cache=alternateBiomes.get(base) ?? new Map();
-  if (cache.has(mode)) return {...fixed,...cache.get(mode)};
+  if (cache.has(key)) return {...fixed,...cache.get(key)};
   function remember(next) {
     if (cache.size>=2) cache.delete(cache.keys().next().value);
-    cache.set(mode,ruralLayers(next));
+    cache.set(key,ruralLayers(next));
     alternateBiomes.set(base,cache);
     return next;
   }
-  if (geometry===reference) return remember(finish({},reference));
+  if (mode==="auto") return remember(finish({}));
   if (!base.audit.complete) {
-    return finish({},reference,"The incomplete plan keeps its original countryside.");
+    return remember(finish({},"The incomplete plan keeps its original countryside."));
+  }
+  // A different band can change farm uses without moving any road.
+  // Reuse only a complete layout whose actual exit presets still match.
+  if (mode==="custom" && map.ruralStyle && !map.ruralStyle.warning &&
+      map.countryside.roads.every(r=>kindAt(r.points[0])===map.ruralStyle.presets[r.id]?.kind)) {
+    return remember(finish(ruralLayers(map)));
   }
   const plan=model.split.naturalPrimaryRoads, partition=model.split.naturalPartition;
   const {centre,frame,seed,wetPolygons:wet}=fixed;
@@ -263,21 +303,14 @@ export function applyRuralBiome(model,selection) {
     exit,road:plan.roads.find(r=>r.intentId==="bridge_"+exit.bridgeId)
   }]);
   try {
-    const {countryside}=countryRoads({plan,partition,wet,frame,centre,seed,bridgeOptions,geometry});
-    const belt=base.agriculture, limit=areaQuery(polygon(belt.envelope));
-    if (countryside.blocked.length ||
-        countryside.roads.some(r=>limit.has(r.points.at(-1),true))) {
-      fail("an exit cannot reach beyond the original fields");
+    const {countryside}=countryRoads({plan,partition,wet,frame,centre,seed,bridgeOptions,geometryAt});
+    if (countryside.blocked.length) fail("blocked countryside exit");
+    // Refit the belt to the changed paths and reserve their actual widths.
+    const fields=agriculture(partition,wet,countryside.roads,centre,frame,seed);
+    const limit=areaQuery(polygon(fields.envelope));
+    if (countryside.roads.some(r=>limit.has(r.points.at(-1),true))) {
+      fail("an exit cannot reach beyond the new fields");
     }
-    const corridors=unionAll(countryside.roads.flatMap(r=>segments(r.points)
-      .map(([a,b])=>waterCapsule(a,b,r.halfWidth))));
-    const land=difference(intersection(polygon(belt.envelope),polygon(frame)),
-      polygon(partition.envelope));
-    const polygons=difference(difference(land,wet),corridors);
-    const totalArea=polygonArea(polygons);
-    if (totalArea<2*partition.dryArea) fail("insufficient dry agricultural area");
-    const fields={outline:belt.outline,envelope:belt.envelope,depth:belt.depth,
-      corridors,polygons,totalArea};
     const preferences=broadUses(fields,partition.envelope,centre,seed);
     const roadGraph=buildActiveRoadGraph(fixed.roads,countryside.roads,
       fixed.fortPassages.openings,fixed.mesh);
@@ -290,11 +323,11 @@ export function applyRuralBiome(model,selection) {
     }
     return remember(finish({roadGraph,countryside:{...countryside,short:[]},
       agriculture:{...fields,preferences},
-      audit:{...base.audit,network,agriculturalRatio:totalArea/partition.dryArea}},geometry));
+      audit:{...base.audit,network,agriculturalRatio:fields.totalArea/partition.dryArea}}));
   } catch (error) {
     if (error.constructor!==Error ||
         !/^\[(naturalMap|activeRoadGraph|polygonOps|ward boundaries)\]/.test(error.message)) throw error;
-    return finish({},reference,"Original countryside roads retained. "+error.message);
+    return remember(finish({},"Original countryside roads retained. "+error.message));
   }
 }
 
@@ -519,7 +552,21 @@ export function buildNaturalMap(city,selection,requireComplete=false){
     const newTown=classifyNewTown(population,roads,roadGraph);
     return {approved,roads,countryside,fields,short,roadGraph,newTown};
   }
-  let result=evaluate(plan);
+  // Without bridges, countryside routing cannot change the urban plan.
+  // Skip fields for a rejected New Town. The repair loop still tries
+  // the exact same alternatives and fully audits each possible winner.
+  function initialResult() {
+    if (requireComplete && !plan.bridges.length) {
+      const roads=selectedRoads(plan);
+      const urban=buildActiveRoadGraph(roads,[],fortPassages.openings,mesh);
+      const newTown=classifyNewTown(population,roads,urban);
+      if (newTown.status!=="classified") {
+        return {approved:plan,newTown,countryside:{blocked:[]},short:[]};
+      }
+    }
+    return evaluate(plan);
+  }
+  let result=initialResult();
   plan=result.approved;
   const repair={attempted:false,examined:0,accepted:false,changedGateIds:[],initialStatus:result.newTown.status,
     rejected:{frontage:0,country:0,geometry:0}};
@@ -561,13 +608,13 @@ export function buildNaturalMap(city,selection,requireComplete=false){
     }
   }
   const {roads,countryside,fields,short,roadGraph,newTown}=result;
-  const network=auditSelectedRoads(plan,roadGraph,countryside.blocked);
   // The search will reject an incomplete full layout. Avoid drawing
   // agricultural regions and biome strips for a rejected candidate.
   if (requireComplete && newTown.status!=="classified") throw Error("No valid New Town group");
   if (requireComplete && (countryside.blocked.length || short.length)) {
     throw Error("Incomplete countryside at gates "+[...countryside.blocked,...short]);
   }
+  const network=auditSelectedRoads(plan,roadGraph,countryside.blocked);
   const preferences=broadUses(fields,partition.envelope,centre,city.seed);
   const wards=[
     ...split.inner.wards.wardsWithRoles.map(w=>({id:"inner:"+w.id,wardId:w.id,kind:"inner",role:w.role,
