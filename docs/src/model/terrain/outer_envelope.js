@@ -4,6 +4,7 @@ import {polygon} from "../../geom/polygon_ops.js";
 import {areaQuery} from "./natural_clearance.js";
 import {loopSelfIntersectionCount} from "../../geom/loop_metrics.js";
 import {moveOut,proximity,ROAD_REACH,ROAD_STRETCH} from "./corridors.js";
+import {worldFrame} from "./world_water.js";
 
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const fail=msg=>{throw new Error("[outerEnvelope] "+msg);};
@@ -71,8 +72,18 @@ export function buildOuterEnvelope({worldWater:world,centre=world.spec.centre,
     ring=protectInner(ring,centre,protectedLoop,limit);
     for(const j of world.junctions)ring=reachWater(ring,centre,j.point,55,limit);
     for(const f of world.features){
-      if(f.points.some(p=>pointInPoly(p,ring)))continue;
-      const near=f.points.reduce((a,b)=>dist(a,centre)<=dist(b,centre)?a:b);
+      // The mainland, far island edge and lagoon barrier are not city targets.
+      let targets=f.points;
+      if (world.sea && f.id==="shoreline") {
+        const frame=worldFrame(world.spec);
+        targets=f.points.filter(p=>{
+          const {u,v}=frame.local(p);
+          return Math.abs(u)<=420 && v>=-50 && v<=420;
+        });
+        if (!targets.length) fail("missing local shore");
+      }
+      if(targets.some(p=>pointInPoly(p,ring)))continue;
+      const near=targets.reduce((a,b)=>dist(a,centre)<=dist(b,centre)?a:b);
       ring=reachWater(ring,centre,near,65,limit);
     }
   }
