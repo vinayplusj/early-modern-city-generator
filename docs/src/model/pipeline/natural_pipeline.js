@@ -44,8 +44,7 @@ function buildFort(env){
     bastionPolysWarpedSafe:warp.bastionPolysWarpedSafe,wallForOutworks:warp.wallForDraw,
     warpOutworks:warp.warpOutworks,warpDebugEnabled
   });
-  return {warp,fortGeometryWarped,outworks,wallBase:f.wallBase};
-}
+  return {warp,fortGeometryWarped,outworks,approaches,wallBase:f.wallBase};}
 
 export function runNaturalPipeline(ctx,reuse={}){
   const s=ctx.state={}, {cx,cy,w,h}=ctx.canvas;
