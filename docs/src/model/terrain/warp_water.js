@@ -1,10 +1,11 @@
 // Clearance is measured against complete sampled segments and channel width.
 // A smooth local offset moves natural water away from the protected hull.
 import {
-  assembleWorldWater,
+  assembleWorldWater, containsSea,
   buildWorldWater,
   worldFrame
 } from "./world_water.js";
+import {STROKE_SCALE} from "./wet_mask.js";
 import { pointInPolyOrOn, pointSegmentDistance } from "../../geom/poly.js";
 import { segmentIntersection } from "../../geom/intersections.js";
 
@@ -23,7 +24,7 @@ export function auditWorldWaterClearance(world,protectedLoop,clearance=0) {
     throw new Error("[worldWater] invalid protected hull or clearance");
   }
   const boundary=edges(protectedLoop);
-  const seaInside=world.seaPolygon?protectedLoop.some(p=>pointInPolyOrOn(p,world.seaPolygon)):false;
+  const seaInside=protectedLoop.some(p=>containsSea(world,p));
   const features=world.features.map(f=>{
     let nearest=Infinity;
     if(pointInPolyOrOn(f.points[0],protectedLoop)) nearest=0;
@@ -38,7 +39,7 @@ export function auditWorldWaterClearance(world,protectedLoop,clearance=0) {
         nearest=Math.min(nearest,segmentDistance(a,b,c,d));
       }
     }
-    const gap=nearest-f.width/2;
+    const gap=nearest-f.width/2*(world.sea ? STROKE_SCALE : 1);
     return {featureId:f.id,gap,width:f.width,ok:gap>=clearance-1e-7};
   });
   return {ok:!seaInside&&features.every(f=>f.ok),clearance,seaInside,features};
@@ -71,9 +72,9 @@ function clearanceProfile(loop,radius){
 // Only conflicting segments seed a detour. A short taper on either side
 // joins the untouched samples. Distances are along the original path.
 const BLEND=36;
-function divert(f,loop,frame,clearance){
+function divert(f,loop,frame,clearance,scale=1){
   if(!f)return null;
-  const shore=f.id==="shoreline",pad=clearance+f.width/2;
+  const shore=f.id==="shoreline",pad=clearance+scale*f.width/2;
   const project=p=>{
     const {u,v}=frame.local(p);
     return shore?{t:u,h:v}:{t:v,h:u};
@@ -88,7 +89,8 @@ function divert(f,loop,frame,clearance){
   const affected=new Set();
   for(let i=1;i<points.length;i++){
     const a=points[i-1],b=points[i];
-    if(project(b).t<lo||project(a).t>hi)continue;
+    const ta=project(a).t,tb=project(b).t;
+    if(Math.max(ta,tb)<lo||Math.min(ta,tb)>hi)continue;
     if(pointInPolyOrOn(a,loop)||boundary.some(([c,d])=>
       Math.max(a.x,b.x)+pad>=Math.min(c.x,d.x)&&Math.max(c.x,d.x)+pad>=Math.min(a.x,b.x)&&
       Math.max(a.y,b.y)+pad>=Math.min(c.y,d.y)&&Math.max(c.y,d.y)+pad>=Math.min(a.y,b.y)&&
@@ -124,8 +126,9 @@ export function warpWorldWater(preliminary,protectedLoop,{clearance=18}={}){
   // supplies the uncut samples, including the channel beyond the old coast.
   const raw=joined?buildWorldWater(spec,{deferMouth:true}):preliminary;
   const get=id=>raw.features.find(f=>f.id===id);
-  const shore=divert(get("shoreline"),protectedLoop,frame,clearance);
-  const main=divert(get("main"),protectedLoop,frame,clearance);
+  const scale=raw.sea ? STROKE_SCALE : 1;
+  const shore=divert(get("shoreline"),protectedLoop,frame,clearance,scale);
+  const main=divert(get("main"),protectedLoop,frame,clearance,scale);
   const world=assembleWorldWater(spec,{main,shore,tributary:get("tributary")?.points,
     warp:{mode:"local",blend:BLEND}});
   if(!auditWorldWaterClearance(world,protectedLoop,clearance).ok)
