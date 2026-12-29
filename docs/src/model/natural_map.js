@@ -19,6 +19,7 @@ import {
   buildRuralNoiseProfile,
   buildRuralNoisePath
 } from "./roads/rural_geometry.js";
+import {bankPairs,chooseBankTown} from "./wards/river_town.js";
 
 const fail=m=>{throw Error("[naturalMap] "+m);};
 const EPS=1e-6, RURAL_HALF=1.5;
@@ -346,6 +347,14 @@ export function recolourNaturalMap(map,selection){
     agriculture:classifyBelt(map.agriculture,kinds,bandPolygons)};
 }
 
+// Keep at most two alternate sets per approved geometry. Never cache a
+// whole activeMap here. Its ward uses and purpose can change separately.
+const alternateBiomes=new WeakMap();
+function ruralLayers(map) {
+  const {biomes,countryside,roadGraph,agriculture,audit,ruralStyle}=map;
+  return {biomes,countryside,roadGraph,agriculture,audit,ruralStyle};
+}
+
 // Use the accepted Broadleaf routes as a stable reference for every switch.
 // Replace the country graph, road exclusions, fields and audit together.
 export function applyRuralBiome(model,selection) {
@@ -353,7 +362,7 @@ export function applyRuralBiome(model,selection) {
   if (map.ruralStyle && mode===map.biomes.mode) return map;
   const base=map.ruralBase ?? {
     countryside:map.countryside, roadGraph:map.roadGraph,
-    agriculture:map.agriculture, audit:map.audit
+    agriculture:map.agriculture, audit:map.audit, biomes:map.biomes
   };
   const fixed={...map,...base,ruralBase:base};
   const reference=ruralGeometryFor("broadleaf_forest");
@@ -362,7 +371,18 @@ export function applyRuralBiome(model,selection) {
     return recolourNaturalMap({...fixed,...changes,
       ruralStyle:{mode,settings,warning}},mode);
   }
-  if (geometry===reference) return finish({},reference);
+  if (mode==="broadleaf_forest" && base.biomes.mode===mode) {
+    return {...fixed,ruralStyle:{mode,settings:reference,warning:null}};
+  }
+  const cache=alternateBiomes.get(base) ?? new Map();
+  if (cache.has(mode)) return {...fixed,...cache.get(mode)};
+  function remember(next) {
+    if (cache.size>=2) cache.delete(cache.keys().next().value);
+    cache.set(mode,ruralLayers(next));
+    alternateBiomes.set(base,cache);
+    return next;
+  }
+  if (geometry===reference) return remember(finish({},reference));
   if (!base.audit.complete) {
     return finish({},reference,"The incomplete plan keeps its original countryside.");
   }
@@ -398,9 +418,9 @@ export function applyRuralBiome(model,selection) {
     if (JSON.stringify(urban(roadGraph))!==JSON.stringify(urban(base.roadGraph))) {
       fail("the urban graph changed");
     }
-    return finish({roadGraph,countryside:{...countryside,short:[]},
+    return remember(finish({roadGraph,countryside:{...countryside,short:[]},
       agriculture:{...fields,preferences},
-      audit:{...base.audit,network,agriculturalRatio:totalArea/partition.dryArea}},geometry);
+      audit:{...base.audit,network,agriculturalRatio:totalArea/partition.dryArea}},geometry));
   } catch (error) {
     if (error.constructor!==Error ||
         !/^\[(naturalMap|activeRoadGraph|polygonOps|ward boundaries)\]/.test(error.message)) throw error;
@@ -453,7 +473,7 @@ export function chooseNewTownGroup(groups,candidates,primaryGateIds,mainId){
 }
 
 // Count once for this partition. Roads affect eligibility, never the limits.
-export function newTownPopulation(mesh, partition, classes) {
+export function newTownPopulation(mesh, partition, classes, plan) {
   const rim = rimWardIds(mesh);
   const outside = new Set(), boundaryWardIds = [], wallExcludedWardIds = [];
   for (const w of partition.wards) {
@@ -479,6 +499,7 @@ export function newTownPopulation(mesh, partition, classes) {
   }
   const ascending = (a, b) => a - b;
   return {
+    banks:bankPairs(mesh,plan,rim),
     wards, adj, excludedWardIds: [...skipped].sort(ascending),
     counts: {
       wardCount, min, max, boundaryWardIds: boundaryWardIds.sort(ascending),
@@ -525,9 +546,24 @@ export function classifyNewTown(population, roads, roadGraph) {
       queue.push(next);
     }
   }
-  const best = chooseNewTownGroup(groups, eligible, primary.map(p => p.gateId), mainId);
+  const gateIds=primary.map(p=>p.gateId);
+  function roadChoice(options) {
+    // A bank group may straddle any one actual primary exit.
+    for (const id of gateIds) {
+      const choice=chooseNewTownGroup(options,eligible,[id],id);
+      if (choice) return choice;
+    }
+    return chooseNewTownGroup(options,eligible,gateIds,mainId);
+  }
+  const bank=chooseBankTown(population.banks ?? [],queue,eligible,counts,roadChoice);
+  const best=bank.best ?? chooseNewTownGroup(groups,eligible,gateIds,mainId) ??
+    (population.otherExit ? roadChoice(groups) : null);
+  searchLimited ||= bank.limited;
   return {
     ...counts, status: best ? "classified" : "noValidGroup",
+    kind:best?.kind ?? (best ? "road" : "none"),
+    spansRiver:best?.spansRiver ?? false, bridgeId:best?.bridgeId ?? null,
+    nearWardId:best?.nearWardId ?? null, farWardId:best?.farWardId ?? null,
     wardIds: best?.ids ?? [], primaryGateIds: best?.gateIds ?? [],
     searchLimited, candidates, eligibleWardIds: [...ids]
   };
@@ -569,12 +605,15 @@ function wallOpenings(wall,plan){
   return {openings,wallSegments};
 }
 
-export function buildNaturalMap(city,selection){
+export function buildNaturalMap(city,selection,requireComplete=false){
   const split=city.split,partition=split?.naturalPartition,mesh=split?.naturalMesh;
   let plan=split?.naturalPrimaryRoads;
   if(!partition||!plan?.audit.ok||!mesh?.audit.ok||!split.naturalFortressAudit?.ok)
     fail("natural geometry not approved");
-  const population = newTownPopulation(mesh, partition, split.wardClasses);  
+  const population = newTownPopulation(mesh, partition, split.wardClasses, plan);
+  // Once the original dry layouts are exhausted, a different primary
+  // exit can support the same two-sided frontage test on its own.
+  population.otherExit=city.site.water==="none" && city.compact?.siteVariant>=10;
   const centre=partition.worldWater.spec.centre;
   // Finite geography in canonical units, independent of browser dimensions.
   const frame=rect(centre,2200),wet=buildWetMask(partition.worldWater,frame).polygons;
@@ -652,6 +691,12 @@ export function buildNaturalMap(city,selection){
   }
   const {roads,countryside,fields,short,roadGraph,newTown}=result;
   const network=auditSelectedRoads(plan,roadGraph,countryside.blocked);
+  // The search will reject an incomplete full layout. Avoid drawing
+  // agricultural regions and biome strips for a rejected candidate.
+  if (requireComplete && newTown.status!=="classified") throw Error("No valid New Town group");
+  if (requireComplete && (countryside.blocked.length || short.length)) {
+    throw Error("Incomplete countryside at gates "+[...countryside.blocked,...short]);
+  }
   const preferences=broadUses(fields,partition.envelope,centre,city.seed);
   const wards=[
     ...split.inner.wards.wardsWithRoles.map(w=>({id:"inner:"+w.id,wardId:w.id,kind:"inner",role:w.role,
