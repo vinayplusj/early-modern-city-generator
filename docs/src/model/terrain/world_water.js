@@ -114,8 +114,13 @@ const mainU = v => {
     };
   const shoreV=u=>spec.shoreBase+wave(u,spec.shoreWave);
   const n=Math.ceil(2*E/40);
+  const riverU=v=>{
+    if (!islandShape(spec.coastShape) || v>=-240) return mainU(v);
+    const t=Math.min(1,(-v-240)/195),k=t*t*(3-2*t);
+    return mainU(v)*(1-k)+78*k;
+  };
   let main=["river","river_mouth","confluence"].includes(kind)
-    ? sample(v=>pt(mainU(v),v),islandShape(spec.coastShape) ? -870 : -E,E,n,centre)
+    ? sample(v=>pt(riverU(v),v),islandShape(spec.coastShape) ? -435 : -E,E,n,centre)
     : null;
   const shape=coastShapeFor(kind,spec.coastShape);
   const shore=shape!=="open" ? shapedShore(spec,pt,sample,wave)
