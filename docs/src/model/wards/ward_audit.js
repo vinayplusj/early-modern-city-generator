@@ -11,6 +11,9 @@ export function auditWardUses(model,wards,allocation,profile,market) {
   const demand=Object.keys(profile.demand);
   const totals=Object.fromEntries(demand.map(k=>[k,0]));
   const seen=new Set();
+  const mouth=model.mouthLand;
+  const land={delta:0,beach:0};
+  const ids={delta:[],beach:[]};
   let dry=0, excluded=0, reserve=0, markets=0, marketArea=0, assigned=0;
   for (const w of wards) {
     const old=original.get(w.id), use=w.urbanUse, a=w.eligibleArea;
@@ -23,6 +26,17 @@ export function auditWardUses(model,wards,allocation,profile,market) {
     const crosses=w.wallClass==="bastions_outworks";
     check(w.reserved===crosses && w.reservedArea===(crosses?w.dryArea:0),w.id+" reserve");
     if (crosses) check(!w.newTown && w.urbanArea===0,w.id+" defence");
+    const terrain=mouth?.assignments[w.id];
+    check((w.specialTerrain ?? null)===(terrain ?? null),w.id+" mouth label");
+    if (terrain) {
+      check(Object.hasOwn(land,terrain) && model.water.kind==="river_mouth" &&
+        w.kind==="outer" && w.wallClass==="extramural" && !w.reserved &&
+        !["plaza","citadel"].includes(w.role) && w.id!==market.wardId &&
+        w.urbanArea===0 && w.terrainArea>0 && w.terrainArea<=w.excludedArea+1e-5 &&
+        close(polygonArea(w.terrainPolygons),w.terrainArea),w.id+" mouth area");
+      land[terrain]+=w.terrainArea;
+      ids[terrain].push(w.id);
+    }
     if (crosses || w.specialTerrain || ["plaza","citadel"].includes(w.role)) {
       check(!a && use===null,w.id+" protected land");
     }
@@ -46,6 +60,24 @@ export function auditWardUses(model,wards,allocation,profile,market) {
     reserve+=w.reservedArea;
   }
   check(wards.length===original.size && markets===Number(Boolean(market.point)),"city counts");
+  if (mouth) {
+    const {banks,angles,areas}=mouth;
+    check(model.water.kind==="river_mouth" &&
+      close(land.delta,areas.delta) && close(land.beach,areas.beach) &&
+      Object.keys(mouth.assignments).length===ids.delta.length+ids.beach.length,
+      "mouth totals");
+    if (ids.delta.length) {
+      check(ids.delta.length===2 && !ids.beach.length && angles.opposite>180 &&
+        angles.left.angle>=30-1e-9 && angles.right.angle>=30-1e-9 &&
+        banks.left?.wardId!==banks.right?.wardId &&
+        ids.delta.includes(banks.left?.wardId) && ids.delta.includes(banks.right?.wardId),
+        "delta pair");
+    }
+    for (const id of ids.beach) {
+      check(["left","right"].some(s=>banks[s]?.wardId===id && angles[s].angle<30),
+        id+" beach side");
+    }
+  }
   const {rows,budget}=allocation;
   check(close(assigned,budget) && close(dry,excluded+marketArea+budget) &&
     close(dry,allocation.dryArea) && close(excluded,allocation.excludedArea) &&

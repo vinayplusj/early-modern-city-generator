@@ -175,6 +175,30 @@ function showSizes() {
     (t.nearWardId==null ? "" : ". Near landing outer:"+t.nearWardId)+
     (t.spansRiver ? ". Far landing outer:"+t.farWardId : "")+".";
 }
+function showMouth() {
+  const output=document.getElementById("mouthStatus");
+  const report=model.mouthLand;
+  output.hidden=!report;
+  output.textContent="";
+  if (!report) return;
+  const {angles:a,banks,areas,assignments,notes}=report;
+  const parts=["River mouth"];
+  if (a) {
+    parts.push("Opposite "+a.opposite.toFixed(2)+"°");
+    for (const side of ["left","right"]) {
+      const id=banks[side]?.wardId ?? "no ward";
+      parts.push(side+" "+a[side].angle.toFixed(2)+"° ("+id+")");
+    }
+  }
+  for (const key of ["delta","beach"]) {
+    const ids=Object.keys(assignments).filter(id=>assignments[id]===key);
+    if (ids.length) parts.push(WARD_KEY[key][0]+" in "+ids.join(" and ")+
+      ", "+units(areas[key])+" square units");
+  }
+  if (!Object.keys(assignments).length) parts.push("No mouth land reserved");
+  output.textContent=[parts.join(" · ")+".",...notes].join(" ");
+}
+
 function inspectWard() {
   const w=model.wardFacts[wardPick.value];
   const text=document.getElementById("wardStatus");
@@ -183,8 +207,9 @@ function inspectWard() {
   const detail=size ? [WARD_KEY[size.band][0],"Distance to wall "+units(size.distance),
     ...(size.fragment ? ["Split fragment"] : [])] : [];
   text.textContent=[w.id,WARD_KEY[w.role][0],WARD_KEY[w.wallClass][0],...detail,
-                    w.urbanUse ? WARD_KEY[w.urbanUse][0] : "No urban use",
-    "Dry "+units(w.dryArea),"Eligible "+units(w.eligibleArea),
+    w.specialTerrain ? WARD_KEY[w.specialTerrain][0]+" · Net area "+units(w.terrainArea)
+      : w.urbanUse ? WARD_KEY[w.urbanUse][0] : "No urban use",
+                    "Dry "+units(w.dryArea),"Eligible "+units(w.eligibleArea),
     "Excluded "+units(w.excludedArea),"Open reserve "+units(w.openArea),
     "Street frontage "+units(w.streetFrontage),"Water frontage "+units(w.waterFrontage),
     w.useReason].join(" · ");
@@ -353,6 +378,7 @@ function regenerate() {
 function displayModel() {
   showProfile();
   showSizes();
+  showMouth();
   inspectWard();
   const geography = model.activeMap;
   updateBiomeLegend(geography.biomes, geography.agriculture.areas);

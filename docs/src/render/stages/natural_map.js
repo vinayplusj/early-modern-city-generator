@@ -24,6 +24,7 @@ export const WARD_KEY = {
   inner:["Inner ward","#f3e7cb"], fortress_ring:["Fortress ring","#c89e91"],
   new_town:["New Town","#dfb895"], unclassified:["Unclassified","#eee1c8"],
   excluded:["Other excluded land","#e4e1da"],
+  delta:["Delta farmland","#81bc83"], beach:["Beach","#ffdc82"],
   market:["Market","#e592b6"], commercial:["Commercial","#d8764c"],
   wealthyResidential:["Wealthy residential","#68b8b0"],
   ordinaryResidential:["Ordinary residential","#aacea0"],
@@ -41,16 +42,56 @@ export function wardKey(w,view,sizes) {
   if (view==="wall") return w.wallClass;
   if (view==="size") return sizes.byId[w.id]?.band ?? w.role;
   if (view==="role" || w.role==="plaza" || w.role==="citadel") return w.role;
-  return w.urbanUse ?? "excluded";
+  return w.specialTerrain ?? w.urbanUse ?? "excluded";
+}
+
+// Fill the same net polygons used for measurement. Reuse the two
+// small texture tiles when the user changes the view or selection.
+const mouthPatterns=new WeakMap();
+function mouthFill(ctx,key) {
+  let cache=mouthPatterns.get(ctx);
+  if (!cache) {
+    cache=new Map();
+    mouthPatterns.set(ctx,cache);
+  }
+  if (cache.has(key)) return cache.get(key);
+  const tile=typeof OffscreenCanvas==="function"
+    ? new OffscreenCanvas(12,12) : document.createElement("canvas");
+  tile.width=tile.height=12;
+  const brush=tile.getContext("2d");
+  const colour=WARD_KEY[key][1];
+  brush.fillStyle=colour;
+  brush.fillRect(0,0,12,12);
+  if (key==="delta") {
+    brush.strokeStyle="#457951";
+    brush.lineWidth=1.7;
+    brush.beginPath();
+    for (const i of [0,12,24]) {
+      brush.moveTo(i+1,-1);
+      brush.lineTo(i-13,13);
+    }
+    brush.stroke();
+  } else {
+    brush.fillStyle="#b77d2e";
+    for (const i of [3,9]) {
+      brush.beginPath();
+      brush.arc(i,i,1.1,0,Math.PI*2);
+      brush.fill();
+    }
+  }
+  const pattern=ctx.createPattern(tile,"repeat") ?? colour;
+  cache.set(key,pattern);
+  return pattern;
 }
 
 function drawWards(ctx,model) {
   const view=model.wardView ?? "use";
   for (const w of model.wards) {
     const colour=WARD_KEY[wardKey(w,view,model.wardSizes)][1];
-    if (view==="use" && w.urbanUse) {
+    if (view==="use" && (w.urbanUse || w.specialTerrain)) {
       fill(ctx,w.polygons,WARD_KEY.excluded[1]);
-      fill(ctx,w.usablePolygons,colour);
+      if (w.specialTerrain) fill(ctx,w.terrainPolygons,mouthFill(ctx,w.specialTerrain));
+      else fill(ctx,w.usablePolygons,colour);
     } else fill(ctx,w.polygons,colour);
     if (w.reserved && w.openPolygons.length) fill(ctx,w.openPolygons,WARD_KEY.open[1]);
   }

@@ -8,7 +8,7 @@ import { waterCapsule } from "../terrain/wet_mask.js";
 const HALF = 1.5;
 const total = parts => polygonArea(parts);
 
-function masks(m) {
+export function buildWardMasks(m) {
   const { roads, dock, fortPassages } = m.activeMap;
   const widths = roads.edges.map(e => {
     const a = roads.nodes[e.a], b = roads.nodes[e.b];
@@ -95,14 +95,16 @@ function servingEdges(piece, streets, graph) {
   });
 }
 
-export function measureWardLand(model,market) {
-  const {blocked,outside,works}=masks(model), graph=model.roadGraph;
+export function measureWardLand(model,market,masks=buildWardMasks(model)) {
+  const {blocked,outside,works}=masks, graph=model.roadGraph;
   const travelFrom=travel(model,market);
   const records=model.wards.map(w=>{
     const reserve = w.wallClass === "bastions_outworks";
     const openPolygons = reserve ? intersection(w.polygons,outside) : [];
     let reason = reserve ? "The entire ward is reserved for Bastions / Outworks."
       : ["plaza","citadel"].includes(w.role) ? "The original "+w.role+" site is protected."
+      : w.specialTerrain==="delta" ? "This ward is reserved for delta farmland."
+      : w.specialTerrain==="beach" ? "This ward is reserved for a beach."
       : w.specialTerrain ? "Special terrain is protected."
       : !w.transportAccess ? "This ward has no transport connection." : null;
     const streets = w.streetIntervals.map(s=>graph.edges[s.edgeId])
