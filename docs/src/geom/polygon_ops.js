@@ -221,6 +221,26 @@ function traceRings(boundary){
   }
   return polys;
 }
+// Dissolve tiles that share exactly the same split edges and winding.
+// This is only for a conforming tiling. It cannot node arbitrary overlaps.
+export function dissolveTiles(tiles) {
+  const boundary=new Map();
+  for (const tile of tiles) {
+    const points=tile.map(snap);
+    let a=points.at(-1),ka=key(a);
+    for (const b of points) {
+      const kb=key(b);
+      if (ka!==kb && !boundary.delete(kb+"|"+ka)) {
+        const k=ka+"|"+kb;
+        if (boundary.has(k)) fail("duplicate directed tile edge");
+        boundary.set(k,{a,b,ka,kb});
+      }
+      a=b;
+      ka=kb;
+    }
+  }
+  return traceRings([...boundary.values()]);
+}
 // Group consecutive segments without changing their order. A box that
 // cannot touch x can be skipped with exactly the original tolerance.
 function intersectSegments(as,bs) {
