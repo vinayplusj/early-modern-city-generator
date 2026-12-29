@@ -1,11 +1,11 @@
-// Keep the Stage 30 ring in its original angular order. Subtract water later.
+// Keep the initial ring in radial order through growth. Subtract water later.
 import {pointInPoly,pointSegmentDistance} from "../../geom/poly.js";
 import {polygon} from "../../geom/polygon_ops.js";
 import {areaQuery} from "./natural_clearance.js";
 import {loopSelfIntersectionCount} from "../../geom/loop_metrics.js";
 import {moveOut,proximity,ROAD_REACH,ROAD_STRETCH} from "./corridors.js";
 import {worldFrame} from "./world_water.js";
-
+import {islandLand,islandEnvelope} from "./island_land.js";
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const fail=msg=>{throw new Error("[outerEnvelope] "+msg);};
 
@@ -53,6 +53,8 @@ export function buildOuterEnvelope({worldWater:world,centre=world.spec.centre,
   protectedLoop,initialBoundary,previousEnvelope,growthRoads}){
   const limit=world.spec.extent*.75;
   let ring=previousEnvelope??initialBoundary;
+  const land=islandLand(world);
+  if (land && !previousEnvelope) ring=islandEnvelope(land);
   if(!Array.isArray(ring)||ring.length<3||loopSelfIntersectionCount(ring))
     fail("missing or invalid stretched footprint");
   for(const [i,p] of ring.entries()){
@@ -64,8 +66,11 @@ export function buildOuterEnvelope({worldWater:world,centre=world.spec.centre,
     if(!growthRoads?.length)fail("missing growth roads");
     // Extend every dry exit in its approach direction. Shared exits use
     // the strongest local pull, so they cannot double the expansion.
-    ring=ring.map(p=>moveOut(p,centre,ROAD_STRETCH*proximity(p,growthRoads,ROAD_REACH)));
-   }else{
+    ring=ring.map(p=>moveOut(p,centre,(land ? 20 : ROAD_STRETCH)*proximity(p,growthRoads,ROAD_REACH)));
+  }else if (land) {
+    if (!areaQuery(polygon(ring)).has(centre) ||
+        !protectedLoop.every(p=>encloses(ring,p))) fail("island cuts the protected city");
+  }else{
     // Look partway along the proposed extension. This follows both
     // ends of a shoreline, river bends and individual tributaries.
     ring=ring.map(p=>moveOut(p,centre,100*proximity(moveOut(p,centre,100),world.features,200)));
