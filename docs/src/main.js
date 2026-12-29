@@ -185,6 +185,13 @@ function showProfile() {
     ", "+items.length+" new works cover "+units(audit.added)+
     ", other exclusions cover "+units(audit.other)+
     " and "+units(audit.remaining)+" remains open.";
+  const {island,totalArea}=model.activeMap.agriculture;
+  if (island) {
+    const pct=a=>(100*a/island.dryArea).toFixed(2)+"%";
+    summary.textContent+=" Dry island land covers "+units(island.dryArea)+
+      " square model units. The city occupies "+pct(island.cityArea)+
+      ", farmland "+pct(totalArea)+" and access roads "+pct(island.accessArea)+".";
+  }
   list.replaceChildren(summary,...rows.map(r=>{
     const row=document.createElement("span");
     row.textContent=WARD_KEY[r.use][0]+" · "+(100*r.share).toFixed(1)+
@@ -315,10 +322,10 @@ function renderCurrentModel() {
     if (shore) {
       // Fit the coast near the city, not the remote edges of the sea.
       for (const p of shore.points) {
-        if (Math.abs(frame.local(p).u)<1150) extent.push(p);
+        if (Math.abs(frame.local(p).u)<(geography.agriculture.island ? 540 : 1150)) extent.push(p);
       }
-      extent.push(frame.point(0,910));
-      if (world.spec.coastShape==="tied_island") extent.push(frame.point(0,-2080));
+      extent.push(frame.point(0,geography.agriculture.island ? 310 : 910));
+      if (world.spec.coastShape==="tied_island") extent.push(frame.point(0,-1080));
     }
   }
   const view = computeViewTransform(w, Math.max(1, h - above - below), extent);
