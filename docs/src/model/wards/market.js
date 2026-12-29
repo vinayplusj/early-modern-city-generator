@@ -43,7 +43,7 @@ export function chooseMarket(model) {
   const cost=distances(graph,plan.graph.nodes[plan.plazaNodeId]);
   const keep=areaQuery(polygon(model.wallCurtain));
   const glacis=areaQuery(polygon(model.glacisOuter));
-  const obstacles=[model.citadel,...model.bastionPolys,...model.ravelins]
+  const obstacles=[model.citadel,...model.bastionPolys]
     .map(r=>areaQuery(polygon(r)));
   const roads=graph.edges.map(e=>[graph.nodes[e.a],graph.nodes[e.b]]);
   const clear=(p,q,e,w)=>{
