@@ -1,4 +1,5 @@
 // Map symbols stay in model coordinates when the viewport changes.
+import {sampleBlend} from "../../model/biomes/natural_regions.js";
 import { rngFork } from "../../model/rng/rng_fork.js";
 
 export const BIOME_COLOURS = Object.freeze({
@@ -114,53 +115,19 @@ function sheet(w,h) {
   return canvas;
 }
 
-// A running sum averages one row or column without scanning a square
-// around every sample. Extend the nearest sample at the frame edge.
-function blur(source,target,n,r,vertical) {
-  const step=vertical ? n : 1;
-  for (let j=0;j<n;j++) {
-    const start=vertical ? j : j*n;
-    let sum=source[start]*(r+1);
-    for (let i=1;i<=r;i++) sum+=source[start+i*step];
-    for (let i=0;i<n;i++) {
-      target[start+i*step]=sum/(2*r+1);
-      sum+=source[start+Math.min(n-1,i+r+1)*step]
-          -source[start+Math.max(0,i-r)*step];
-    }
-  }
-}
-
 function blendFor(map) {
   const {kinds,masks}=map.biomes;
   if (blends.has(masks)) return blends.get(masks);
   const [o,b]=map.frame, span=b.x-o.x;
   const n=Math.ceil(span/8),scale=n/span;
   const canvas=sheet(n,n),g=canvas.getContext("2d");
-  // Store a region's coverage in one colour channel. Fill under all
-  // paths first, so even a shared anti-aliased edge has full coverage.
-  g.fillStyle="#f00"; g.fillRect(0,0,n,n);
-  g.setTransform(scale,0,0,scale,-o.x*scale,-o.y*scale);
-  for (let i=1;i<masks.length;i++) {
-    g.fillStyle=i===1 ? "#0f0" : "#00f";
-    g.beginPath();
-    for (const p of masks[i]) for (const ring of [p.outer,...p.holes]) {
-      g.moveTo(ring[0].x,ring[0].y);
-      for (let j=1;j<ring.length;j++) g.lineTo(ring[j].x,ring[j].y);
-      g.closePath();
-    }
-    g.fill("evenodd");
+  const image=g.createImageData(n,n);
+  const weights=kinds.map(()=>new Float32Array(n*n));
+  for (let j=0;j<n;j++) for (let i=0;i<n;i++) {
+    const index=j*n+i;
+    sampleBlend(map.biomes.field,o.x+(i+.5)/scale,o.y+(j+.5)/scale,weights,index);
+    image.data[4*index+3]=255;
   }
-  const image=g.getImageData(0,0,n,n);
-  const tmp=new Float32Array(n*n);
-  const weights=kinds.map((_,i)=>{
-    const a=new Float32Array(n*n);
-    for (let j=0;j<a.length;j++) a[j]=image.data[4*j+i]/255;
-    for (let k=0;k<2;k++) {
-      blur(a,tmp,n,6,false);
-      blur(tmp,a,n,6,true);
-    }
-    return a;
-  });
   const result={canvas,g,image,weights,span,origin:o,n,scale,last:null};
   blends.set(masks,result);
   return result;
