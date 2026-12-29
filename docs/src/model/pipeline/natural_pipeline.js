@@ -6,7 +6,6 @@ import {runWarpFieldStage} from "../stages/110_warp_field.js";
 import {buildMoatworks} from "../stages/120_warp_dependent_fort_geometry.js";
 import {auditNaturalBeforeWarp,auditNaturalAfterWarp,prepareNaturalPrimaryRoads}
   from "../stages/121_natural_fortress.js";
-import {runOutworksStage} from "../stages/150_outworks.js";
 import {commitNaturalTransport} from "../roads/natural_transport.js";
 import {runFootprintStage} from "../stages/25_footprint.js";
 import {runOuterBoundaryStage} from "../stages/30_outer_boundary.js";
@@ -37,14 +36,8 @@ function buildFort(env){
   const {gates:gatesWarped,primary:primaryGateWarped,approaches}=s.gatePlan;
   const fortGeometryWarped={...moat,gatesWarped,primaryGateWarped};
   s.split.wardClasses = classifyPartition(s.split, warp.wallForDraw);
-  const outworks=runOutworksStage({
-    paths:approaches,gatesWarped,primaryGateWarped,cx,cy,
-    fortR:moat.fortR,ditchWidth:moat.ditchWidth,glacisWidth:moat.glacisWidth,
-    bastionCount:warp.bastionPolysWarpedSafe.length,
-    bastionPolysWarpedSafe:warp.bastionPolysWarpedSafe,wallForOutworks:warp.wallForDraw,
-    warpOutworks:warp.warpOutworks,warpDebugEnabled
-  });
-  return {warp,fortGeometryWarped,outworks,approaches,wallBase:f.wallBase};}
+  return {warp,fortGeometryWarped,approaches,wallBase:f.wallBase};
+}
 
 export function runNaturalPipeline(ctx,reuse={}){
   const s=ctx.state={}, {cx,cy,w,h}=ctx.canvas;
@@ -85,7 +78,7 @@ export function runNaturalPipeline(ctx,reuse={}){
       s.split, fort.warp.wallForDraw, prior.wardClasses
     );
   }  
-  const {warp,fortGeometryWarped:moat,outworks}=fort;
+  const {warp,fortGeometryWarped:moat}=fort;
   Object.assign(s,fort,{anchors:inner.anchors,citadel:inner.citadel});
   auditNaturalAfterWarp(env);
   if(!s.split.naturalFortressAudit.ok)throw Error("[natural] Fortress overlaps water");
@@ -101,7 +94,7 @@ export function runNaturalPipeline(ctx,reuse={}){
     hullModel:inner.hullModel,fortHulls:inner.wards.fortHulls,
     wallBase:fort.wallBase,wall:warp.wallForDraw,wallCurtain:warp.wallCurtainForDraw,
     bastionPolys:warp.bastionPolysWarpedSafe,bastionHull:warp.bastionHullWarpedSafe,
-    warp:{wall:warp.warpWall,outworks:warp.warpOutworks},ravelins:outworks,
+    warp:{wall:warp.warpWall,outworks:warp.warpOutworks},
     ditchInner:moat.ditchInner,ditchOuter:moat.ditchOuter,glacisOuter:moat.glacisOuter,
     ditchWidth:moat.ditchWidth,glacisWidth:moat.glacisWidth,split:s.split
   };
