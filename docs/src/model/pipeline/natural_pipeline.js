@@ -47,15 +47,29 @@ function buildFort(env){
   return {warp,fortGeometryWarped,outworks,wallBase:f.wallBase};
 }
 
-export function runNaturalPipeline(ctx){
+export function runNaturalPipeline(ctx,reuse={}){
   const s=ctx.state={}, {cx,cy,w,h}=ctx.canvas;
   const baseR=Math.min(w,h)*.33, prior=ctx.params.growth?.split;
   const env={ctx,cx,cy,baseR,seed:ctx.seed,bastionCount:ctx.params.bastions,
     waterKind:ctx.site.water};
-  prepareInnerSeeds(env);
-  preparePreliminaryWater(env);
-  prepareInner(env);
-  prepareNaturalWater(env);
+  // Growth keeps the approved inner city and water. Site retries change
+  // the outer seeds only. A new orientation starts with an empty record.
+  if (prior) {
+    if (prior.worldWater.kind!==ctx.site.water || !prior.worldWaterAudit?.ok) {
+      throw Error("Growth needs the approved water");
+    }
+    s.inner=prior.inner;
+    s.worldWater=prior.worldWater;
+    s.worldWaterAudit=prior.worldWaterAudit;
+  } else if (reuse.fixed) {
+    Object.assign(s,reuse.fixed);
+  } else {
+    prepareInnerSeeds(env);
+    preparePreliminaryWater(env);
+    prepareInner(env);
+    prepareNaturalWater(env);
+    reuse.fixed={inner:s.inner,worldWater:s.worldWater,worldWaterAudit:s.worldWaterAudit};
+  }
   if(!prior)prepareFootprint(env);
   prepareNaturalLandComponents(env);
   const {inner,worldWater,worldWaterAudit,naturalEnvelope,wetMask,
