@@ -187,7 +187,11 @@ export function renderNaturalMap(ctx,model){
   }
   drawWardOutlines(ctx,model);
   // Country roads use their audited width, not a new wider display stroke.
-  for(const r of map.countryside.roads)line(ctx,r.points,"#a4794c",2*r.halfWidth);
+  const {roadGraph:graph,roadLinks}=map.mesh;
+  for (const path of roadLinks.country) {
+    const road=map.countryside.roads[path.id];
+    line(ctx,path.nodeIds.map(id=>graph.nodes[id]),"#a4794c",2*road.halfWidth);
+  }
   ctx.restore();
   // Keep the same fort geometry that was audited against natural water.
   drawMoatworksAndRavelins(ctx,model);
@@ -197,7 +201,6 @@ export function renderNaturalMap(ctx,model){
   for(const path of map.fortPassages.wallSegments)trace(ctx,path,false);
   ctx.strokeStyle=model.warp?.wall?.drawComposite?.stroke??"#53636b";
   ctx.lineWidth=model.warp?.wall?.drawComposite?.width??3;ctx.stroke();
-  const graph=map.roadGraph;
   for (const e of graph.edges) {
     if (!e.boundary || e.kinds.includes("bankApproach")) continue;
     line(ctx,[graph.nodes[e.a],graph.nodes[e.b]],"#91431f",3);
