@@ -30,21 +30,52 @@ const bounds=ring=>({
   minX:Math.min(...ring.map(p=>p.x)),minY:Math.min(...ring.map(p=>p.y)),
   maxX:Math.max(...ring.map(p=>p.x)),maxY:Math.max(...ring.map(p=>p.y))
 });
-export function buildWetMask(world,envelope){
+// Cache only immutable water. Every frame vertex matters, including
+// intermediate vertices on an irregular city boundary.
+const maskSets=new WeakMap();
+export function buildWetMask(world,envelope) {
+  if (!Object.isFrozen(world)) return computeMask(world,envelope);
+  let store=maskSets.get(world);
+  if (!store) {
+    store={frames:new Map(),strokes:new Map()};
+    maskSets.set(world,store);
+  }
+  const key=JSON.stringify(envelope.map(p=>[p.x,p.y]));
+  if (store.frames.has(key)) return store.frames.get(key);
+  const result=computeMask(world,envelope,store.strokes);
+  if (store.frames.size>=6) store.frames.delete(store.frames.keys().next().value);
+  store.frames.set(key,result);
+  return result;
+}
+
+function computeMask(world,envelope,strokes){
   const landFrame=polygon(envelope),bbox=bounds(envelope),parts=[];
   if(world.seaPolygon)parts.push(intersection(landFrame,polygon(world.seaPolygon)));
   let capsuleCount=0;
   for(const f of world.features){
-    const capsules=[],r=f.width*.5;
+    const ids=[],r=f.width*.5;
     // Conservative bounds: circumscribed rather than inscribed support.
     const R=r/Math.cos(Math.PI/SIDES);
     for(let i=1;i<f.points.length;i++){
       const a=f.points[i-1],b=f.points[i];
       if(Math.min(a.x,b.x)-R>bbox.maxX||Math.max(a.x,b.x)+R<bbox.minX||
          Math.min(a.y,b.y)-R>bbox.maxY||Math.max(a.y,b.y)+R<bbox.minY)continue;
-      capsules.push(waterCapsule(a,b,r));capsuleCount++;
+      ids.push(i);
     }
-    if(capsules.length)parts.push(intersection(landFrame,unionAll(capsules)));
+    if (!ids.length) continue;
+    capsuleCount+=ids.length;
+    // Different frames can select the same ordered set of river segments.
+    // Reuse their union, then clip it to the requested frame.
+    const key=JSON.stringify([world.features.indexOf(f),ids]);
+    let stroke=strokes?.get(key);
+    if (!stroke) {
+      stroke=unionAll(ids.map(i=>waterCapsule(f.points[i-1],f.points[i],r)));
+      if (strokes) {
+        if (strokes.size>=12) strokes.delete(strokes.keys().next().value);
+        strokes.set(key,stroke);
+      }
+    }
+    parts.push(intersection(landFrame,stroke));
   }
   const polygons=unionAll(parts);
   return {polygons,bounds:bbox,sourceFeatures:world.features.map(f=>({id:f.id,width:f.width})),
