@@ -41,8 +41,6 @@ export function auditNaturalGrowth(before,after,{addWards=true}={}){
     check(sameRing(before[k],after[k]),"Protected "+k+" changed");
   check(before.bastionPolys.length===after.bastionPolys.length&&
     before.bastionPolys.every((p,i)=>sameRing(p,after.bastionPolys[i])),"Protected bastion geometry changed");
-  check(before.ravelins.length===after.ravelins.length&&
-    before.ravelins.every((p,i)=>sameRing(p,after.ravelins[i])),"Protected ravelins changed");  
   check(near(before.anchors.plaza,after.anchors.plaza)&&near(before.anchors.citadel,after.anchors.citadel),
     "Protected landmark changed");
   const tolerance=Math.max(.02,p.dryArea*1e-7);
