@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Early Modern Fantasy City Generator (Milestone 6.4)</title>
+  <title>Early Modern Fantasy City Generator (Milestone 6.5)</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -103,7 +103,7 @@
     #biomeLegend .outline::before { border: 3px solid var(--swatch); background: transparent; }
     .purposes { grid-template-columns: repeat(4,minmax(115px,1fr)) minmax(200px,1.8fr); }
     .purposes label, .purposes details { min-width: 0; }
-    #wardStatus, #routeStatus { grid-column: 1 / -1; font-size: 13px; }
+    #wardStatus, #routeStatus, #sizeStatus { grid-column: 1 / -1; font-size: 13px; }
     #controls output:empty { display: none; }
     @media (max-width: 760px) {
       .purposes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -166,10 +166,12 @@
           <option value="use" selected>Urban use</option>
           <option value="wall">Wall position</option>
           <option value="role">Original role</option>
+          <option value="size">Outer ward size</option>
         </select>
       </label>
       <label>Inspect ward<select id="wardPick"></select></label>
       <output id="marketStatus" aria-live="polite" data-empty></output>
+      <output id="sizeStatus" aria-live="polite"></output>
       <output id="wardStatus" aria-live="polite"></output>
       <output id="routeStatus" aria-live="polite"></output>
       <details>

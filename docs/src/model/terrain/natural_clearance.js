@@ -21,11 +21,30 @@ export function areaQuery(mp){
   const separate=(a,b,pad)=>Math.max(a.x,b.x)<left-pad-EPS||
     Math.min(a.x,b.x)>right+pad+EPS||Math.max(a.y,b.y)<top-pad-EPS||
     Math.min(a.y,b.y)>bottom+pad+EPS;
-  const has=(p,boundary=false)=>!separate(p,p,0)&&containsPolygon(mp,p,{boundary});
+  // Repeated tests of one vertex against this particular geometry.
+  // Boundary inclusion changes the answer. Keep the two cases separate.
+  const membership=[new WeakMap(),new WeakMap()];
+  function has(p,boundary=false) {
+    if (separate(p,p,0)) return false;
+    const saved=membership[boundary ? 1 : 0], old=saved.get(p);
+    if (old && old.x===p.x && old.y===p.y) return old.value;
+    const value=containsPolygon(mp,p,{boundary});
+    saved.set(p,{x:p.x,y:p.y,value});
+    return value;
+  }
+  // Short segments often cross just one horizontal strip.
+  const count=edges.length>=96 && bottom>top ? 32 : 1;
+  const row=y=>Math.max(0,Math.min(count-1,Math.floor((y-top)*count/(bottom-top))));
+  const strips=Array.from({length:count},()=>[]);
+  if (count>1) for (const e of edges) {
+    const last=row(e.maxY);
+    for (let i=row(e.minY);i<=last;i++) strips[i].push(e);
+  }
   function nearEdges(a,b,pad=0){
     const x0=Math.min(a.x,b.x)-pad,x1=Math.max(a.x,b.x)+pad;
     const y0=Math.min(a.y,b.y)-pad,y1=Math.max(a.y,b.y)+pad;
-    return edges.filter(e=>e.maxX>=x0-EPS&&e.minX<=x1+EPS&&
+    const list=count>1 && row(y0-EPS)===row(y1+EPS) ? strips[row(y0-EPS)] : edges;
+    return list.filter(e=>e.maxX>=x0-EPS&&e.minX<=x1+EPS&&
       e.maxY>=y0-EPS&&e.minY<=y1+EPS);
   }
   // Partition the segment into intervals using every actual ring intersection,

@@ -56,12 +56,14 @@ function interiorPoint(component){
 }
 function chooseSites(component,count,existing,rng,centre){
   const sites=existing.slice(),b=bounds(component.outer),rings=[component.outer,...component.holes];
+  const boundary=rings.flatMap(edges);
   while(sites.length<count){
     let best=null,score=-1;
     for(let k=0;k<180;k++){
       const p={x:b.minX+(b.maxX-b.minX)*rng(),y:b.minY+(b.maxY-b.minY)*rng()};
       if(!containsPolygon([component],p))continue;
-      const margin=Math.min(...rings.flatMap(r=>edges(r).map(([a,b])=>pointSegmentDistance(p,a,b))));
+      let margin=Infinity;
+      for (const [a,b] of boundary) margin=Math.min(margin,pointSegmentDistance(p,a,b));
       const spacing=Math.min(200,...sites.map(q=>dist(p,q)));
       // More competing seeds close to the protected centre. This is a
       // density bias, not a guarantee of monotone individual ward areas.

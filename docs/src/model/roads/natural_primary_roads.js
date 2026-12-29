@@ -12,8 +12,8 @@ import {matchesGrowth,ROAD_STRETCH} from "../terrain/corridors.js";
 const PAD=1.5,EPS=1e-6;
 const unit=(a,b)=>{const L=distance(a,b);return L>EPS?{x:(b.x-a.x)/L,y:(b.y-a.y)/L}:null;};
 const move=(p,v,d)=>({x:p.x+d*v.x,y:p.y+d*v.y});
-export function planNaturalPrimaryRoads({partition,transport,fort,anchors,gates,plazaWardId,citadelWardId,primaryGateId,previous,previousEnvelope}){
-  const base=transport.base,clearance=auditNaturalFortress({partition,...fort});
+export function planNaturalPrimaryRoads({partition,transport,fort,anchors,gates,plazaWardId,citadelWardId,primaryGateId,previous,previousEnvelope,fortressAudit}){
+  const base=transport.base,clearance=fortressAudit ?? auditNaturalFortress({partition,...fort});
   const {curtain,bastions,glacis,ravelins=[],citadel}=fort;
   const dry=areaQuery(partition.dryPolygons),wet=areaQuery(partition.wetPolygons);
   const inside=areaQuery(polygon(curtain)),outside=areaQuery(polygon(glacis));
@@ -207,14 +207,20 @@ export function planNaturalPrimaryRoads({partition,transport,fort,anchors,gates,
     }
     if (!dock) errors.push("No reachable dock on a shared boundary");
   }
+  // The edge list is complete here. Reuse one filtered adjacency list
+  // for each gate and side while trying different destinations.
+  const networks=new Map();
   function route(a,b,scope=null,gateId=null){
     if(!scope)return routeNaturalGraph(graph,a,b);
     const allowed=e=>{
       if(e.kind==="gatePassage")return e.gateId===gateId && e.gateSide===scope;
       return nodes[e.a].zone===scope&&nodes[e.b].zone===scope;
     };
-    const scoped={...graph,adj:adj.map(list=>list.filter(s=>allowed(edges[s.edgeId])))};
-    return routeNaturalGraph(scoped,a,b);
+    const key=scope+":"+gateId;
+    if (!networks.has(key)) {
+      networks.set(key,{...graph,adj:adj.map(list=>list.filter(s=>allowed(edges[s.edgeId])))});
+    }
+    return routeNaturalGraph(networks.get(key),a,b);
   }
   function road(intentId,a,b,scope=null,gateId=null){
     if(a==null||b==null){errors.push("Missing "+intentId+" endpoint");return null;}

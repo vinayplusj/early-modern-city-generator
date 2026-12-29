@@ -11,6 +11,7 @@ import {chooseMarket} from "./wards/market.js";
 import {measureWardLand} from "./wards/ward_land.js";
 import {assignWardUses} from "./wards/ward_uses.js";
 import {auditWardUses} from "./wards/ward_audit.js";
+import {measureWardSizes} from "./wards/ward_sizes.js";
 
 // Canonical generation space.
 //
@@ -56,7 +57,7 @@ const WARP_FORT = {
 // ---------------- Build / version stamp ----------------
 // Update this string when you make meaningful changes.
 export const GENERATOR_BUILD = {
-  version: "6.4",
+  version: "6.5",
   buildDate: "2026-12-28",
   commit: "manual",
 };
@@ -74,9 +75,9 @@ function logBuildOnce(seed, width, height, site) {
   console.info("[EMCG] First run params:", { seed, width, height, site });
 }
 
-function publish(city, seed, compact) {
+function publish(city, seed, compact, requireComplete) {
   requireNaturalCity(city);
-  const { approvedPlan, ...activeMap } = buildNaturalMap({ ...city, seed }, "broadleaf_forest");
+  const { approvedPlan, ...activeMap } = buildNaturalMap({ ...city, seed, compact }, "broadleaf_forest",requireComplete);
   return {
     ...city, ...naturalFields(city), seed, compact, activeMap,
     gates: activeMap.gates,
@@ -100,7 +101,10 @@ export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDe
   const chosen = selectNaturalCity(
     seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site
   );
-  const city=withCityProfile(withWardFacts(withBridgeLinks(chosen)),site?.profile);
+  const measured=withWardFacts(withBridgeLinks(chosen));
+  const wardSizes=measureWardSizes(measured);
+  const city=withCityProfile({...measured,wardSizes,
+    activeMap:{...measured.activeMap,wardSizes}},site?.profile);
   return withBiome(city,site?.biome);
 }
 
@@ -116,6 +120,8 @@ function selectNaturalCity(seed, bastionDensity, bastionTargetN, gateCount, gate
   const mode = site?.growth ?? "full";
   const density = String(bastionDensity || "medium");
 
+  // One private record per water orientation, never shared across calls.
+  let reuse;
   function build(compact, growth) {
     const ctx = createCtx({
       seed, w: width, h: height,
@@ -124,7 +130,7 @@ function selectNaturalCity(seed, bastionDensity, bastionTargetN, gateCount, gate
         bridges: site?.bridges !== false
       },
       params: {
-        compact, bastions: bastionTargetN, gates: gateCount,
+        compact, gateRank:reuse.gateRank ?? 0, bastions: bastionTargetN, gates: gateCount,
         gateDensity: typeof gateDensity === "string" ? gateDensity : null,
         bastionDensity,
         bastionSoft: {
@@ -139,7 +145,7 @@ function selectNaturalCity(seed, bastionDensity, bastionTargetN, gateCount, gate
         outerBudget: site?.outerWardBudget ?? 14
       }
     });
-    return runNaturalPipeline(ctx);
+    return runNaturalPipeline(ctx,reuse);
   }
 
   function generateCity(compact) {
@@ -166,12 +172,16 @@ function selectNaturalCity(seed, bastionDensity, bastionTargetN, gateCount, gate
   // on the same geography. Never publish a failed full layout.
   const attempts = [];
   for (let attempt = 0; attempt < 9; attempt++) {
-    for (let siteVariant = 0; siteVariant < 10; siteVariant++) {
+    reuse={};
+    // Dry maps have no second water orientation. Only try extra site
+    // variants after all ten original choices have failed.
+    const limit=water==="none" && mode==="full" ? 20 : 10;
+    for (let siteVariant = 0; siteVariant < limit; siteVariant++) {
       const compact = {attempt,siteVariant};
       try {
         const city = generateCity(compact);
         if (city.growth?.status === "fallback") throw Error(city.growth.reason);
-        const result = publish(city,seed,compact);
+        const result = publish(city,seed,compact,mode==="full");
         if (mode !== "full" || result.activeMap.audit.complete) {
           return {...result,siteSearch:{selected:siteVariant,attempts}};
         }
@@ -181,6 +191,9 @@ function selectNaturalCity(seed, bastionDensity, bastionTargetN, gateCount, gate
       } catch (error) {
         if (error.constructor !== Error) throw error;
         attempts.push(error.message);
+        // A different site cannot always free the same blocked gate.
+        if (/^No clear boundary passage for gate /.test(error.message) &&
+            siteVariant>0 && attempts.at(-2)===error.message) reuse.gateRank=1;
         if (/citadel entrance|plaza ward entrance|Insufficient separated ward/.test(error.message)) {
           throw error;
         }

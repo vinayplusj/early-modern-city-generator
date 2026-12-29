@@ -1,5 +1,4 @@
-// Generate organic countryside road geometry using
-// deterministic smoothed value noise.
+// Countryside roads use a broad cubic bend and smaller seeded deviations.
 
 export const RURAL_GEOMETRY = Object.freeze({
   minBendSpacing: 60,
@@ -37,149 +36,100 @@ export function ruralGeometryFor(mode) {
   return Object.hasOwn(PRESETS,mode) ? PRESETS[mode] : RURAL_GEOMETRY;
 }
 
-// Cubic smoothstep interpolation.
-function smoothstep(t) {
-  return t * t * (3 - 2 * t);
+// Sweep is a fraction of longitudinal reach. A separate random stream
+// keeps the broad curve independent of the number of local samples.
+export const RURAL_CURVE = Object.freeze({
+  minSweep: 0.30,
+  maxSweep: 0.50,
+  minRun: 1,
+  changeChance: 0.30,
+  response: 0.62,
+  maxSlope: 0.32
+});
+
+export function ruralSweep(random) {
+  const {minSweep, maxSweep} = RURAL_CURVE;
+  const side = random() < 0.5 ? -1 : 1;
+  return side * (minSweep + (maxSweep - minSweep) * random());
 }
 
-
-// Generate deterministic lateral offset control points.
-//
-// Generate the profile once per road, rather than
-// generating new random values for every candidate.
+// Each run aims at one side of the broad curve. Ease towards its target
+// and limit the lateral step on short intervals.
 export function buildRuralNoiseProfile(
   random,
   maxLength = RURAL_GEOMETRY.maxLength,
   geometry = RURAL_GEOMETRY
 ) {
-  const knots = [{ s: 0, offset: 0 }];
-
-  let s = 0;
-  let sign = random() < 0.5 ? -1 : 1;
-
-  while (s < maxLength) {
-    const spacing =
-      geometry.minBendSpacing +
-      random() * (
-        geometry.maxBendSpacing -
-        geometry.minBendSpacing
-      );
-
-    const amplitude =
-      geometry.minAmplitude +
-      random() * (
-        geometry.maxAmplitude -
-        geometry.minAmplitude
-      );
-
-    s += spacing;
-
-    knots.push({
-      s,
-      offset: sign * amplitude
-    });
-
-    // Alternate sides to produce multiple meanders.
-    sign *= -1;
+  const {minRun, changeChance, response, maxSlope} = RURAL_CURVE;
+  const knots = [{s: 0, offset: 0, slope: 0}];
+  let side = random() < 0.5 ? -1 : 1;
+  let run = 0;
+  while (knots.at(-1).s < maxLength) {
+    if (run >= minRun && random() < changeChance) {
+      side = -side;
+      run = 0;
+    }
+    const step = geometry.minBendSpacing +
+      random() * (geometry.maxBendSpacing - geometry.minBendSpacing);
+    const amplitude = geometry.minAmplitude +
+      random() * (geometry.maxAmplitude - geometry.minAmplitude);
+    const prev = knots.at(-1);
+    const move = response * (side * amplitude - prev.offset);
+    const limit = maxSlope * step;
+    const offset = prev.offset + Math.max(-limit, Math.min(limit, move));
+    knots.push({s: prev.s + step, offset, slope: 0});
+    run++;
   }
 
+  // A shared slope makes adjacent cubic segments meet smoothly.
+  // At a local high or low point the slope stays zero.
+  for (let i = 1; i + 1 < knots.length; i++) {
+    const a = knots[i-1], b = knots[i], c = knots[i+1];
+    const left = (b.offset - a.offset) / (b.s - a.s);
+    const right = (c.offset - b.offset) / (c.s - b.s);
+    if (left * right > 0) b.slope = 2 * left * right / (left + right);
+  }
   return knots;
 }
 
+// Make the local cubic Hermite samples and broad curve once per reach.
+// The same samples work for every candidate heading and both sides.
+export function sampleRuralOffsets(profile, length, geometry = RURAL_GEOMETRY) {
+  const n = Math.max(geometry.minSamples, Math.ceil(length / geometry.sampleSpacing));
+  const samples = [];
+  let k = 0;
+  for (let i = 1; i <= n; i++) {
+    const s = length * i / n;
+    while (k + 2 < profile.length && s > profile[k + 1].s) k++;
+    const a = profile[k], b = profile[k + 1];
+    const h = b.s - a.s;
+    const t = Math.max(0, Math.min(1, (s - a.s) / h));
+    const noise = a.offset + (b.offset - a.offset) * t*t*(3 - 2*t)
+      + h*t*(1 - t)*((1 - t)*(a.slope ?? 0) - t*(b.slope ?? 0));
+    const u = s / length;
+    const bow = length * u*u*(1.30 - 0.30*u);
+    samples.push({s, bow, noise});
+  }
+  return samples;
+}
 
-// Generate a sampled countryside road.
-//
-// start: city exit point
-// tangent: incoming urban road direction
-// direction: candidate countryside heading
-// length: longitudinal road reach
-// profile: deterministic lateral offsets
-// amplitudeScale: strength of meanders
-// transitionLength: distance over which the road
-//                  transitions to its new heading
 export function buildRuralNoisePath({
-  start,
-  tangent,
-  direction,
-  length,
-  profile,
-  amplitudeScale = 1,
-  transitionLength = 80,
-  geometry = RURAL_GEOMETRY
+  start, tangent, direction, length, profile,
+  amplitudeScale = 1, transitionLength = 80, geometry = RURAL_GEOMETRY,
+  sweep = RURAL_CURVE.minSweep,
+  samples = sampleRuralOffsets(profile, length, geometry)
 }) {
-  const normal = {
-    x: -direction.y,
-    y: direction.x
-  };
-
-  const transition = Math.min(
-    transitionLength,
-    length * 0.5
-  );
-
-  const N = Math.max(
-    geometry.minSamples,
-    Math.ceil(
-      length / geometry.sampleSpacing
-    )
-  );
-
+  const transition = Math.min(transitionLength, length * 0.5);
   const path = [start];
-
-  let knotIndex = 0;
-
-  for (let i = 1; i <= N; i++) {
-    const s = length * i / N;
-
-    // Find the current noise interval.
-    while (
-      knotIndex < profile.length - 2 &&
-      s > profile[knotIndex + 1].s
-    ) {
-      knotIndex++;
-    }
-
-    const a = profile[knotIndex];
-    const b = profile[knotIndex + 1];
-
-    const t = Math.max(
-      0,
-      Math.min(1, (s - a.s) / (b.s - a.s))
-    );
-
-    // Smoothly interpolate lateral displacement.
-    const offset = amplitudeScale * (
-      a.offset +
-      (b.offset - a.offset) * smoothstep(t)
-    );
-
-    // Correct the initial heading.
-    //
-    // At s = 0, the derivative of the path
-    // follows the incoming urban road tangent.
-    //
-    // The correction gradually disappears.
-    let correction = 0;
-
-    if (s < transition) {
-      const u = s / transition;
-      correction = s * (1 - u) * (1 - u);
-    }
-
+  for (const {s, bow, noise} of samples) {
+    const offset = amplitudeScale * (sweep * bow + noise);
+    const correction = s < transition ? s * (1 - s / transition) ** 2 : 0;
     path.push({
-      x:
-        start.x +
-        direction.x * s +
-        normal.x * offset +
-        (tangent.x - direction.x) * correction,
-
-      y:
-        start.y +
-        direction.y * s +
-        normal.y * offset +
-        (tangent.y - direction.y) * correction
+      x: start.x + direction.x*s - direction.y*offset
+         + (tangent.x - direction.x)*correction,
+      y: start.y + direction.y*s + direction.x*offset
+         + (tangent.y - direction.y)*correction
     });
   }
-
   return path;
 }

@@ -49,7 +49,7 @@ export function reserveNaturalGates(ctx, wall) {
     const eligible = pool.filter(g => measure(g,base.nodes[g.inner]).ok);
     const choose = gates.length === 0 && eligible.length ? eligible : pool;
     const best = choose.sort((a,b) => distance(a,request)-distance(b,request) ||
-      a.segment-b.segment)[0];
+      a.segment-b.segment)[choose.length>1 ? ctx.params.gateRank ?? 0 : 0];
     if (!best) throw Error("Insufficient separated ward crossings for gate " + request.idx);
     const gate = {...best,idx:request.idx};
     gates.push(gate);

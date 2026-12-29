@@ -24,8 +24,16 @@ function masks(m) {
   const works = unionAll([polygon(m.citadel), ...m.bastionPolys.map(p=>polygon(p)),
     ...m.ravelins.map(p=>polygon(p)), ...wall]);
   const blocked = unionAll([works, difference(glacis,polygon(m.wallCurtain)), ...widths]);
-  const outside = difference(polygon(m.hullModel.outerHull.poly),
-    unionAll([polygon(m.wall), glacis, blocked]));
+  const hull=polygon(m.hullModel.outerHull.poly), fort=polygon(m.wall);
+  let outside;
+  try {
+    outside=difference(hull,unionAll([fort,glacis,blocked]));
+  } catch (error) {
+    if (error.message!=="[polygonOps] open overlay boundary") throw error;
+    // The full glacis already contains the annular exclusion in blocked.
+    // Rebuild this same union without overlaying its coincident rim twice.
+    outside=difference(hull,unionAll([fort,glacis,works,...widths]));
+  }
   return {blocked, outside, works};
 }
 
