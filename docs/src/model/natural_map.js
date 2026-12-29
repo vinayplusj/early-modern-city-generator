@@ -188,8 +188,9 @@ function biomeMasks(frame,centre,seed,count) {
     const arc=Array.from({length:15},(_,j)=>from(radius,left.end+sweep*(j+1)/16));
     return polygon([origin,...left.points,...arc,...right.points.slice().reverse()]);
   });
+}
 
-// Build fields outside the true dry city. Reserve rural road width before
+// Build fields outside the true dry city.
 // counting field area. Retain one multipolygon per broad use and biome.
 function agriculture(partition,wet,roads,centre,frame,seed){
   const city=polygon(partition.envelope);
