@@ -1,19 +1,21 @@
 // Natural city generation. All geometry uses model coordinates.
+import {biomeSelection} from "./biomes/regions.js";
 import { createCtx } from "./ctx.js";
 import { naturalFields } from "./fields/natural_fields.js";
-import { runNaturalPipeline } from "./pipeline/natural_pipeline.js";
-import { buildNaturalMap, applyRuralBiome } from "./natural_map.js";
-import { requireNaturalCity, auditNaturalGrowth } from "./terrain/natural_growth.js";
-import { withWardFacts } from "./wards/ward_facts.js";
 import { withBridgeLinks } from "./mesh/city_mesh/bridge_links.js";
+import {withRoadLinks} from "./mesh/city_mesh/road_links.js";
+import { buildNaturalMap, applyRuralBiome } from "./natural_map.js";
+import { runNaturalPipeline } from "./pipeline/natural_pipeline.js";
+import {coastShapeFor} from "./terrain/coast_shapes.js";
+import { requireNaturalCity, auditNaturalGrowth } from "./terrain/natural_growth.js";
 import {cityProfile} from "./wards/city_profile.js";
 import {chooseMarket} from "./wards/market.js";
-import {buildWardMasks, measureWardLand} from "./wards/ward_land.js";
 import {withMouthLand} from "./wards/mouth_land.js";
-import {assignWardUses} from "./wards/ward_uses.js";
 import {auditWardUses} from "./wards/ward_audit.js";
+import { withWardFacts } from "./wards/ward_facts.js";
+import {buildWardMasks, measureWardLand} from "./wards/ward_land.js";
 import {measureWardSizes} from "./wards/ward_sizes.js";
-import {coastShapeFor} from "./terrain/coast_shapes.js";
+import {assignWardUses} from "./wards/ward_uses.js";
 
 // Canonical generation space.
 //
@@ -59,8 +61,8 @@ const WARP_FORT = {
 // ---------------- Build / version stamp ----------------
 // Update this string when you make meaningful changes.
 export const GENERATOR_BUILD = {
-  version: "6.7",
-  buildDate: "2026-12-28",
+  version: "6.8",
+  buildDate: "2026-12-29",
   commit: "manual",
 };
 
@@ -99,6 +101,7 @@ function publish(city, seed, compact, requireComplete) {
 }
 
 export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site = {}) {
+  const choice=biomeSelection(site?.biome);
   if (site?.profile !== undefined) cityProfile(site.profile);
   const chosen = selectNaturalCity(
     seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site
@@ -107,7 +110,7 @@ export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDe
   const wardSizes=measureWardSizes(measured);
   const city=withCityProfile({...measured,wardSizes,
     activeMap:{...measured.activeMap,wardSizes}},site?.profile);
-  return withBiome(city,site?.biome);
+  return withBiome(city,choice);
 }
 
 function selectNaturalCity(seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site = {}) {
@@ -215,10 +218,11 @@ export function withBiome(city, selection) {
     throw new TypeError("Generate a Natural city before changing its biome.");
   }
   const activeMap = applyRuralBiome(city, selection);
-  return {
+  if (activeMap===city.activeMap && city.mesh.roadLinks) return city;
+  return withRoadLinks({
     ...city, activeMap, roadGraph:activeMap.roadGraph,
-    site: { ...city.site, agriculture: true, biome: activeMap.biomes.mode }
-  };
+    site:{...city.site,agriculture:true,biome:activeMap.biomes.selection}
+  });
 }
 
 // Keep the accepted geometry and cached land measurements for every purpose.
