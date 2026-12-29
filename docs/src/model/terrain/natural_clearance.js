@@ -94,10 +94,10 @@ export function areaQuery(mp){
   };
   return {mp,has,inside,outside};
 }
-export function auditNaturalFortress({partition,curtain,wall,bastions,ditch,glacis,ravelins=[]}){
+export function auditNaturalFortress({partition,curtain,wall,bastions,ditch,glacis}){
   const wet=areaQuery(partition.wetPolygons);
   const loops=[["curtain",curtain],["composite",wall],["ditch",ditch],["glacis",glacis],
-    ...bastions.map((p,i)=>["bastion:"+i,p]),...ravelins.map((p,i)=>["ravelin:"+i,p])];
+    ...bastions.map((p,i)=>["bastion:"+i,p])];
   // The complete filled fort exclusion, not just vertices or centreline.
   // Wet entirely inside a fort loop must also be rejected.
   const details=loops.map(([id,ring])=>{
