@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Early Modern Fantasy City Generator (Milestone 6.8)</title>
+  <title>Early Modern Fantasy City Generator (Milestone 6.9)</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -39,9 +39,6 @@
       font: inherit; color: #dedaf2; background: #002e4db8; color-scheme: dark;
     }
     select option { color: #dedaf2; background: #002033; }
-    .checks { display: grid; gap: 5px; align-self: center; }
-    .checks label { display: grid; grid-template-columns: auto 1fr; gap: 7px; align-items: center; }
-    input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: #e6a82e; }
     button {
       background: #e3c693; color: #101d28; border-color: #efdac4;
       font-weight: bold; cursor: pointer;
@@ -64,7 +61,8 @@
       border-radius: 3px; background: var(--swatch);
     }
     #biomeLegend .farm { color: #efd5a5; font-weight: 500; }
-    #coastView { height: 24px; min-width: 100px; font-size: 12px; }
+    #coastView { min-width: 100px; }
+    #biomeLegend .dock::before { border-radius: 50%; border-color: white; }
     #coastShape:disabled, .biomes select:disabled { opacity: .6; }
     .biomes {
       display: grid; align-items: end; gap: 6px 12px;
@@ -85,7 +83,6 @@
       .inputs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
       .inputs > label:last-of-type { grid-column: auto; }
       button { grid-column: 1 / -1; }
-      .checks { grid-template-columns: repeat(auto-fit, minmax(71px, 1fr)); gap: 5px; }
       label, #biomeLegend { font-size: 12px; }
       #biomeLegend > * { margin: 2px 6px; }
     }
@@ -157,10 +154,7 @@
       <label>Coast shape
         <select id="coastShape" disabled></select>
       </label>
-       <div class="checks">
-        <label><input id="dock" type="checkbox" disabled /> Dock</label>
-        <button id="coastView" type="button" aria-pressed="false" hidden>Show coast</button>
-      </div>
+      <button id="coastView" type="button" aria-pressed="false" hidden>Show coast</button>
       <button id="regen" type="button">Regenerate</button>
     </div>
     <div class="biomes" role="group" aria-label="Biomes" aria-describedby="biomeHelp">
@@ -188,7 +182,7 @@
       <output id="wardStatus" aria-live="polite"></output>
       <output id="routeStatus" aria-live="polite"></output>
       <details>
-        <summary>Target and assigned area by urban use</summary>
+        <summary>Urban uses and defence reserve</summary>
         <div id="demandShares"></div>
       </details>
     </div>
