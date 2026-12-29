@@ -1,7 +1,8 @@
 // Geometry queries used by the post-warp natural road layer.
-import {polygon,containsPolygon} from "../../geom/polygon_ops.js";
+import {polygon,containsPolygon,prepareContains} from "../../geom/polygon_ops.js";
 import {pointSegmentDistance} from "../../geom/poly.js";
 import {segmentIntersection} from "../../geom/intersections.js";
+
 const EPS=1e-6;
 export const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 export const mix=(a,b,t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});
@@ -24,11 +25,12 @@ export function areaQuery(mp){
   // Repeated tests of one vertex against this particular geometry.
   // Boundary inclusion changes the answer. Keep the two cases separate.
   const membership=[new WeakMap(),new WeakMap()];
+  const test=edges.length>=80 ? prepareContains(mp) : null;
   function has(p,boundary=false) {
     if (separate(p,p,0)) return false;
     const saved=membership[boundary ? 1 : 0], old=saved.get(p);
     if (old && old.x===p.x && old.y===p.y) return old.value;
-    const value=containsPolygon(mp,p,{boundary});
+    const value=test ? test(p,boundary) : containsPolygon(mp,p,{boundary});
     saved.set(p,{x:p.x,y:p.y,value});
     return value;
   }

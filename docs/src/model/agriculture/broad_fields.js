@@ -80,6 +80,15 @@ export function classifyBelt(layout,kinds,masks){
   for(const use of Object.keys(areas)){
     const parts=landUses.filter(f=>f.use===use).map(f=>f.polygons);
     if(!parts.length)continue;
+    // The clipped zones already partition the belt. Joining their nearly
+    // coincident edges again can lose a ring. Keep each piece for drawing.
+    if (!uniform && parts.length!==landUses.length) {
+      for (const polygons of parts) {
+        areas[use]+=polygonArea(polygons);
+        fields.push({use,polygons});
+      }
+      continue;
+    }
     const polygons=parts.length===landUses.length?layout.polygons:unionAll(parts);
     areas[use]=polygonArea(polygons);
     fields.push({use,polygons});

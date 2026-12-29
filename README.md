@@ -7,7 +7,7 @@ Procedural generator with deterministic geometry, fortifications, ward generatio
 Future Plans by Milestone Number
 ---
 
-### 6 Ward partition and extramural classification
+### 6 Ward partition and extramural classification (in progress)
 
 * Introduce City commercial profile as a generation parameter. Provide user Choice of Primary and secondary purpose of City
 * * Military headquarters, Government, Manufacture, Education, Religion, Inland trade, Maritime trade, Perishable trade, Non perishable trade, Finance, Mixed

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Early Modern Fantasy City Generator (Milestone 6.7)</title>
+  <title>Early Modern Fantasy City Generator (Milestone 6.8)</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -29,7 +29,7 @@
       display: grid; align-items: end; justify-content: center; gap: 12px;
       grid-template-columns: minmax(86px, 118px) minmax(88px, 116px)
         minmax(94px, 122px) minmax(155px, 195px) minmax(125px, 160px)
-        minmax(148px, 190px) max-content minmax(105px, 130px);
+        max-content minmax(105px, 130px);
     }
     label { font-size: 13px; }
     .inputs > label { display: grid; gap: 4px; min-width: 0; }
@@ -65,7 +65,17 @@
     }
     #biomeLegend .farm { color: #efd5a5; font-weight: 500; }
     #coastView { height: 24px; min-width: 100px; font-size: 12px; }
-    #coastShape:disabled { opacity: .6; }
+    #coastShape:disabled, .biomes select:disabled { opacity: .6; }
+    .biomes {
+      display: grid; align-items: end; gap: 6px 12px;
+      grid-template-columns: repeat(3,minmax(0,1fr)) minmax(180px,1.5fr);
+      margin: 8px auto 0; max-width: 1040px;
+    }
+    .biomes label { display: grid; gap: 3px; min-width: 0; }
+    .biomes small { color: #fff4cf; align-self: center; }
+    @media (max-width: 760px) {
+      .biomes { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    }
     @media (max-width: 1060px) {
       .inputs { grid-template-columns: 1fr 1fr 1fr 1.4fr; gap: 8px 12px; }
       .inputs > label:last-of-type { grid-column: auto; }
@@ -147,22 +157,18 @@
       <label>Coast shape
         <select id="coastShape" disabled></select>
       </label>
-      <label>Biome
-        <select id="biome">
-          <option value="broadleaf_forest" selected>Broadleaf forest</option>
-          <option value="coniferous_forest">Coniferous forest</option>
-          <option value="grassland">Grassland</option>
-          <option value="wetland">Wetland</option>
-          <option value="mountain">Mountains</option>
-          <option value="desert">Desert</option>
-          <option value="tundra">Tundra</option>
-        </select>
-      </label>
-      <div class="checks">
+       <div class="checks">
         <label><input id="dock" type="checkbox" disabled /> Dock</label>
         <button id="coastView" type="button" aria-pressed="false" hidden>Show coast</button>
       </div>
       <button id="regen" type="button">Regenerate</button>
+    </div>
+    <div class="biomes" role="group" aria-label="Biomes" aria-describedby="biomeHelp">
+      <label>Biome 1<select id="biome"></select></label>
+      <label>Biome 2<select id="biome2" disabled></select></label>
+      <label>Biome 3<select id="biome3" disabled></select></label>
+      <small id="biomeHelp">Choose up to three different biomes in order or use Automatic.
+        For a custom mix, the biome at each city exit shapes its road.</small>
     </div>
     <div class="purposes">
       <label>Primary purpose<select id="primaryPurpose"></select></label>

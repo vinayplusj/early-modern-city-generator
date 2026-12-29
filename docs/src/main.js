@@ -1,15 +1,11 @@
-import {createCitySession} from "./model/city_session.js";
 import { BIOME_NAMES } from "./model/biomes/regions.js";
-import {
-  withBiome,
-  withCityProfile,
-  MODEL_SPACE,
-} from "./model/generate.js";
+import {createCitySession} from "./model/city_session.js";
+import { MODEL_SPACE } from "./model/generate.js";
 import {COAST_SHAPES} from "./model/terrain/coast_shapes.js";
 import {worldFrame} from "./model/terrain/world_water.js";
 import { CITY_PURPOSES } from "./model/wards/city_profile.js";
-import { BIOME_COLOURS } from "./render/stages/biomes.js";
 import { render } from "./render/render.js";
+import { BIOME_COLOURS } from "./render/stages/biomes.js";
 import { FIELD_COLOURS, WARD_KEY, wardKey } from "./render/stages/natural_map.js";
 
 if (window.__EMCG_BOOTED__) {
@@ -79,6 +75,33 @@ function setOverview(on) {
   coastView.textContent=on ? "Show city" : "Show coast";
 }
 
+const biomeBoxes=["biome","biome2","biome3"].map(id=>document.getElementById(id));
+for (const [i,box] of biomeBoxes.entries()) {
+  const extra=i===0 ? ["auto","Automatic"] : ["","None"];
+  box.replaceChildren(...[extra,...Object.entries(BIOME_NAMES)].map(([value,label])=>{
+    const option=document.createElement("option");
+    option.value=value;
+    option.textContent=label;
+    return option;
+  }));
+}
+function showBiomes(value) {
+  const list=Array.isArray(value) ? value : [value];
+  for (const [i,box] of biomeBoxes.entries()) {
+    box.value=list[i] ?? "";
+    box.disabled=i>0 && (list[0]==="auto" || !list[i-1]);
+    for (const option of box.options) {
+      option.disabled=option.value!==box.value && list.includes(option.value);
+    }
+  }
+}
+function readBiomes() {
+  if (biomeBoxes[0].value==="auto") return "auto";
+  const list=biomeBoxes.map(b=>b.value).filter(Boolean);
+  return list.length===1 ? list[0] : list;
+}
+showBiomes("broadleaf_forest");
+
 function getInputs() {
   const water = String(
     document.getElementById("water").value || "none"
@@ -105,7 +128,7 @@ function getInputs() {
       profile: readProfile(),
       water, coastShape:coastShape.value,
       hasDock: water !== "none" && dock,
-      biome: document.getElementById("biome").value,
+      biome: readBiomes(),
       bridges: ["river", "river_mouth", "confluence"].includes(water),
     },
   };
@@ -153,7 +176,7 @@ function readProfile() {
 function changeProfile() {
   const profile=readProfile();
   if (!model) return;
-  model=withCityProfile(model,profile);
+  model=loadCity.update({profile});
   displayModel();
 }
 function showProfile() {
@@ -351,8 +374,9 @@ function updateBiomeLegend(layer, counts) {
     return item;
   }
 
-  const biomes = layer.kinds.map(kind =>
-    swatch(BIOME_NAMES[kind], BIOME_COLOURS[kind])
+  const dry=layer.regions.reduce((n,r)=>n+r.area,0);
+  const biomes=layer.regions.map(({kind,area})=>
+    swatch(BIOME_NAMES[kind]+" "+(100*area/dry).toFixed(1)+"%",BIOME_COLOURS[kind])
   );
   const labels = { cropland: "Cropland", pasture: "Pasture", orchard: "Orchards" };
   const farms = Object.entries(labels).map(([use, label]) => {
@@ -396,7 +420,12 @@ function regenerate() {
   });
 
   try {
-    model = loadCity(seed,bastionDensity,bastions,0,gateDensity,site);
+    const next=loadCity(seed,bastionDensity,bastions,0,gateDensity,site);
+    if (next===model && !wardPick.value && !document.getElementById("bridgeStatus").textContent) {
+      document.getElementById("routeStatus").textContent=model.activeMap.ruralStyle.warning ?? "";
+      return;
+    }
+    model=next;
   } catch (error) {
     console.error(error);
     if (model) {
@@ -433,6 +462,7 @@ function regenerate() {
 }
 
 function displayModel() {
+  showBiomes(model.site.biome);
   showProfile();
   showSizes();
   showMouth();
@@ -459,12 +489,12 @@ coastView.addEventListener("click",()=>{
   setOverview(!overview);
   renderCurrentModel();
 });
-document.getElementById("biome").addEventListener("change", event => {
+for (const box of biomeBoxes) box.addEventListener("change",()=>{
   if (!model) return;
   try {
-    model = withBiome(model, event.target.value);
+    model=loadCity.update({biome:readBiomes()});
   } catch (error) {
-    event.target.value=model.site.biome;
+    showBiomes(model.site.biome);
     document.getElementById("routeStatus").textContent="Biome unchanged. "+error.message;
     console.error(error);
     return;

@@ -25,9 +25,11 @@ function clean(r,ccw){
   for(const p of r){
     if(!Number.isFinite(p?.x)||!Number.isFinite(p?.y))fail("invalid coordinate");
     const q=snap(p);
-    if(!out.length||key(q)!==key(out.at(-1)))out.push(q);
+    // Snapped coordinates already share a grid. No string keys are needed.
+    const last=out.at(-1);
+    if(!last || q.x!==last.x || q.y!==last.y) out.push(q);
   }
-  if(out.length>1&&key(out[0])===key(out.at(-1)))out.pop();
+  if(out.length>1 && out[0].x===out.at(-1).x && out[0].y===out.at(-1).y) out.pop();
   const area=ringArea(out);
   if(out.length<3||Math.abs(area)<GRID*GRID)fail("degenerate ring");
   return (area>0)===ccw?out:out.reverse();
@@ -36,17 +38,21 @@ export function polygon(outer,holes=[]){return [{outer:clean(outer,true),holes:h
 export function polygonArea(mp){
   return mp.reduce((s,p)=>s+ringArea(p.outer)+p.holes.reduce((h,r)=>h+ringArea(r),0),0);
 }
-function inRing(p,r){
+function inRing(p,r,indices=null){
   let inside=false;
-  for(let i=0,j=r.length-1;i<r.length;j=i++){
-    const a=r[j],b=r[i];
+  const n=indices ? indices.length : r.length;
+  for(let k=0;k<n;k++){
+    const i=indices ? indices[k] : k;
+    const a=r[i ? i-1 : r.length-1],b=r[i];
     if((a.y>p.y)!==(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x) inside=!inside;
   }
   return inside;
 }
-function onRing(p,r){
-  for(let i=0,j=r.length-1;i<r.length;j=i++){
-    const a=r[j],b=r[i];
+function onRing(p,r,indices=null){
+  const n=indices ? indices.length : r.length;
+  for(let k=0;k<n;k++){
+    const i=indices ? indices[k] : k;
+    const a=r[i ? i-1 : r.length-1],b=r[i];
     if(p.x<Math.min(a.x,b.x)-TOL||p.x>Math.max(a.x,b.x)+TOL||p.y<Math.min(a.y,b.y)-TOL||p.y>Math.max(a.y,b.y)+TOL)continue;
     const dx=b.x-a.x,dy=b.y-a.y,L=len(a,b);
     if(Math.abs(cross(dx,dy,p.x-a.x,p.y-a.y))<=TOL*L &&
@@ -59,6 +65,33 @@ export function containsPolygon(mp,p,{boundary=false}={}){
   return mp.some(({outer,holes})=>{
     if(onRing(p,outer)||holes.some(r=>onRing(p,r)))return boundary;
     return inRing(p,outer)&&!holes.some(r=>inRing(p,r));
+  });
+}
+// Index edges by height for many queries against the same fixed polygon.
+// Keep the original edge order, direction, tolerance and crossing tests.
+function prepareRing(r) {
+  if (r.length<80) return {r,row:()=>null};
+  let lo=Infinity,hi=-Infinity;
+  for (const p of r) { lo=Math.min(lo,p.y); hi=Math.max(hi,p.y); }
+  const n=Math.min(128,Math.ceil(r.length/6));
+  const index=y=>Math.min(n-1,Math.max(0,Math.floor((y-lo)*n/(hi-lo || 1))));
+  const rows=Array.from({length:n},()=>[]);
+  for (let i=0;i<r.length;i++) {
+    const a=r[i ? i-1 : r.length-1], b=r[i];
+    const last=index(Math.max(a.y,b.y)+TOL);
+    for (let j=index(Math.min(a.y,b.y)-TOL);j<=last;j++) rows[j].push(i);
+  }
+  return {r,row:y=>rows[index(y)]};
+}
+
+// A null boundary policy is the overlay midpoint rule. It skips onRing.
+export function prepareContains(mp) {
+  const parts=mp.map(p=>({outer:prepareRing(p.outer),holes:p.holes.map(prepareRing)}));
+  return (p,boundary=false)=>parts.some(({outer,holes})=>{
+    const ids=outer.row(p.y);
+    if (boundary!==null && (onRing(p,outer.r,ids) ||
+        holes.some(h=>onRing(p,h.r,h.row(p.y))))) return boundary;
+    return inRing(p,outer.r,ids) && !holes.some(h=>inRing(p,h.r,h.row(p.y)));
   });
 }
 const inside=(mp,p)=>mp.some(({outer,holes})=>inRing(p,outer)&&!holes.some(r=>inRing(p,r)));
@@ -111,9 +144,10 @@ function node(a,b){
 function atomic(segs){
   const out=new Map();
   for(const s of segs){
-    s.cuts.sort((a,b)=>a.t-b.t||key(a.p).localeCompare(key(b.p)));
-    const cuts=[];
-    for(const c of s.cuts){
+    // Most edges have only their original, sorted endpoints.
+    const cuts=s.cuts.length===2 && s.L>TOL ? s.cuts : [];
+    if(cuts!==s.cuts) for(const c of s.cuts.sort((a,b)=>
+        a.t-b.t||key(a.p).localeCompare(key(b.p)))){
       if(cuts.length&&Math.abs(c.t-cuts.at(-1).t)*s.L<=TOL){
         // Prefer an exact existing endpoint at 0/1 and one deterministic
         // shared point for near-coincident intersections.
@@ -127,7 +161,10 @@ function atomic(segs){
       if(ka===kb)continue;
       const forward=ka<kb,k=forward?ka+"|"+kb:kb+"|"+ka;
       let e=out.get(k);
-      if(!e){e={a:forward?a:b,b:forward?b:a,sides:[null,null]};out.set(k,e);}
+      if(!e){
+        e={a:forward?a:b,b:forward?b:a,ka:forward?ka:kb,kb:forward?kb:ka,sides:[null,null]};
+        out.set(k,e);
+      }
       if(e.sides[s.operand]!==null&&e.sides[s.operand]!==forward)fail("overlapping input boundaries");
       e.sides[s.operand]=forward;
     }
@@ -137,15 +174,17 @@ function atomic(segs){
 function traceRings(boundary){
   const outgoing=new Map();
   for(const e of boundary){
-    const k=key(e.a);if(!outgoing.has(k))outgoing.set(k,[]);
+    const k=e.ka;if(!outgoing.has(k))outgoing.set(k,[]);
     outgoing.get(k).push(e);
   }
   // At a point-contact, follow the edge just clockwise from the incoming
   // reverse ray, keeping the filled planar face on the left.
   const angle=(a,b)=>Math.atan2(b.y-a.y,b.x-a.x);
   for(const e of boundary){
-    const options=outgoing.get(key(e.b))??[],back=angle(e.b,e.a);
-    if(!options.length)fail("open overlay boundary");
+    const options=outgoing.get(e.kb);
+    if(!options?.length)fail("open overlay boundary");
+    if(options.length===1){e.next=options[0];continue;}
+    const back=angle(e.b,e.a);
     e.next=options.slice().sort((p,q)=>{
       const cw=o=>(back-angle(o.a,o.b)+2*Math.PI)%(2*Math.PI);
       return cw(p)-cw(q)||key(p.b).localeCompare(key(q.b));
@@ -213,13 +252,17 @@ function overlay(a,b,op){
   if(!B.length)return op==="intersection"?[]:A;
   const as=segments(A,0),bs=segments(B,1);
   intersectSegments(as,bs);
+  const large=as.length*bs.length>=8192;
+  const testA=large && as.length>=80 ? prepareContains(A) : null;
+  const testB=large && bs.length>=80 ? prepareContains(B) : null;
   const result=[],f=(a,b)=>op==="union"?a||b:op==="intersection"?a&&b:a&&!b;
   for(const e of atomic([...as,...bs])){
     const m={x:(e.a.x+e.b.x)/2,y:(e.a.y+e.b.y)/2};
     const [aSide,bSide]=e.sides;
-    const a=aSide===null?inside(A,m):aSide,b=bSide===null?inside(B,m):bSide;
+    const a=aSide===null ? (testA ? testA(m,null) : inside(A,m)) : aSide;
+    const b=bSide===null ? (testB ? testB(m,null) : inside(B,m)) : bSide;
     const left=f(a,b),right=f(aSide===null?a:!a,bSide===null?b:!b);
-    if(left!==right)result.push(left?{a:e.a,b:e.b}:{a:e.b,b:e.a});
+    if(left!==right)result.push(left ? e : {a:e.b,b:e.a,ka:e.kb,kb:e.ka});
   }
   return traceRings(result);
 }
