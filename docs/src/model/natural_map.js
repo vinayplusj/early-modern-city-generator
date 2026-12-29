@@ -22,6 +22,7 @@ import {
   buildRuralNoisePath
 } from "./roads/rural_geometry.js";
 import {bankPairs,chooseBankTown} from "./wards/river_town.js";
+import {auditCoast} from "./terrain/coast_audit.js";
 
 const fail=m=>{throw Error("[naturalMap] "+m);};
 const EPS=1e-6, RURAL_HALF=1.5;
@@ -487,6 +488,7 @@ export function buildNaturalMap(city,selection,requireComplete=false){
   // Finite geography in canonical units, independent of browser dimensions.
   const frame=rect(centre,2200),wet=buildWetMask(partition.worldWater,frame).polygons;
   const dryLandscape=difference(polygon(frame),wet);
+  const coastAudit=auditCoast(partition.worldWater,wet,dryLandscape,frame);
   const fortPassages=wallOpenings(city.wall,plan);
   const bridgeOptions=bridgeExitChoices(plan,mesh,partition,wet);
   function evaluate(candidate){
@@ -580,7 +582,8 @@ export function buildNaturalMap(city,selection,requireComplete=false){
   const bridges=plan.bridges.map(b=>({id:b.id,edgeId:b.edgeId,deck:b.landings.map(l=>l.point),width:3}));
   const dock=plan.dock?.landing.point??null;
   return recolourNaturalMap({kind:"natural",seed:city.seed,centre,frame,worldWater:partition.worldWater,
-    wetPolygons:wet,dryLandscape,outerBoundary:partition.envelope,wards,mesh,transport:split.naturalTransport,
+    wetPolygons:wet,dryLandscape,outerBoundary:partition.envelope,wards,mesh,
+    transport:split.naturalTransport,...(coastAudit ? {coastAudit} : {}),
     roads,roadGraph,countryside:{...countryside,short},agriculture:{...fields,preferences},gates,primaryGate,bridges,dock,
     newTown,fortPassages,routeRepair:repair,approvedPlan:plan,
     audit:{ok:network.ok,network, // Planning completeness is reported separately.
