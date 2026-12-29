@@ -3,21 +3,9 @@
 import {polygon,polygonArea,intersection,containsPolygon} from "../../geom/polygon_ops.js";
 import {areaQuery} from "../terrain/natural_clearance.js";
 import {pointSegmentDistance} from "../../geom/poly.js";
+import {OUTWORK_FORMS} from "./outwork_forms.js";
 
 const MIN_GAP_AREA=1050, CLEARANCE=2.5, STEP=4;
-const horn=[[-.46,-.46],[-.35,.03],[-.5,.2],[-.32,.54],[-.15,.24],
-  [-.15,.1],[.15,.1],[.15,.24],[.32,.54],[.5,.2],[.35,.03],[.46,-.46]];
-const crescent=[[-.5,-.06],[0,.62],[.5,-.06],
-  ...Array.from({length:11},(_,i)=>{
-    const a=(i+1)*Math.PI/12;
-    return [.5*Math.cos(a),-.06-.32*Math.sin(a)];
-  })];
-const arrow=[[-.5,-.38],[0,.62],[.5,-.38],[0,-.22]];
-const forms=[
-  ["hornwork",horn,58,30],["hornwork",horn,46,24],
-  ["demilune",crescent,40,21],["ravelin",arrow,32,19]
-];
-
 function anchors(piece) {
   const region=[piece],test=areaQuery(region),sites=[];
   const rings=[piece.outer,...piece.holes];
@@ -44,12 +32,20 @@ function fits(poly,piece,test) {
     !piece.holes.some(h=>containsPolygon(poly,h[0],{boundary:true}));
 }
 
-export function fitGap(piece,centre,approaches=[]) {
+export function fitGap(piece,centre,approaches=[],gates=[]) {
   const available=polygonArea([piece]);
   if (available<MIN_GAP_AREA) return null;
   const {sites,test}=anchors(piece);
-  for (const [kind,shape,width,depth] of forms) {
+  // A secondary gate gets at most one preferred ravelin. It still
+  // has to pass the same complete footprint and approach tests.
+  const arrow=OUTWORK_FORMS.find(([kind])=>kind==="ravelin");
+  const choices=[...gates.map(g=>[...arrow,g]),...OUTWORK_FORMS];
+  for (const [kind,shape,width,depth,gate] of choices) {
     for (const p of sites) {
+      if (gate) {
+        const x=p.x-gate.x,y=p.y-gate.y;
+        if (Math.hypot(x,y)>85 || x*gate.normal.x+y*gate.normal.y<=0) continue;
+      }
       const radial=Math.atan2(p.y-centre.y,p.x-centre.x);
       for (const turn of [0,.22,-.22,.44,-.44]) {
         const angle=radial+turn, c=Math.cos(angle),s=Math.sin(angle);
@@ -59,7 +55,7 @@ export function fitGap(piece,centre,approaches=[]) {
         if (!fits(polygons,piece,test)) continue;
         const testWork=areaQuery(polygons);
         if (approaches.some(([a,b])=>!testWork.outside(a,b,CLEARANCE))) continue;
-        return {kind,width,depth,angle,polygons,area:polygonArea(polygons)};
+        return {kind,gateId:gate?.gateId ?? null,width,depth,angle,polygons,area:polygonArea(polygons)};
       }
     }
   }
@@ -76,13 +72,17 @@ export function addReserveOutworks(model,land) {
     openPolygons.forEach((p,i)=>queue.push({w:updated,i,area:polygonArea([p])}));
     return updated;
   });
+  const map=model.activeMap;
+  let gates=map.gates.filter(g=>g.gateId!==map.primaryGate.gateId)
+    .sort((a,b)=>a.gateId-b.gateId);
   while (queue.length) {
     queue.sort((a,b)=>b.area-a.area);
     const job=queue.shift();
     if (job.area<MIN_GAP_AREA) break;
     const {w,i}=job,piece=w.openPolygons[i];
-    const work=fitGap(piece,model.activeMap.centre,model.split.fort.approaches);
+    const work=fitGap(piece,map.centre,model.split.fort.approaches,gates);
     if (!work) continue;
+    if (work.gateId!=null) gates=gates.filter(g=>g.gateId!==work.gateId);
     const id=items.length;
     items.push({...work,id,wardId:w.id});
     w.outworkIds.push(id);
