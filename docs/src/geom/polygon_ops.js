@@ -12,7 +12,12 @@ const fail=msg=>{throw new Error("[polygonOps] "+msg);};
 export function ringArea(r){
   if(r.length<3)return 0;
   const o=r[0];
-  return edges(r).reduce((s,[a,b])=>s+cross(a.x-o.x,a.y-o.y,b.x-o.x,b.y-o.y),0)/2;
+  let sum=0;
+  for (let i=0;i<r.length;i++) {
+    const a=r[i],b=r[(i+1)%r.length];
+    sum+=cross(a.x-o.x,a.y-o.y,b.x-o.x,b.y-o.y);
+  }
+  return sum/2;
 }
 function clean(r,ccw){
   if(!Array.isArray(r))fail("invalid ring");
@@ -23,8 +28,9 @@ function clean(r,ccw){
     if(!out.length||key(q)!==key(out.at(-1)))out.push(q);
   }
   if(out.length>1&&key(out[0])===key(out.at(-1)))out.pop();
-  if(out.length<3||Math.abs(ringArea(out))<GRID*GRID)fail("degenerate ring");
-  return (ringArea(out)>0)===ccw?out:out.reverse();
+  const area=ringArea(out);
+  if(out.length<3||Math.abs(area)<GRID*GRID)fail("degenerate ring");
+  return (area>0)===ccw?out:out.reverse();
 }
 export function polygon(outer,holes=[]){return [{outer:clean(outer,true),holes:holes.map(h=>clean(h,false))}];}
 export function polygonArea(mp){
@@ -176,12 +182,37 @@ function traceRings(boundary){
   }
   return polys;
 }
+// Group consecutive segments without changing their order. A box that
+// cannot touch x can be skipped with exactly the original tolerance.
+function intersectSegments(as,bs) {
+  if (as.length*bs.length<8192) {
+    for (const x of as) for (const y of bs) node(x,y);
+    return;
+  }
+  const groups=[];
+  for (let i=0;i<bs.length;i+=16) {
+    const group={start:i,end:Math.min(i+16,bs.length),
+      minX:Infinity,minY:Infinity,maxX:-Infinity,maxY:-Infinity};
+    for (let j=i;j<group.end;j++) {
+      const e=bs[j];
+      group.minX=Math.min(group.minX,e.minX);
+      group.minY=Math.min(group.minY,e.minY);
+      group.maxX=Math.max(group.maxX,e.maxX);
+      group.maxY=Math.max(group.maxY,e.maxY);
+    }
+    groups.push(group);
+  }
+  for (const x of as) for (const g of groups) {
+    if (overlaps(x,g)) for (let j=g.start;j<g.end;j++) node(x,bs[j]);
+  }
+}
+
 function overlay(a,b,op){
   const A=normalize(a),B=normalize(b);
   if(!A.length)return op==="union"?B:[];
   if(!B.length)return op==="intersection"?[]:A;
   const as=segments(A,0),bs=segments(B,1);
-  for(const x of as)for(const y of bs)node(x,y);
+  intersectSegments(as,bs);
   const result=[],f=(a,b)=>op==="union"?a||b:op==="intersection"?a&&b:a&&!b;
   for(const e of atomic([...as,...bs])){
     const m={x:(e.a.x+e.b.x)/2,y:(e.a.y+e.b.y)/2};
