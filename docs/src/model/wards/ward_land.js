@@ -23,7 +23,7 @@ export function buildWardMasks(m) {
   const wall = fortPassages.wallSegments.map(([a,b]) => waterCapsule(a,b,halfWall));
   const glacis = polygon(m.glacisOuter);
   const works = unionAll([polygon(m.citadel), ...m.bastionPolys.map(p=>polygon(p)),
-    ...m.ravelins.map(p=>polygon(p)), ...wall]);
+    ...wall]);
   const blocked = unionAll([works, difference(glacis,polygon(m.wallCurtain)), ...widths]);
   const hull=polygon(m.hullModel.outerHull.poly), fort=polygon(m.wall);
   let outside;
