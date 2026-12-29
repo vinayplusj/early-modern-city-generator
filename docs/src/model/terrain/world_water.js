@@ -1,5 +1,8 @@
 // Milestone 5.15B foundation: independent, sampled world-space geography.
 // This module deliberately has no ward, graph, viewport or renderer dependency.
+import {coastShapeFor,islandShape,shapedShore} from "./coast_shapes.js";
+import {containsPolygon,polygon} from "../../geom/polygon_ops.js";
+import {waterCapsule} from "./wet_mask.js";
 import { rngFork } from "../rng/rng_fork.js";
 import { pointInPolyOrOn, pointSegmentDistance } from "../../geom/poly.js";
 import { segmentIntersection } from "../../geom/intersections.js";
@@ -112,9 +115,12 @@ const mainU = v => {
   const shoreV=u=>spec.shoreBase+wave(u,spec.shoreWave);
   const n=Math.ceil(2*E/40);
   let main=["river","river_mouth","confluence"].includes(kind)
-    ? sample(v=>pt(mainU(v),v),-E,E,n,centre):null;
-  const shore=["coast","river_mouth"].includes(kind)
-    ? sample(u=>pt(u,shoreV(u)),-E,E,n,centre):null;
+    ? sample(v=>pt(mainU(v),v),islandShape(spec.coastShape) ? -870 : -E,E,n,centre)
+    : null;
+  const shape=coastShapeFor(kind,spec.coastShape);
+  const shore=shape!=="open" ? shapedShore(spec,pt,sample,wave)
+    : ["coast","river_mouth"].includes(kind)
+      ? sample(u=>pt(u,shoreV(u)),-E,E,n,centre) : null;
   let tributary=null;
   if(kind==="confluence") {
     // The junction is an exact sampled point on the main river. The independently
@@ -177,10 +183,14 @@ export function assembleWorldWater(spec,{main,shore,tributary,deferMouth=false,w
   if(main) features.push(feature("main",main,12));
   if(tributary) features.push(feature("tributary",tributary,10));
   if(shore) features.push(feature("shoreline",shore,22));
-  // The rotated model-space square closes the sea on its seaward side.
-  const seaPolygon=shore?[...shore,pt(E,E),pt(-E,E)]:null;
+  // An island is a dry hole in the sea. Other shores reach both frame sides.
+  const island=spec.coastShape==="island";
+  const seaPolygon=island ? [pt(-E,-E),pt(E,-E),pt(E,E),pt(-E,E)]
+    : shore ? [...shore,pt(E,E),pt(-E,E)] : null;
+  const sea=spec.coastShape && spec.coastShape!=="open"
+    ? polygon(seaPolygon,island ? [shore.slice(0,-1)] : []) : null;
   return freeze({
-    kind,spec,warp,features,junctions,seaPolygon,
+    kind,spec,warp,features,junctions,seaPolygon,...(sea ? {sea} : {}),
     worldBounds:[pt(-E,-E),pt(E,-E),pt(E,E),pt(-E,E)],
     // Exact conceptual union of round-capped channel strokes and the sea.
     // Polygonal boolean dissolution is deliberately deferred to C1.
@@ -188,10 +198,15 @@ export function assembleWorldWater(spec,{main,shore,tributary,deferMouth=false,w
   });
 }
 
-export function generateWorldWater({seed,kind,centre,extent=4096,attempt=0,deferMouth=false}) {
+export function generateWorldWater({seed,kind,centre,extent=4096,attempt=0,deferMouth=false,
+  coastShape="open"}) {
   if(!KINDS.has(kind)||!Number.isFinite(seed)||!finitePoint(centre)||
      !Number.isInteger(attempt)||attempt<0||!Number.isFinite(extent)||extent<512||extent>8192) {
     throw new Error("[worldWater] invalid parameters");
+  }
+  coastShapeFor(kind,coastShape);
+  if (coastShape!=="open" && extent<2048) {
+    throw new RangeError("The selected coast needs at least 2048 model units of extent.");
   }
   const rng=rngFork(seed,"worldWater:"+attempt),pick=(a,b)=>a+(b-a)*rng();
   const waveParams=(a,b,l,m)=>({
@@ -200,6 +215,7 @@ export function generateWorldWater({seed,kind,centre,extent=4096,attempt=0,defer
   });
   const spec={
     seed,kind,centre:{...centre},extent,attempt,angle:pick(0,2*Math.PI),
+    ...(coastShape==="open" ? {} : {coastShape}),
     riverBase:pick(115,145),shoreBase:pick(125,155),
     mainWave:waveParams([18,36],[5,12],[65,150],[23,55]),
     shoreWave:waveParams([25,55],[8,20],[100,200],[35,70]),
@@ -210,10 +226,21 @@ export function generateWorldWater({seed,kind,centre,extent=4096,attempt=0,defer
   };
   return buildWorldWater(spec,{deferMouth});
 }
+export function containsSea(world,point) {
+  if (world.sea) return containsPolygon(world.sea,point,{boundary:true});
+  return !!world.seaPolygon && pointInPolyOrOn(point,world.seaPolygon);
+}
 
 export function containsWorldWater(world,point) {
   if(!finitePoint(point)) throw new Error("[worldWater] invalid point");
-  if(world.seaPolygon && pointInPolyOrOn(point,world.seaPolygon)) return true;
+  if(containsSea(world,point)) return true;
+  if (world.sea) {
+    return world.features.some(f=>f.points.some((b,i)=>{
+      if (!i) return false;
+      const a=f.points[i-1], r=f.width/2, d=pointSegmentDistance(point,a,b);
+      return d<=r || (d<2*r && containsPolygon(waterCapsule(a,b,r),point,{boundary:true}));
+    }));
+  }
   return world.features.some(f=>f.points.slice(1).some((b,i)=>
     pointSegmentDistance(point,f.points[i],b)<=f.width*.5));
 }

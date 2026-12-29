@@ -10,7 +10,7 @@ export const RURAL_GEOMETRY = Object.freeze({
   sampleSpacing: 20,
   minSamples: 10,
 
-  maxLength: 1200
+  maxLength: 2000
 });
 
 

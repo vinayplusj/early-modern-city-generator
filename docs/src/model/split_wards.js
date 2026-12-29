@@ -24,7 +24,7 @@ export function preparePreliminaryWater({ctx,seed,waterKind:kind}){
   check(s.innerSeedPlan,"Prepare Inner City seeds before preliminary water");
   s.preliminaryWorldWater=generateWorldWater({
     seed,kind,centre:s.innerSeedPlan.centre,attempt:ctx.params.compact.attempt,
-    deferMouth:true
+    coastShape:ctx.site.coastShape, deferMouth:true
   });
 }
 

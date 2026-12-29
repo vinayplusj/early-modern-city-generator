@@ -1,14 +1,16 @@
-import { CITY_PURPOSES } from "./model/wards/city_profile.js";
-import { BIOME_NAMES } from "./model/biomes/regions.js";
-import { BIOME_COLOURS } from "./render/stages/biomes.js";
-import { render } from "./render/render.js";
-import { FIELD_COLOURS, WARD_KEY, wardKey } from "./render/stages/natural_map.js";
 import {createCitySession} from "./model/city_session.js";
+import { BIOME_NAMES } from "./model/biomes/regions.js";
 import {
   withBiome,
   withCityProfile,
   MODEL_SPACE,
 } from "./model/generate.js";
+import {COAST_SHAPES} from "./model/terrain/coast_shapes.js";
+import {worldFrame} from "./model/terrain/world_water.js";
+import { CITY_PURPOSES } from "./model/wards/city_profile.js";
+import { BIOME_COLOURS } from "./render/stages/biomes.js";
+import { render } from "./render/render.js";
+import { FIELD_COLOURS, WARD_KEY, wardKey } from "./render/stages/natural_map.js";
 
 if (window.__EMCG_BOOTED__) {
   console.warn("main.js loaded twice");
@@ -60,6 +62,23 @@ function computeBastionTargetN({ density }) {
   return N;
 }
 
+const coastShape=document.getElementById("coastShape");
+const coastView=document.getElementById("coastView");
+coastShape.replaceChildren(...Object.entries(COAST_SHAPES).map(([value,label])=>{
+  const option=document.createElement("option");
+  option.value=value;
+  option.textContent=label;
+  return option;
+}));
+coastShape.value="open";
+let overview=false;
+
+function setOverview(on) {
+  overview=on;
+  coastView.setAttribute("aria-pressed",String(on));
+  coastView.textContent=on ? "Show city" : "Show coast";
+}
+
 function getInputs() {
   const water = String(
     document.getElementById("water").value || "none"
@@ -84,7 +103,7 @@ function getInputs() {
 
     site: {
       profile: readProfile(),
-      water,
+      water, coastShape:coastShape.value,
       hasDock: water !== "none" && dock,
       biome: document.getElementById("biome").value,
       bridges: ["river", "river_mouth", "confluence"].includes(water),
@@ -96,6 +115,13 @@ function syncWaterControls() {
   const water = String(document.getElementById("water").value || "none");
   const dockEl = document.getElementById("dock");
 
+  const coastal=water==="coast" || water==="river_mouth";
+  coastShape.disabled=!coastal;
+  coastView.hidden=!coastal;
+  if (!coastal) {
+    coastShape.value="open";
+    setOverview(false);
+  }
   const enabled = water !== "none";
   dockEl.disabled = !enabled;
 
@@ -265,6 +291,18 @@ function renderCurrentModel() {
   const below = Math.ceil(legend.getBoundingClientRect().height * ratio);
   const geography = model.activeMap;
   const extent = geography.outerBoundary.concat(geography.agriculture.envelope);
+  if (overview) {
+    const world=geography.worldWater, frame=worldFrame(world.spec);
+    const shore=world.features.find(f=>f.id==="shoreline");
+    if (shore) {
+      // Fit the coast near the city, not the remote edges of the sea.
+      for (const p of shore.points) {
+        if (Math.abs(frame.local(p).u)<1150) extent.push(p);
+      }
+      extent.push(frame.point(0,910));
+      if (world.spec.coastShape==="tied_island") extent.push(frame.point(0,-1930));
+    }
+  }
   const view = computeViewTransform(w, Math.max(1, h - above - below), extent);
   view.ty += above;
   ctx.save();
@@ -282,8 +320,21 @@ function renderCurrentModel() {
 
   ctx.restore();
 
+  if (overview) {
+    // Outside the finite landscape frame, leave a neutral margin.
+    const [a,,b]=geography.frame;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0,0,w,h);
+    ctx.rect(view.tx+a.x*view.scale,view.ty+a.y*view.scale,
+      (b.x-a.x)*view.scale,(b.y-a.y)*view.scale);
+    ctx.fillStyle="#152932";
+    ctx.fill("evenodd");
+    ctx.restore();
+  }
+
   // Debug only. This is render state, not model state.
-  window.__EMCG_VIEW__ = {
+    window.__EMCG_VIEW__ = {
     ...view,
     canvasWidth: w,
     canvasHeight: h,
@@ -348,6 +399,12 @@ function regenerate() {
     model = loadCity(seed,bastionDensity,bastions,0,gateDensity,site);
   } catch (error) {
     console.error(error);
+    if (model) {
+      document.getElementById("water").value=model.site.water;
+      document.getElementById("dock").checked=model.site.hasDock;
+      coastShape.value=model.site.coastShape ?? "open";
+      syncWaterControls();
+    }
     document.getElementById("bridgeStatus").textContent =
       "City generation failed. "+(model?"Previous map retained. ":"")+error.message;
     return;
@@ -396,6 +453,12 @@ document.getElementById("gateDensity")
   .addEventListener("change", regenerate);
 
 document.getElementById("water").addEventListener("change", regenerate);
+coastShape.addEventListener("change",regenerate);
+coastView.addEventListener("click",()=>{
+  if (!model || coastView.hidden) return;
+  setOverview(!overview);
+  renderCurrentModel();
+});
 document.getElementById("biome").addEventListener("change", event => {
   if (!model) return;
   try {
