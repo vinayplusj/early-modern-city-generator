@@ -21,6 +21,7 @@ export function prepareNaturalPrimaryRoads({ctx}){
   const s=ctx.state,old=ctx.params.growth?.split;
   const fort=fortGeometry(s,s.outworks??[]);
   s.split.naturalPrimaryRoads=planNaturalPrimaryRoads({
+    fortressAudit:s.split.naturalFortressAudit,
     partition:s.naturalPartition,transport:s.naturalTransport,fort,
     anchors:s.anchors,gates:s.fortGeometryWarped.gatesWarped,
     plazaWardId:s.inner.coreSet.plazaWardId,
