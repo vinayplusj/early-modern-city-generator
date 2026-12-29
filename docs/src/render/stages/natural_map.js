@@ -2,7 +2,7 @@
 // no mapProjection, independent shoreline, or radial river extension.
 import {drawBackground} from "./background.js";
 import {drawNaturalBiomeSymbols} from "./biomes.js";
-import {drawMoatworksAndRavelins} from "./moatworks_ravelins.js";
+import {drawMoatworks} from "./moatworks.js";
 import {drawGatesAndPrimaryGate} from "./gates.js";
 import {drawCitadel} from "./citadel.js";
 import {drawLandmarksAndCentre} from "./landmarks.js";
@@ -22,7 +22,9 @@ export const WARD_KEY = {
   works:["Existing works","#72566b"],
   hornwork:["Hornwork","#97452f"],
   demilune:["Demilune","#337570"],
-  ravelin:["Additional ravelin","#bd772e"],
+  ravelin:["Ravelin","#bd772e"],
+  tenaille:["Tenaille","#674b96"],
+  crownwork:["Crownwork","#365b89"],
   dock:["Dock","#173e57"],
   plaza:["Plaza","#e9bd65"], citadel:["Citadel","#ead1b9"],
   inner:["Inner ward","#f3e7cb"], fortress_ring:["Fortress ring","#c89e91"],
@@ -208,7 +210,7 @@ export function renderNaturalMap(ctx,model){
   }
   ctx.restore();
   // Keep the same fort geometry that was audited against natural water.
-  drawMoatworksAndRavelins(ctx,model);
+  drawMoatworks(ctx,model);
   // Draw the closed fort's audited stroke except for its explicit openings.
   // The closed polygon itself remains available for containment tests.
   ctx.beginPath();
