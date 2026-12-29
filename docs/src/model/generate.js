@@ -61,7 +61,7 @@ const WARP_FORT = {
 // ---------------- Build / version stamp ----------------
 // Update this string when you make meaningful changes.
 export const GENERATOR_BUILD = {
-  version: "6.8",
+  version: "6.9",
   buildDate: "2026-12-29",
   commit: "manual",
 };
@@ -132,7 +132,7 @@ function selectNaturalCity(seed, bastionDensity, bastionTargetN, gateCount, gate
     const ctx = createCtx({
       seed, w: width, h: height,
       site: {
-        water, coastShape, hasDock: Boolean(site?.hasDock) && water !== "none",
+        water, coastShape, hasDock: water !== "none",
         bridges: site?.bridges !== false
       },
       params: {
