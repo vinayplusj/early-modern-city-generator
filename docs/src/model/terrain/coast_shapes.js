@@ -50,15 +50,18 @@ export function shapedShore(spec,pt,sample,wave) {
 
   const corner=sign=>[sign*edge,height(sign*edge)];
   const bend=shoreWave.a*.7;
-  // Perturb only distant island slopes. Keep the front joins, neck and
+  // Perturb only distant island slopes. Keep the front joins and
   // mainland endpoints fixed. Reuse the same seed on both island types.
   function distant([u,v]) {
     if (isLagoon || Math.abs(u)>=E) return pt(u,v);
     const t=Math.min(1,Math.max(0,Math.abs(u)-640,-v-320)/300);
     const k=t*Math.min(1,Math.max(0,(Math.abs(u)-150)/260));
     const {phase:p,phase2:q}=shoreWave;
-    return pt(u+k*(67*Math.sin(v/160+p)+23*Math.sin((u+v)/68+q)),
-      v+k*(54*Math.sin(u/156+q)+21*Math.cos((u-v)/66+p)));
+    // Deflect both banks together. This keeps the isthmus continuous.
+    const neck=shape==="tied_island" ?
+      13*Math.sin((v+1540)/105+p)*Math.max(0,1-Math.abs(u)/220) : 0;
+    return pt(u+neck+k*(67*Math.sin(v/160+p)+23*Math.sin((u+v)/68+q)),
+              v+k*(54*Math.sin(u/156+q)+21*Math.cos((u-v)/66+p)));
   }
   function side(sign) {
     const k=sign*bend;
@@ -66,9 +69,10 @@ export function shapedShore(spec,pt,sample,wave) {
       [E,640],[1220,675+k],[725,645],[390,700-k],[110,645],
       [75,565],[240,510],[480,560+k],[660,490],[715,315]
     ] : [
-      [E,-1730],[1100,-1770+k],[625,-1670],[270,-1730],
-      [100,-1680],[94,-1530],[128,-1415],[435,-1390+k],
-      [830,-1120],[1090,-670+k],[985,-300],[785,-35]
+      [E,-1770],[1130,-1740+k],[710,-1850],[320,-1770],
+      [105,-1760],[53,-1710],[45,-1640],[39,-1540],[45,-1430],
+      [50,-1370],[105,-1320],[390,-1310+k],[815,-1120],
+      [1090,-670+k],[985,-300],[785,-35]
     ];
     return round([...path.map(([u,v])=>[sign*u,v]),corner(sign)])
       .slice(0,-1).map(distant);
