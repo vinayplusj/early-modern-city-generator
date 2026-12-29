@@ -4,6 +4,7 @@
 import { polygon, intersection, unionAll, polygonArea } from "../../geom/polygon_ops.js";
 
 const SIDES=24;
+export const STROKE_SCALE=1/Math.cos(Math.PI/SIDES);
 const cross=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
 function hull(points){
   const sorted=points.slice().sort((a,b)=>a.x-b.x||a.y-b.y);
@@ -50,7 +51,9 @@ export function buildWetMask(world,envelope) {
 
 function computeMask(world,envelope,strokes){
   const landFrame=polygon(envelope),bbox=bounds(envelope),parts=[];
-  if(world.seaPolygon)parts.push(intersection(landFrame,polygon(world.seaPolygon)));
+  if (world.seaPolygon) {
+    parts.push(intersection(landFrame,world.sea ?? polygon(world.seaPolygon)));
+  }
   let capsuleCount=0;
   for(const f of world.features){
     const ids=[],r=f.width*.5;
