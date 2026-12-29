@@ -1,4 +1,5 @@
 // Map symbols stay in model coordinates when the viewport changes.
+import {sampleBlend} from "../../model/biomes/natural_regions.js";
 import { rngFork } from "../../model/rng/rng_fork.js";
 
 export const BIOME_COLOURS = Object.freeze({
@@ -104,74 +105,101 @@ const symbols = {
   desert: [30, 0.67, dune], tundra: [22, 0.57, tundra], mountain: [27, 0.79, mountain],
 };
 
-// Clip the whole group at once to hide internal seams. Anchor the grid
-// globally and jitter each site independently of traversal and zoom.
-function drawGroup(ctx, layer, kind, ink) {
-  const [spacing, chance, symbol] = symbols[kind];
-  // Bound the symbol count even in a nearly collapsed window.
-  const step = spacing * (layer.detail ?? 1);
-  const rect = layer.bounds;
-  const left = rect ? rect.left / step : -Infinity;
-  const right = rect ? rect.right / step : Infinity;
-  const top = rect ? rect.top / step : -Infinity;
-  const bottom = rect ? rect.bottom / step : Infinity;
-  const rows = new Map();
-  ctx.save();
-  ctx.beginPath();
-  for (const region of layer.regions) {
-    if (region.kind !== kind) continue;
-    const poly = region.poly;
-    ctx.moveTo(poly[0].x, poly[0].y);
-    for (let i=1; i<poly.length; i++) ctx.lineTo(poly[i].x, poly[i].y);
-    ctx.closePath();
-    const xs = poly.map(p => p.x/step), ys = poly.map(p => p.y/step);
-    const xmin = Math.floor(Math.max(left, Math.min(...xs))) - 1;
-    const xmax = Math.ceil(Math.min(right, Math.max(...xs))) + 1;
-    const ymin = Math.floor(Math.max(top, Math.min(...ys))) - 1;
-    const ymax = Math.ceil(Math.min(bottom, Math.max(...ys))) + 1;
-    if (xmin > xmax || ymin > ymax) continue;
-    for (let y=ymin; y<=ymax; y++) {
-      if (!rows.has(y)) rows.set(y, new Set());
-      for (let x=xmin; x<=xmax; x++) rows.get(y).add(x);
-    }
+// Smooth only the appearance. The model uses the original polygons for
+// farm areas, percentages and road presets. The caller clips to dry land.
+const blends=new WeakMap();
+function sheet(w,h) {
+  const canvas=typeof OffscreenCanvas==="function" ?
+    new OffscreenCanvas(w,h) : document.createElement("canvas");
+  canvas.width=w; canvas.height=h;
+  return canvas;
+}
+
+function blendFor(map) {
+  const {kinds,masks}=map.biomes;
+  if (blends.has(masks)) return blends.get(masks);
+  const [o,b]=map.frame, span=b.x-o.x;
+  const n=Math.ceil(span/8),scale=n/span;
+  const canvas=sheet(n,n),g=canvas.getContext("2d");
+  const image=g.createImageData(n,n);
+  const weights=kinds.map(()=>new Float32Array(n*n));
+  for (let j=0;j<n;j++) for (let i=0;i<n;i++) {
+    const index=j*n+i;
+    sampleBlend(map.biomes.field,o.x+(i+.5)/scale,o.y+(j+.5)/scale,weights,index);
+    image.data[4*index+3]=255;
   }
-  ctx.fillStyle = BIOME_COLOURS[kind];
-  ctx.fill();
-  ctx.clip();
-  // Clip a single composite instead of clipping every tree and stone.
-  const {a,b,c,d,e,f} = ctx.getTransform();
-  ink.setTransform(1, 0, 0, 1, 0, 0);
-  ink.clearRect(0, 0, ink.canvas.width, ink.canvas.height);
-  ink.setTransform(a, b, c, d, e, f);
-  for (const y of [...rows.keys()].sort((a,b) => a-b)) {
-    for (const x of rows.get(y)) {
-      const rand = rngFork(layer.seed, "biomes:"+kind+":"+x+":"+y);
-      if (rand() > chance) continue;
-      ink.save();
-      ink.translate((x+0.62*(rand()-0.5))*step, (y+0.56*(rand()-0.5))*step);
-      const scale = 0.72 + 0.52*rand();
-      ink.scale(scale,scale);
-      symbol(ink,rand);
-      ink.restore();
+  const result={canvas,g,image,weights,span,origin:o,n,scale,last:null};
+  blends.set(masks,result);
+  return result;
+}
+
+function paintMix(ctx,map) {
+  const mix=blendFor(map);
+  const {canvas,g,image,weights,span,origin:o}=mix;
+  const palette=map.biomes.kinds.join(",");
+  if (mix.last!==palette) {
+    const colours=map.biomes.kinds.map(k=>[1,3,5].map(i=>
+      parseInt(BIOME_COLOURS[k].slice(i,i+2),16)));
+    for (let j=0;j<weights[0].length;j++) for (let c=0;c<3;c++) {
+      let v=0;
+      for (let i=0;i<weights.length;i++) v+=weights[i][j]*colours[i][c];
+      image.data[4*j+c]=v;
     }
+    g.setTransform(1,0,0,1,0,0);
+    g.putImageData(image,0,0);
+    mix.last=palette;
   }
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.drawImage(ink.canvas, 0, 0);
-  ctx.restore();
+  ctx.imageSmoothingEnabled=true;
+  ctx.drawImage(canvas,o.x,o.y,span,span);
+  return mix;
 }
 
 export function drawNaturalBiomeSymbols(ctx,map) {
-  const {a,d,e,f}=ctx.getTransform(),{width,height}=ctx.canvas;
-  if(a<=0||d<=0)return;
-  const bounds={left:-e/a,right:(width-e)/a,top:-f/d,bottom:(height-f)/d};
-  const detail=Math.max(1,(bounds.right-bounds.left)/2300,(bounds.bottom-bounds.top)/2300);
-  const sheet=typeof OffscreenCanvas==="function"
-    ? new OffscreenCanvas(width,height):document.createElement("canvas");
-  sheet.width=width;sheet.height=height;
-  const ink=sheet.getContext("2d");
+  const {width,height}=ctx.canvas;
+  const {a,b,c,d,e,f}=ctx.getTransform(),det=a*d-b*c;
+  if (!det) return;
+  const {kinds}=map.biomes;
+  const mix=kinds.length>1 ? paintMix(ctx,map) : null;
+  if (!mix) {
+    const [lo,,hi]=map.frame;
+    ctx.fillStyle=BIOME_COLOURS[kinds[0]];
+    ctx.fillRect(lo.x,lo.y,hi.x-lo.x,hi.y-lo.y);
+  }
+  // Draw all symbols together. Only the dry-land clip can cut a symbol.
+  const world=(x,y)=>({x:((x-e)*d-(y-f)*c)/det,y:((y-f)*a-(x-e)*b)/det});
+  const corners=[world(0,0),world(width,0),world(width,height),world(0,height)];
+  const xs=corners.map(p=>p.x),ys=corners.map(p=>p.y);
+  const [lo,,hi]=map.frame;
+  const left=Math.max(lo.x,Math.min(...xs)),right=Math.min(hi.x,Math.max(...xs));
+  const top=Math.max(lo.y,Math.min(...ys)),bottom=Math.min(hi.y,Math.max(...ys));
+  const detail=Math.max(1,(right-left)/2300,(bottom-top)/2300);
+  const ink=sheet(width,height).getContext("2d");
+  ink.setTransform(a,b,c,d,e,f);
   ink.lineCap="round";ink.lineJoin="round";ink.lineWidth=1.3;
-  const layer={seed:map.seed,detail,bounds,regions:map.biomes.regions.flatMap(r=>
-    r.polygons.map(p=>({kind:r.kind,poly:p.outer})))};
-  // Caller holds the even-odd dry-land clip, including all wet holes.
-  for(const kind of map.biomes.kinds)drawGroup(ctx,layer,kind,ink);
+  for (const [i,kind] of kinds.entries()) {
+    const [spacing,chance,symbol]=symbols[kind], step=spacing*detail;
+    for (let y=Math.floor(top/step)-1;y<=Math.ceil(bottom/step)+1;y++) {
+      for (let x=Math.floor(left/step)-1;x<=Math.ceil(right/step)+1;x++) {
+        const rand=rngFork(map.seed,"biomes:"+kind+":"+x+":"+y);
+        const roll=rand();
+        if (roll>chance) continue;
+        const u=(x+.62*(rand()-.5))*step,v=(y+.56*(rand()-.5))*step;
+        if (mix) {
+          const ix=Math.floor((u-lo.x)*mix.scale), iy=Math.floor((v-lo.y)*mix.scale);
+          if (ix<0 || iy<0 || ix>=mix.n || iy>=mix.n ||
+              roll>=chance*mix.weights[i][iy*mix.n+ix]) continue;
+        }
+        ink.save();
+        ink.translate(u,v);
+        const size=.72+.52*rand();
+        ink.scale(size,size);
+        symbol(ink,rand);
+        ink.restore();
+      }
+    }
+  }
+  ctx.save();
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.drawImage(ink.canvas,0,0);
+  ctx.restore();
 }

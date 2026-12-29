@@ -14,11 +14,11 @@ const unit=(a,b)=>{const L=distance(a,b);return L>EPS?{x:(b.x-a.x)/L,y:(b.y-a.y)
 const move=(p,v,d)=>({x:p.x+d*v.x,y:p.y+d*v.y});
 export function planNaturalPrimaryRoads({partition,transport,fort,anchors,gates,plazaWardId,citadelWardId,primaryGateId,previous,previousEnvelope,fortressAudit}){
   const base=transport.base,clearance=fortressAudit ?? auditNaturalFortress({partition,...fort});
-  const {curtain,bastions,glacis,ravelins=[],citadel}=fort;
+  const {curtain,bastions,glacis,citadel}=fort;
   const dry=areaQuery(partition.dryPolygons),wet=areaQuery(partition.wetPolygons);
   const inside=areaQuery(polygon(curtain)),outside=areaQuery(polygon(glacis));
   const cit=areaQuery(polygon(citadel));
-  const obstacles=[...bastions,...ravelins].map(r=>areaQuery(polygon(r)));
+  const obstacles=bastions.map(r=>areaQuery(polygon(r)));
   const unobstructed=(a,b,pad=PAD)=>obstacles.every(o=>o.outside(a,b,pad));
   // Reject impossible fortress approaches before scanning detailed banks.
   const regular=(z,a,b)=>

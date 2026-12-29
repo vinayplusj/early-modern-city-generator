@@ -107,10 +107,6 @@ function getInputs() {
     document.getElementById("water").value || "none"
   );
 
-  const dock = Boolean(
-    document.getElementById("dock").checked
-  );
-
   const bastionDensity = String(
     document.getElementById("bastionDensity").value || "medium"
   );
@@ -127,7 +123,6 @@ function getInputs() {
     site: {
       profile: readProfile(),
       water, coastShape:coastShape.value,
-      hasDock: water !== "none" && dock,
       biome: readBiomes(),
       bridges: ["river", "river_mouth", "confluence"].includes(water),
     },
@@ -136,8 +131,6 @@ function getInputs() {
 
 function syncWaterControls() {
   const water = String(document.getElementById("water").value || "none");
-  const dockEl = document.getElementById("dock");
-
   const coastal=water==="coast" || water==="river_mouth";
   coastShape.disabled=!coastal;
   coastView.hidden=!coastal;
@@ -145,11 +138,6 @@ function syncWaterControls() {
     coastShape.value="open";
     setOverview(false);
   }
-  const enabled = water !== "none";
-  dockEl.disabled = !enabled;
-
-  // If there is no water, docks cannot exist.
-  if (!enabled) dockEl.checked = false;
 }
 
 const loadCity=createCitySession();
@@ -192,6 +180,18 @@ function showProfile() {
   const summary=document.createElement("strong");
   summary.textContent="Square model units. Available for demand "+units(budget)+
     ". Market "+units(marketArea)+". Bastions / Outworks "+units(reserveArea)+".";
+  const {items,audit}=model.wardLand.outworks;
+  summary.textContent+=" Within the reserve, existing works cover "+units(audit.existing)+
+    ", "+items.length+" new works cover "+units(audit.added)+
+    ", other exclusions cover "+units(audit.other)+
+    " and "+units(audit.remaining)+" remains open.";
+  const {island,totalArea}=model.activeMap.agriculture;
+  if (island) {
+    const pct=a=>(100*a/island.dryArea).toFixed(2)+"%";
+    summary.textContent+=" Dry island land covers "+units(island.dryArea)+
+      " square model units. The city occupies "+pct(island.cityArea)+
+      ", farmland "+pct(totalArea)+" and access roads "+pct(island.accessArea)+".";
+  }
   list.replaceChildren(summary,...rows.map(r=>{
     const row=document.createElement("span");
     row.textContent=WARD_KEY[r.use][0]+" · "+(100*r.share).toFixed(1)+
@@ -260,8 +260,10 @@ function inspectWard() {
       : w.urbanUse ? WARD_KEY[w.urbanUse][0] : "No urban use",
                     "Dry "+units(w.dryArea),"Eligible "+units(w.eligibleArea),
     "Excluded "+units(w.excludedArea),"Open reserve "+units(w.openArea),
+    ...(w.reserved ? ["New works "+units(w.outworkArea),
+      ...w.outworkIds.map(id=>WARD_KEY[model.wardLand.outworks.items[id].kind][0])] : []),
     "Street frontage "+units(w.streetFrontage),"Water frontage "+units(w.waterFrontage),
-    w.useReason].join(" · ");
+                  w.useReason].join(" · ");
 }
 wardView.addEventListener("change",()=>{ if (model) displayModel(); });
 wardPick.addEventListener("change",()=>{
@@ -320,10 +322,10 @@ function renderCurrentModel() {
     if (shore) {
       // Fit the coast near the city, not the remote edges of the sea.
       for (const p of shore.points) {
-        if (Math.abs(frame.local(p).u)<1150) extent.push(p);
+        if (Math.abs(frame.local(p).u)<(geography.agriculture.island ? 540 : 1150)) extent.push(p);
       }
-      extent.push(frame.point(0,910));
-      if (world.spec.coastShape==="tied_island") extent.push(frame.point(0,-1930));
+      extent.push(frame.point(0,geography.agriculture.island ? 310 : 910));
+      if (world.spec.coastShape==="tied_island") extent.push(frame.point(0,-1080));
     }
   }
   const view = computeViewTransform(w, Math.max(1, h - above - below), extent);
@@ -389,10 +391,12 @@ function updateBiomeLegend(layer, counts) {
   if (wardView.value==="use") keys.add("excluded");
   if (model.wards.some(w=>w.openArea>0)) keys.add("open");
   keys.add("works");
+  for (const work of model.wardLand.outworks.items) keys.add(work.kind);
+  if (model.activeMap.dock) keys.add("dock");
   if (model.wards.some(w=>w.newTown)) keys.add("outline");
   const districts=Object.keys(WARD_KEY).filter(k=>keys.has(k)).map(k=>{
     const item=swatch(...WARD_KEY[k]);
-    item.className=k==="outline" ? "district outline" : "district";
+    item.className="district "+k;
     return item;
   });
   legend.replaceChildren(...districts, ...biomes, ...farms);
@@ -430,7 +434,6 @@ function regenerate() {
     console.error(error);
     if (model) {
       document.getElementById("water").value=model.site.water;
-      document.getElementById("dock").checked=model.site.hasDock;
       coastShape.value=model.site.coastShape ?? "open";
       syncWaterControls();
     }
@@ -500,9 +503,6 @@ for (const box of biomeBoxes) box.addEventListener("change",()=>{
     return;
   }
   displayModel();
-});
-document.getElementById("dock").addEventListener("change", () => {
-  regenerate();
 });
 
 // A warning, a wrapped legend or a font change can resize just one panel.

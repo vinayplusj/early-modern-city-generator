@@ -2,6 +2,7 @@
 import { polygon, polygonArea, unionAll, difference, intersection, containsPolygon }
   from "../../geom/polygon_ops.js";
 import { pointSegmentDistance } from "../../geom/poly.js";
+import { addReserveOutworks } from "./reserve_outworks.js";
 import { distance, mix } from "../terrain/natural_clearance.js";
 import { waterCapsule } from "../terrain/wet_mask.js";
 
@@ -22,7 +23,7 @@ export function buildWardMasks(m) {
   const wall = fortPassages.wallSegments.map(([a,b]) => waterCapsule(a,b,halfWall));
   const glacis = polygon(m.glacisOuter);
   const works = unionAll([polygon(m.citadel), ...m.bastionPolys.map(p=>polygon(p)),
-    ...m.ravelins.map(p=>polygon(p)), ...wall]);
+    ...wall]);
   const blocked = unionAll([works, difference(glacis,polygon(m.wallCurtain)), ...widths]);
   const hull=polygon(m.hullModel.outerHull.poly), fort=polygon(m.wall);
   let outside;
@@ -134,5 +135,5 @@ export function measureWardLand(model,market,masks=buildWardMasks(model)) {
       openPolygons,openArea:total(openPolygons),travel,reservationReason:reason,
       marketNeighbour:market.neighbourIds.includes(w.id) && travel.market!=null};
   });
-  return {records,works};
+  return addReserveOutworks(model,{records,works});
 }

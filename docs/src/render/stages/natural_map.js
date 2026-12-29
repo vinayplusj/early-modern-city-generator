@@ -1,8 +1,8 @@
 // Natural geography renderer. Every filled ring comes from the model;
 // no mapProjection, independent shoreline, or radial river extension.
 import {drawBackground} from "./background.js";
-import {drawNaturalBiomeSymbols,BIOME_COLOURS} from "./biomes.js";
-import {drawMoatworksAndRavelins} from "./moatworks_ravelins.js";
+import {drawNaturalBiomeSymbols} from "./biomes.js";
+import {drawMoatworks} from "./moatworks.js";
 import {drawGatesAndPrimaryGate} from "./gates.js";
 import {drawCitadel} from "./citadel.js";
 import {drawLandmarksAndCentre} from "./landmarks.js";
@@ -20,6 +20,12 @@ export const WARD_KEY = {
   bastions_outworks:["Bastions / Outworks","#c4909f"],
   open:["Open defence reserve","#edd0d9"],
   works:["Existing works","#72566b"],
+  hornwork:["Hornwork","#97452f"],
+  demilune:["Demilune","#337570"],
+  ravelin:["Ravelin","#bd772e"],
+  tenaille:["Tenaille","#674b96"],
+  crownwork:["Crownwork","#365b89"],
+  dock:["Dock","#173e57"],
   plaza:["Plaza","#e9bd65"], citadel:["Citadel","#ead1b9"],
   inner:["Inner ward","#f3e7cb"], fortress_ring:["Fortress ring","#c89e91"],
   new_town:["New Town","#dfb895"], unclassified:["Unclassified","#eee1c8"],
@@ -96,6 +102,16 @@ function drawWards(ctx,model) {
     if (w.reserved && w.openPolygons.length) fill(ctx,w.openPolygons,WARD_KEY.open[1]);
   }
   fill(ctx,model.wardLand.works,WARD_KEY.works[1]);
+  for (const work of model.wardLand.outworks.items) {
+    ctx.save();
+    fill(ctx,work.polygons,WARD_KEY[work.kind][1]);
+    ctx.clip("evenodd");
+    ctx.lineJoin="round";
+    // Draw the rim inwards, so the full symbol stays in the checked area.
+    ctx.strokeStyle="#49373a"; ctx.lineWidth=3; ctx.stroke();
+    ctx.strokeStyle="#ffe4ac"; ctx.lineWidth=1.3; ctx.stroke();
+    ctx.restore();
+  }
 }
 
 function drawWardOutlines(ctx,model) {
@@ -156,7 +172,7 @@ function drawTerrain(ctx,map) {
   fill(ctx,map.dryLandscape,"#dfd5ad");
   ctx.save();
   rings(ctx,map.dryLandscape);ctx.clip("evenodd");
-  for(const r of map.biomes.regions)fill(ctx,r.polygons,BIOME_COLOURS[r.kind]);
+  // This pass now draws the blended ground as well as the symbols.
   drawNaturalBiomeSymbols(ctx,map);
   for(const field of map.agriculture.fields)fill(ctx,field.polygons,FIELD_COLOURS[field.use]);
   // Soft edge for the complete agricultural land only, not individual uses.
@@ -194,7 +210,7 @@ export function renderNaturalMap(ctx,model){
   }
   ctx.restore();
   // Keep the same fort geometry that was audited against natural water.
-  drawMoatworksAndRavelins(ctx,model);
+  drawMoatworks(ctx,model);
   // Draw the closed fort's audited stroke except for its explicit openings.
   // The closed polygon itself remains available for containment tests.
   ctx.beginPath();
@@ -216,7 +232,7 @@ export function renderNaturalMap(ctx,model){
   drawCitadel(ctx,model);
   drawGatesAndPrimaryGate(ctx,{...model,gates:map.gates,primaryGate:map.primaryGate});
   const anchors={...model.anchors,docks:map.dock};
-  drawLandmarksAndCentre(ctx,{...model,anchors,outerBoundary:map.outerBoundary});
+  drawLandmarksAndCentre(ctx,{anchors,squareR:model.squareR},WARD_KEY.dock[1]);
   drawWardLandmarks(ctx,{wards:[],anchors});
   if (anchors.market) {
     const {x,y}=anchors.market;

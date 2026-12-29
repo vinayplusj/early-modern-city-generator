@@ -20,6 +20,9 @@ export function smoothBelt(ring){
 }
 
 export function broadUses(layout,rim,centre,seed){
+  if (layout.island) return layout.polygons.map((piece,i)=>({
+    preferred:fieldPreference(rngFork(seed,"island:farm:"+i)()),polygons:[piece]
+  }));
   // Two offset bands wrap the city. Their common divider is sampled once.
   const random=rngFork(seed,"agriculture:bands");
   const rank=rim.map(()=>.38+.24*random());

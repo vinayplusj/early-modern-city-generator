@@ -16,8 +16,8 @@ export function createCitySession() {
   function loadCity(seed,density,bastions,gateCount,gates,site={}) {
     const choice=biomeSelection(site.biome);
     const key=[seed,density,bastions,gateCount,gates,site.water ?? "none",
-      coastShapeFor(site.water,site.coastShape),Boolean(site.hasDock),site.bridges!==false,
-      site.growth ?? "full",site.outerWardBudget ?? 14];
+      coastShapeFor(site.water,site.coastShape),site.bridges!==false,
+               site.growth ?? "full",site.outerWardBudget ?? 14];
     const i=recent.findIndex(entry=>key.every((v,j)=>Object.is(v,entry.key[j])));
     const city=i<0 ? generate(seed,density,bastions,gateCount,gates,{...site,biome:choice}) :
       restyle(recent[i].city,site.profile ?? {},choice);

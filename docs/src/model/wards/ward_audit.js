@@ -6,6 +6,37 @@ function check(ok,message) {
   if (!ok) throw Error("[ward use] "+message);
 }
 
+function auditTown(model,wards) {
+  const t=model.activeMap.newTown;
+  const group=wards.filter(w=>w.newTown);
+  const ids=new Set(t.wardIds.map(id=>"outer:"+id));
+  check(ids.size===t.wardIds.length && group.length===ids.size &&
+    wards.every(w=>w.newTown===ids.has(w.id) && w.newTown===(w.role==="new_town")),
+    "New Town membership");
+  if (t.status!=="classified") {
+    check(!ids.size && !model.activeMap.audit.complete,"incomplete New Town");
+    return {size:0,connected:false};
+  }
+  check(ids.size>=t.min && ids.size<=t.max && group.every(w=>
+    w.kind==="outer" && w.wallClass==="extramural" && !w.rimVertex &&
+    !w.specialTerrain && !w.reserved && !w.reservationReason && w.eligibleArea>0 &&
+    w.usablePolygons.length && w.streetFrontage>=2 && w.urbanUse),"New Town eligibility");
+  const adj=new Map(group.map(w=>[w.id,Object.keys(w.neighbours)
+    .filter(id=>ids.has(id) && w.neighbours[id]>0)]));
+  if (t.spansRiver) {
+    const link=model.mesh.bridgeLinks.find(b=>b.bridgeId===t.bridgeId);
+    const a="outer:"+t.nearWardId,b="outer:"+t.farWardId;
+    check(a!==b && ids.has(a) && ids.has(b) && link &&
+      [a,b].every(id=>link.landings.some(l=>l.wardId===id)),"New Town deck");
+    adj.get(a).push(b);
+    adj.get(b).push(a);
+  }
+  const visited=new Set([group[0].id]);
+  for (const id of visited) for (const next of adj.get(id)) visited.add(next);
+  check(visited.size===ids.size,"disconnected New Town");
+  return {size:ids.size,connected:true,spansRiver:t.spansRiver};
+}
+
 export function auditWardUses(model,wards,allocation,profile,market) {
   const original=new Map(model.wards.map(w=>[w.id,w]));
   const demand=Object.keys(profile.demand);
@@ -89,6 +120,6 @@ export function auditWardUses(model,wards,allocation,profile,market) {
       r.reason,"demand for "+r.use);
   }
   check(close(rows.reduce((s,r)=>s+r.target,0),budget),"target sum");
-  return {ok:true,wardCount:seen.size,dry,excluded,reserve,marketArea,assigned,
+  return {ok:true,newTown:auditTown(model,wards),wardCount:seen.size,dry,excluded,reserve,marketArea,assigned,
     shortfall:rows.reduce((s,r)=>s+r.shortfall,0)};
 }
