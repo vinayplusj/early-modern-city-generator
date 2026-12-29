@@ -3,11 +3,12 @@ import { BIOME_NAMES } from "./model/biomes/regions.js";
 import { BIOME_COLOURS } from "./render/stages/biomes.js";
 import { render } from "./render/render.js";
 import { FIELD_COLOURS, WARD_KEY, wardKey } from "./render/stages/natural_map.js";
+import {createCitySession} from "./model/city_session.js";
 import {
-  generate,
   withBiome,
   withCityProfile,
-  MODEL_SPACE,} from "./model/generate.js";
+  MODEL_SPACE,
+} from "./model/generate.js";
 
 if (window.__EMCG_BOOTED__) {
   console.warn("main.js loaded twice");
@@ -102,6 +103,7 @@ function syncWaterControls() {
   if (!enabled) dockEl.checked = false;
 }
 
+const loadCity=createCitySession();
 let model = null;
 
 const primaryPurpose=document.getElementById("primaryPurpose");
@@ -153,12 +155,35 @@ function showProfile() {
 const units=n=>n.toLocaleString("en-CA",{maximumFractionDigits:1});
 const wardView=document.getElementById("wardView");
 const wardPick=document.getElementById("wardPick");
+function showSizes() {
+  const output=document.getElementById("sizeStatus");
+  if (wardView.value!=="size") { output.textContent=""; return; }
+  const s=model.wardSizes;
+  const text=s.bandSize
+    ? "Median dry areas in square units. Nearest "+s.bandSize+" wards, "+units(s.nearMedian)+
+      ". Farthest "+s.bandSize+" wards, "+units(s.farMedian)+
+      ". Far to near ratio "+s.ratio.toFixed(2)+"."
+    : "At least three outer wards on the fortress landmass are needed.";
+  const t=model.activeMap.newTown;
+  const method={roadRiver:"spans a primary road and the river",river:"spans the river",
+    nearRoad:"stays on the near bank and spans a primary road",
+    nearBank:"stays on the near bank",road:"spans a primary road",none:"is unassigned"};
+  output.textContent=text+" Fortress landmass, "+s.home.length+
+    " outer wards. Other landmasses, "+s.detached.length+
+    ". Split fragments across all landmasses, "+s.fragments.length+
+    ". New Town "+method[t.kind]+". Wards "+t.wardIds.join(", ")+
+    (t.nearWardId==null ? "" : ". Near landing outer:"+t.nearWardId)+
+    (t.spansRiver ? ". Far landing outer:"+t.farWardId : "")+".";
+}
 function inspectWard() {
   const w=model.wardFacts[wardPick.value];
   const text=document.getElementById("wardStatus");
   if (!w) { text.textContent=""; return; }
-  text.textContent=[w.id,WARD_KEY[w.role][0],WARD_KEY[w.wallClass][0],
-    w.urbanUse ? WARD_KEY[w.urbanUse][0] : "No urban use",
+  const size=model.wardSizes.byId[w.id];
+  const detail=size ? [WARD_KEY[size.band][0],"Distance to wall "+units(size.distance),
+    ...(size.fragment ? ["Split fragment"] : [])] : [];
+  text.textContent=[w.id,WARD_KEY[w.role][0],WARD_KEY[w.wallClass][0],...detail,
+                    w.urbanUse ? WARD_KEY[w.urbanUse][0] : "No urban use",
     "Dry "+units(w.dryArea),"Eligible "+units(w.eligibleArea),
     "Excluded "+units(w.excludedArea),"Open reserve "+units(w.openArea),
     "Street frontage "+units(w.streetFrontage),"Water frontage "+units(w.waterFrontage),
@@ -260,7 +285,7 @@ function updateBiomeLegend(layer, counts) {
     item.className = "farm";
     return item;
   });
-  const keys=new Set(model.wards.map(w=>wardKey(w,wardView.value)));
+  const keys=new Set(model.wards.map(w=>wardKey(w,wardView.value,model.wardSizes)));
   if (wardView.value==="use") keys.add("excluded");
   if (model.wards.some(w=>w.openArea>0)) keys.add("open");
   keys.add("works");
@@ -295,7 +320,7 @@ function regenerate() {
   });
 
   try {
-    model = generate(seed,bastionDensity,bastions,0,gateDensity,site);
+    model = loadCity(seed,bastionDensity,bastions,0,gateDensity,site);
   } catch (error) {
     console.error(error);
     document.getElementById("bridgeStatus").textContent =
@@ -327,6 +352,7 @@ function regenerate() {
 
 function displayModel() {
   showProfile();
+  showSizes();
   inspectWard();
   const geography = model.activeMap;
   updateBiomeLegend(geography.biomes, geography.agriculture.areas);
