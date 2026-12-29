@@ -8,7 +8,8 @@ import { withWardFacts } from "./wards/ward_facts.js";
 import { withBridgeLinks } from "./mesh/city_mesh/bridge_links.js";
 import {cityProfile} from "./wards/city_profile.js";
 import {chooseMarket} from "./wards/market.js";
-import {measureWardLand} from "./wards/ward_land.js";
+import {buildWardMasks, measureWardLand} from "./wards/ward_land.js";
+import {withMouthLand} from "./wards/mouth_land.js";
 import {assignWardUses} from "./wards/ward_uses.js";
 import {auditWardUses} from "./wards/ward_audit.js";
 import {measureWardSizes} from "./wards/ward_sizes.js";
@@ -57,7 +58,7 @@ const WARP_FORT = {
 // ---------------- Build / version stamp ----------------
 // Update this string when you make meaningful changes.
 export const GENERATOR_BUILD = {
-  version: "6.5",
+  version: "6.6",
   buildDate: "2026-12-28",
   commit: "manual",
 };
@@ -220,8 +221,13 @@ export function withCityProfile(model, selection={}) {
   if (!model?.wardFacts || !model?.roadGraph?.audit.ok) {
     throw new TypeError("Generate a city with approved roads and ward facts first.");
   }
-  const market=model.market ?? chooseMarket(model);
-  const wardLand=model.wardLand ?? measureWardLand(model,market);
+  let {market,wardLand}=model;
+  if (!wardLand) {
+    const masks=buildWardMasks(model);
+    model=withMouthLand(model,masks.blocked);
+    market=chooseMarket(model);
+    wardLand=measureWardLand(model,market,masks);
+  }
   const waterfront=Boolean(model.activeMap.dock) || wardLand.records.some(w=>
     w.eligibleArea>0 && w.waterFrontage>0);
   const profile=cityProfile(selection,waterfront);
