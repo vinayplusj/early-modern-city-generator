@@ -58,8 +58,12 @@ export function auditCoast(world,wet,dry,frame) {
       check(waterway([sign*83,-1420],[sign*83,-1660],10),
         "The isthmus needs water on both sides.");
     }
-    return {ok:true,shape,touchesFrame,isthmus:{levels,widths}};
-    }
+       return {
+      ok: true,
+      shape,
+      touchesFrame,
+      isthmus: { levels, widths }
+    };
   }
-  return {ok:true,shape,touchesFrame};
+  return { ok: true, shape, touchesFrame };
 }
