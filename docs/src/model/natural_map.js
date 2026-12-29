@@ -1,10 +1,11 @@
-// Milestone 5.15F: active, model-space geography from the audited natural branch.
-import {segmentIntersection} from "../geom/intersections.js";
-import {polygon,polygonArea,containsPolygon,difference,intersection,unionAll} from "../geom/polygon_ops.js";
-import {pointSegmentDistance} from "../geom/poly.js";
+// Active, model-space geography from the audited natural branch.
 import {beltOutline} from "./agriculture/belt.js";
 import {smoothBelt,broadUses,classifyBelt} from "./agriculture/broad_fields.js";
 import {biomeMode,biomeSelection,sameBiomes} from "./biomes/regions.js";
+import {naturalRegions} from "./biomes/natural_regions.js";
+import {segmentIntersection} from "../geom/intersections.js";
+import {polygon,polygonArea,containsPolygon,difference,intersection,unionAll} from "../geom/polygon_ops.js";
+import {pointSegmentDistance} from "../geom/poly.js";
 import {buildActiveRoadGraph,auditSelectedRoads} from "./roads/active_road_graph.js";
 import {auditBoundaryPlan} from "./roads/boundary_audit.js";
 import {bridgeExitChoices,naturalRouteAlternatives,replaceNaturalRoutes} from "./roads/natural_route_alternatives.js";
@@ -23,6 +24,7 @@ import { gateFrontage, urbanStreets, streetFacts } from "./wards/ward_frontage.j
 import {buildWetMask,waterCapsule} from "./terrain/wet_mask.js";
 import { rimWardIds } from "./wards/ward_facts.js";
 import {bankPairs,chooseBankTown} from "./wards/river_town.js";
+import {islandLand,islandFields} from "./terrain/island_land.js";
 
 const fail=m=>{throw Error("[naturalMap] "+m);};
 const EPS=1e-6, RURAL_HALF=1.5;
@@ -44,6 +46,7 @@ const segments=path=>path.slice(1).map((b,i)=>[path[i],b]);
 function countryRoads({plan,partition,wet,frame,centre,seed,bridgeOptions,
   geometryAt=()=>ruralGeometryFor("broadleaf_forest")}){
   const city=areaQuery(polygon(partition.envelope)),water=areaQuery(wet);
+  const land=islandLand(partition.worldWater);
   const extent=areaQuery(polygon(frame)),roads=[],blocked=[];
   const grouped=new Map();
   const exits=plan.exits.slice().sort((a,b)=>
@@ -77,6 +80,7 @@ function countryRoads({plan,partition,wet,frame,centre,seed,bridgeOptions,
       a, b, gap: r.halfWidth + RURAL_HALF
     })));
     function clearSegment(a, b, first) {
+      if (land && !land.query.inside(a,b,RURAL_HALF)) return false;
       if (!extent.inside(a, b) || !city.outside(a, b, 0, first) ||
           !water.outside(a, b, RURAL_HALF)) return false;
       for (const {a:c, b:d, gap} of obstacles) {
@@ -109,7 +113,8 @@ function countryRoads({plan,partition,wet,frame,centre,seed,bridgeOptions,
       {amplitudeScale: 0,   transitionLength: 28, bends: [0]}
     ];
 
-    for (const length of [geometry.maxLength, 800, 400, 100]) {
+    const lengths=land ? [150,80,40,20,10,5] : [geometry.maxLength,800,400,100];
+    for (const length of lengths) {
       const samples = sampleRuralOffsets(profile, length, geometry);
       for (const {amplitudeScale, transitionLength, bends} of variants) {
         for (const direction of headings) for (const bend of bends) {
@@ -157,44 +162,22 @@ function countryRoads({plan,partition,wet,frame,centre,seed,bridgeOptions,
   return {approved,countryside:{roads,blocked}};
 }
 
-// Neighbours share a single wandering edge. Grow all edges outwards from
-// one seeded meeting point. Their angular order stays fixed at every radius.
-function biomeMasks(frame,centre,seed,count) {
-  const rand=rngFork(seed,"naturalMap:regions"),tau=2*Math.PI;
-  const angle=rand()*tau;
-  const origin=add(centre,at(rand()*tau),40+45*rand());
-  const radius=distance(frame[0],frame[2])*.64;
-  const from=(r,a)=>add(origin,at(a),r);
-  const phase=rand()*tau;
-  const arms=Array.from({length:count},(_,i)=>{
-    const base=angle+i*tau/count+.2*(rand()-.5);
-    const a=rand()*tau,b=rand()*tau,c=rand()*tau;
-    function direction(r) {
-      const bend=.30*Math.sin(r/285+phase)+.31*Math.sin(r/174+a)
-        +.13*Math.cos(r/67+b)+.046*Math.sin(r/30+c);
-      return base+bend*Math.min(1,510/(r || 1));
-    }
-    const steps=Math.ceil(radius/20);
-    const points=Array.from({length:steps},(_,j)=>{
-      const r=radius*(j+1)/steps;
-      return from(r,direction(r));
-    });
-    return {points,end:direction(radius)};
-  });
-  return arms.map((left,i)=>{
-    const right=arms[(i+1)%count];
-    const sweep=right.end+(i===count-1 ? tau : 0)-left.end;
-    // Close the sector well beyond the corners of the model frame.
-    const arc=Array.from({length:15},(_,j)=>from(radius,left.end+sweep*(j+1)/16));
-    return polygon([origin,...left.points,...arc,...right.points.slice().reverse()]);
-  });
+function unfinishedRoads(fields,roads) {
+  // Test the dry remainder before subtracting the road itself.
+  if (fields.island) {
+    const access=areaQuery(fields.accessLand);
+    return roads.filter(r=>!access.has(r.points.at(-1)));
+  }
+  const limit=areaQuery(polygon(fields.envelope));
+  return roads.filter(r=>limit.has(r.points.at(-1),true));
 }
 
-// Build fields outside the true dry city.
-// counting field area. Retain one multipolygon per broad use and biome.
+// Subtract roads from the actual dry land before classifying farm uses.
 function agriculture(partition,wet,roads,centre,frame,seed){
   const city=polygon(partition.envelope);
   const corridors=unionAll(roads.flatMap(r=>segments(r.points).map(([a,b])=>waterCapsule(a,b,r.halfWidth))));
+  const land=islandLand(partition.worldWater);
+  if (land) return islandFields(land,partition,corridors);
   const target=2*partition.dryArea;
   let depth=Math.sqrt(partition.dryArea/Math.PI)*.70;
   for(let pass=0;pass<8;pass++){
@@ -229,24 +212,27 @@ function layoutFor(map,selection) {
   let cache=layouts.get(map.dryLandscape);
   if (!cache) { cache=new Map(); layouts.set(map.dryLandscape,cache); }
   if (!cache.has(key)) {
-    const masks=kinds.length===1 ? [] :
-      biomeMasks(map.frame,map.centre,map.seed,kinds.length);
+    const {masks,field}=key===1 ? {masks:[],field:null} : naturalRegions(map,key);
     const parts=masks.length ? masks.map(m=>intersection(map.dryLandscape,m)) :
       [map.dryLandscape];
     const areas=parts.map(polygonArea),dry=polygonArea(map.dryLandscape);
     if (Math.abs(areas.reduce((a,b)=>a+b,0)-dry)>Math.max(.02,dry*1e-7) ||
         areas.some(a=>a<=EPS)) fail("invalid biome coverage");
-    cache.set(key,{masks,parts,areas});
+    for (let i=1;i<masks.length;i++) for (let j=0;j<i;j++) {
+      if (polygonArea(intersection(masks[i],masks[j]))>Math.max(.02,dry*1e-7))
+        fail("overlapping biome regions");
+    }
+    cache.set(key,{masks,parts,areas,field});
   }
   return {mode,kinds,...cache.get(key)};
 }
 
 export function recolourNaturalMap(map,value) {
   const selection=biomeSelection(value);
-  const {mode,kinds,masks,parts,areas}=layoutFor(map,selection);
+  const {mode,kinds,masks,parts,areas,field}=layoutFor(map,selection);
   const regions=kinds.flatMap((kind,i)=>areas[i]>EPS ?
     [{kind,polygons:parts[i],area:areas[i]}] : []);
-  return {...map,biomes:{mode,selection,regions,kinds:regions.map(r=>r.kind),masks},
+  return {...map,biomes:{mode,selection,regions,kinds:regions.map(r=>r.kind),masks,field},
           agriculture:classifyBelt(map.agriculture,kinds,masks)};
 }
 
@@ -322,8 +308,7 @@ export function applyRuralBiome(model,selection) {
     if (countryside.blocked.length) fail("blocked countryside exit");
     // Refit the belt to the changed paths and reserve their actual widths.
     const fields=agriculture(partition,wet,countryside.roads,centre,frame,seed);
-    const limit=areaQuery(polygon(fields.envelope));
-    if (countryside.roads.some(r=>limit.has(r.points.at(-1),true))) {
+    if (unfinishedRoads(fields,countryside.roads).length) {
       fail("an exit cannot reach beyond the new fields");
     }
     const preferences=broadUses(fields,partition.envelope,centre,seed);
@@ -391,7 +376,7 @@ export function chooseNewTownGroup(groups,candidates,primaryGateIds,mainId){
 }
 
 // Count once for this partition. Roads affect eligibility, never the limits.
-export function newTownPopulation(mesh, partition, classes, plan) {
+export function newTownPopulation(mesh, partition, classes, plan, allowed=null) {
   const rim = rimWardIds(mesh);
   const outside = new Set(), boundaryWardIds = [], wallExcludedWardIds = [];
   for (const w of partition.wards) {
@@ -405,6 +390,7 @@ export function newTownPopulation(mesh, partition, classes, plan) {
   const min = Math.max(2, Math.ceil(0.10 * wardCount));
   const max = Math.floor(0.30 * wardCount);
   const skipped = new Set([...boundaryWardIds, ...wallExcludedWardIds]);
+  if (allowed) for (const id of outside) if (!allowed.has(id)) skipped.add(id);
   const wards = partition.wards.filter(w => !skipped.has(w.id));
   const adj = new Map(wards.map(w => [w.id, new Set()]));
   for (const edge of mesh.edges) {
@@ -548,8 +534,7 @@ export function buildNaturalMap(city,selection,requireComplete=false){
       ({approved,countryside}=countryRoads({plan:candidate,partition,wet,frame,centre,
         seed:city.seed,bridgeOptions:options}));
       fields=agriculture(partition,wet,countryside.roads,centre,frame,city.seed);
-      const limit=areaQuery(polygon(fields.envelope));
-      unfinished=countryside.roads.filter(r=>limit.has(r.points.at(-1),true));
+      unfinished=unfinishedRoads(fields,countryside.roads);
       const failed=unfinished.flatMap(r=>r.bridgeIds);
       if(!failed.length)break;
       for(const id of failed){
