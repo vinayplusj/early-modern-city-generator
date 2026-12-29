@@ -13,6 +13,7 @@ import {withMouthLand} from "./wards/mouth_land.js";
 import {assignWardUses} from "./wards/ward_uses.js";
 import {auditWardUses} from "./wards/ward_audit.js";
 import {measureWardSizes} from "./wards/ward_sizes.js";
+import {coastShapeFor} from "./terrain/coast_shapes.js";
 
 // Canonical generation space.
 //
@@ -58,7 +59,7 @@ const WARP_FORT = {
 // ---------------- Build / version stamp ----------------
 // Update this string when you make meaningful changes.
 export const GENERATOR_BUILD = {
-  version: "6.6",
+  version: "6.7",
   buildDate: "2026-12-28",
   commit: "manual",
 };
@@ -118,6 +119,7 @@ function selectNaturalCity(seed, bastionDensity, bastionTargetN, gateCount, gate
   const { width, height } = MODEL_SPACE;
   logBuildOnce(seed, width, height, site);
   const water = typeof site?.water === "string" ? site.water : "none";
+  const coastShape=coastShapeFor(water,site?.coastShape);
   const mode = site?.growth ?? "full";
   const density = String(bastionDensity || "medium");
 
@@ -127,7 +129,7 @@ function selectNaturalCity(seed, bastionDensity, bastionTargetN, gateCount, gate
     const ctx = createCtx({
       seed, w: width, h: height,
       site: {
-        water, hasDock: Boolean(site?.hasDock) && water !== "none",
+        water, coastShape, hasDock: Boolean(site?.hasDock) && water !== "none",
         bridges: site?.bridges !== false
       },
       params: {
@@ -192,6 +194,8 @@ function selectNaturalCity(seed, bastionDensity, bastionTargetN, gateCount, gate
       } catch (error) {
         if (error.constructor !== Error) throw error;
         attempts.push(error.message);
+        // A new ward layout cannot repair a fixed sea or channel shape.
+        if (/^\[(coast|worldWater)\]/.test(error.message) && coastShape!=="open") break;
         // A different site cannot always free the same blocked gate.
         if (/^No clear boundary passage for gate /.test(error.message) &&
             siteVariant>0 && attempts.at(-2)===error.message) reuse.gateRank=1;
@@ -202,7 +206,8 @@ function selectNaturalCity(seed, bastionDensity, bastionTargetN, gateCount, gate
     }
     if (water==="none") break;
   }
-  throw Error("No complete layout for seed " + seed + ". " + [...new Set(attempts)].join(" / "));
+  const shape=coastShape==="open" ? "" : " with "+coastShape;
+  throw Error("No complete layout for seed "+seed+shape+". "+[...new Set(attempts)].join(" / "));
 }
 
 export function withBiome(city, selection) {
