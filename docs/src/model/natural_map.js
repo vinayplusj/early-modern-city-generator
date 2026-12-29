@@ -157,22 +157,37 @@ function countryRoads({plan,partition,wet,frame,centre,seed,bridgeOptions,
   return {approved,countryside:{roads,blocked}};
 }
 
-// These strips determine the background biomes only.
-function strips(frame,centre,seed,count,spread){
-  const R=distance(frame[0],frame[1])/2,rng=rngFork(seed,"naturalMap:bands");
-  const phase=rng()*Math.PI*2,L=R*2.5;
-  // A rotated coordinate frame avoids the same orientation for every seed.
-  const u=at(rng()*Math.PI*2),v={x:-u.y,y:u.x};
-  const world=(x,y)=>add(add(centre,u,x),v,y);
-  const boundaries=Array.from({length:count+1},(_,i)=>{
-    const x=i===0?-L:i===count?L:(i/count-.5)*R*spread;
-    return Array.from({length:65},(_,j)=>{
-      const y=-L+j*2*L/64;
-      return world(x+(i===0||i===count?0:16*Math.sin(y/310+phase+i*.4)),y);
+// Neighbours share a single wandering edge. Grow all edges outwards from
+// one seeded meeting point. Their angular order stays fixed at every radius.
+function biomeMasks(frame,centre,seed,count) {
+  const rand=rngFork(seed,"naturalMap:regions"),tau=2*Math.PI;
+  const angle=rand()*tau;
+  const origin=add(centre,at(rand()*tau),40+45*rand());
+  const radius=distance(frame[0],frame[2])*.64;
+  const from=(r,a)=>add(origin,at(a),r);
+  const phase=rand()*tau;
+  const arms=Array.from({length:count},(_,i)=>{
+    const base=angle+i*tau/count+.2*(rand()-.5);
+    const a=rand()*tau,b=rand()*tau,c=rand()*tau;
+    function direction(r) {
+      const bend=.30*Math.sin(r/285+phase)+.31*Math.sin(r/174+a)
+        +.13*Math.cos(r/67+b)+.046*Math.sin(r/30+c);
+      return base+bend*Math.min(1,510/(r || 1));
+    }
+    const steps=Math.ceil(radius/20);
+    const points=Array.from({length:steps},(_,j)=>{
+      const r=radius*(j+1)/steps;
+      return from(r,direction(r));
     });
+    return {points,end:direction(radius)};
   });
-  return Array.from({length:count},(_,i)=>polygon([...boundaries[i],...boundaries[i+1].slice().reverse()]));
-}
+  return arms.map((left,i)=>{
+    const right=arms[(i+1)%count];
+    const sweep=right.end+(i===count-1 ? tau : 0)-left.end;
+    // Close the sector well beyond the corners of the model frame.
+    const arc=Array.from({length:15},(_,j)=>from(radius,left.end+sweep*(j+1)/16));
+    return polygon([origin,...left.points,...arc,...right.points.slice().reverse()]);
+  });
 
 // Build fields outside the true dry city. Reserve rural road width before
 // counting field area. Retain one multipolygon per broad use and biome.
@@ -199,8 +214,7 @@ function agriculture(partition,wet,roads,centre,frame,seed){
   fail("insufficient dry agricultural area");
 }
 
-// A fixed landscape needs at most four layouts. Reordering colours reuses
-// the same cuts. The two custom layouts put the joins near the city.
+// Reuse the same boundaries for every selection of the same size.
 const layouts=new WeakMap();
 function layoutFor(map,selection) {
   const mode=biomeMode(selection);
@@ -210,17 +224,17 @@ function layoutFor(map,selection) {
   const random=rngFork(map.seed,"naturalMap:biomes");
   const kinds=mode==="auto" ? palettes[Math.floor(random()*palettes.length)] :
     mode==="custom" ? selection : [mode];
-  const key=mode==="auto" ? "auto" : kinds.length;
+  const key=kinds.length;
   let cache=layouts.get(map.dryLandscape);
   if (!cache) { cache=new Map(); layouts.set(map.dryLandscape,cache); }
   if (!cache.has(key)) {
     const masks=kinds.length===1 ? [] :
-      strips(map.frame,map.centre,map.seed,kinds.length,mode==="custom" ? .34 : 1.3);
+      biomeMasks(map.frame,map.centre,map.seed,kinds.length);
     const parts=masks.length ? masks.map(m=>intersection(map.dryLandscape,m)) :
       [map.dryLandscape];
     const areas=parts.map(polygonArea),dry=polygonArea(map.dryLandscape);
     if (Math.abs(areas.reduce((a,b)=>a+b,0)-dry)>Math.max(.02,dry*1e-7) ||
-        (mode==="custom" && areas.some(a=>a<=EPS))) fail("invalid biome coverage");
+        areas.some(a=>a<=EPS)) fail("invalid biome coverage");
     cache.set(key,{masks,parts,areas});
   }
   return {mode,kinds,...cache.get(key)};
@@ -231,8 +245,8 @@ export function recolourNaturalMap(map,value) {
   const {mode,kinds,masks,parts,areas}=layoutFor(map,selection);
   const regions=kinds.flatMap((kind,i)=>areas[i]>EPS ?
     [{kind,polygons:parts[i],area:areas[i]}] : []);
-  return {...map,biomes:{mode,selection,regions,kinds:regions.map(r=>r.kind)},
-    agriculture:classifyBelt(map.agriculture,kinds,masks)};
+  return {...map,biomes:{mode,selection,regions,kinds:regions.map(r=>r.kind),masks},
+          agriculture:classifyBelt(map.agriculture,kinds,masks)};
 }
 
 // Keep at most two alternate sets per approved geometry. Never cache a
@@ -256,12 +270,12 @@ export function applyRuralBiome(model,selection) {
   };
   const fixed={...map,...base,ruralBase:base};
   const reference=ruralGeometryFor("broadleaf_forest");
-  // Use the biome at the exit for the entire curve. The earlier band
+  // Use the biome at the exit for the entire curve. The first region
   // wins a tie. Automatic retains its original road preset.
   function kindAt(point) {
     if (mode!=="custom") return mode;
     const i=masks.findIndex(m=>containsPolygon(m,point,{boundary:true}));
-    if (i<0) fail("road exit outside biome bands");
+    if (i<0) fail("road exit outside biome regions");
     return kinds[i];
   }
   const geometryAt=p=>ruralGeometryFor(kindAt(p));
@@ -290,7 +304,7 @@ export function applyRuralBiome(model,selection) {
   if (!base.audit.complete) {
     return remember(finish({},"The incomplete plan keeps its original countryside."));
   }
-  // A different band can change farm uses without moving any road.
+  // A different region can change farm uses without moving any road.
   // Reuse only a complete layout whose actual exit presets still match.
   if (mode==="custom" && map.ruralStyle && !map.ruralStyle.warning &&
       map.countryside.roads.every(r=>kindAt(r.points[0])===map.ruralStyle.presets[r.id]?.kind)) {
@@ -609,7 +623,7 @@ export function buildNaturalMap(city,selection,requireComplete=false){
   }
   const {roads,countryside,fields,short,roadGraph,newTown}=result;
   // The search will reject an incomplete full layout. Avoid drawing
-  // agricultural regions and biome strips for a rejected candidate.
+  // agricultural regions and biome regions for a rejected candidate.
   if (requireComplete && newTown.status!=="classified") throw Error("No valid New Town group");
   if (requireComplete && (countryside.blocked.length || short.length)) {
     throw Error("Incomplete countryside at gates "+[...countryside.blocked,...short]);
