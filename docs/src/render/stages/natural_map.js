@@ -31,12 +31,15 @@ export const WARD_KEY = {
   crafts:["Crafts and workshops","#e8b961"], industrial:["Industrial","#87919c"],
   educational:["Educational","#7b9ed0"], religious:["Religious","#b69ad8"],
   administrative:["Administrative","#e7d590"], military:["Military","#ac6269"],
+  near:["Nearest third","#e59349"], middle:["Middle group","#f0de99"],
+  far:["Farthest third","#42998b"], detached:["Other landmasses","#a59abd"],
   outline:["New Town outline","#143e70"]
 };
 
-export function wardKey(w,view) {
+export function wardKey(w,view,sizes) {
   if (w.reserved) return "bastions_outworks";
   if (view==="wall") return w.wallClass;
+  if (view==="size") return sizes.byId[w.id]?.band ?? w.role;
   if (view==="role" || w.role==="plaza" || w.role==="citadel") return w.role;
   return w.urbanUse ?? "excluded";
 }
@@ -44,7 +47,7 @@ export function wardKey(w,view) {
 function drawWards(ctx,model) {
   const view=model.wardView ?? "use";
   for (const w of model.wards) {
-    const colour=WARD_KEY[wardKey(w,view)][1];
+    const colour=WARD_KEY[wardKey(w,view,model.wardSizes)][1];
     if (view==="use" && w.urbanUse) {
       fill(ctx,w.polygons,WARD_KEY.excluded[1]);
       fill(ctx,w.usablePolygons,colour);
@@ -91,10 +94,22 @@ function line(ctx,path,colour,width){
   ctx.beginPath();trace(ctx,path,false);ctx.strokeStyle=colour;ctx.lineWidth=width;ctx.stroke();
 }
 
-export function renderNaturalMap(ctx,model){
-  const map=model.activeMap;
+// Retain one opaque landscape per canvas. Ward fills, selections, roads
+// and landmarks stay on the live layer. A new transform invalidates pixels.
+const terrainLayers=new WeakMap();
+function drawTerrain(ctx,map) {
+  const {width,height}=ctx.canvas;
+  const {a,b,c,d,e,f}=ctx.getTransform();
+  const key=[width,height,a,b,c,d,e,f,map.seed,map.dryLandscape,map.biomes,map.agriculture];
+  const last=terrainLayers.get(ctx.canvas);
+  if (last && key.every((v,i)=>v===last.key[i])) {
+    ctx.save();
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.drawImage(last.sheet,0,0);
+    ctx.restore();
+    return;
+  }
   drawBackground(ctx);
-  ctx.save();ctx.lineJoin="round";ctx.lineCap="round";
   // Fill only true dry land; water is the untouched background. The shared
   // wet mask includes sea, river, tributary and their exact junction.
   fill(ctx,map.dryLandscape,"#dfd5ad");
@@ -105,6 +120,21 @@ export function renderNaturalMap(ctx,model){
   for(const field of map.agriculture.fields)fill(ctx,field.polygons,FIELD_COLOURS[field.use]);
   // Soft edge for the complete agricultural land only, not individual uses.
   rings(ctx,map.agriculture.polygons);ctx.strokeStyle="#a39671";ctx.lineWidth=.55;ctx.stroke();
+  ctx.restore();
+  const sheet=last?.sheet ?? (typeof OffscreenCanvas==="function"
+    ? new OffscreenCanvas(width,height) : document.createElement("canvas"));
+  if (sheet.width!==width) sheet.width=width;
+  if (sheet.height!==height) sheet.height=height;
+  sheet.getContext("2d").drawImage(ctx.canvas,0,0);
+  terrainLayers.set(ctx.canvas,{key,sheet});
+}
+
+export function renderNaturalMap(ctx,model){
+  const map=model.activeMap;
+  ctx.save();ctx.lineJoin="round";ctx.lineCap="round";
+  drawTerrain(ctx,map);
+  ctx.save();
+  rings(ctx,map.dryLandscape);ctx.clip("evenodd");
   drawWards(ctx,model);
   // Draw a shared edge once. Straight protected edges have not been warped.
   const {edges,vertices}=map.mesh;
