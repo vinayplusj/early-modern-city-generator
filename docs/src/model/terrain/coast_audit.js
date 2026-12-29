@@ -3,6 +3,22 @@ import {containsPolygon} from "../../geom/polygon_ops.js";
 import {worldFrame} from "./world_water.js";
 import {areaQuery} from "./natural_clearance.js";
 
+// Measure the finished dry land, after the shoreline stroke and clipping.
+// A transect must cross just one strip of land between the two water sides.
+function dryWidth(home,local,v) {
+  const cuts=[];
+  for (const ring of [home.outer,...home.holes]) {
+    let a=local(ring.at(-1));
+    for (const p of ring) {
+      const b=local(p);
+      if ((a.v>v)!==(b.v>v)) cuts.push(a.u+(b.u-a.u)*(v-a.v)/(b.v-a.v));
+      a=b;
+    }
+  }
+  cuts.sort((a,b)=>a-b);
+  return cuts.length===2 && cuts[0]<0 && cuts[1]>0 ? cuts[1]-cuts[0] : 0;
+}
+
 export function auditCoast(world,wet,dry,frame) {
   const shape=world.spec.coastShape;
   if (!shape || shape==="open") return null;
@@ -32,11 +48,17 @@ export function auditCoast(world,wet,dry,frame) {
   } else if (shape==="island") {
     check(!touchesFrame && dry.length===1,"The island must be surrounded by water.");
   } else if (shape==="tied_island") {
-    check(touchesFrame && areaQuery([home]).inside(pt(0,-1250),pt(0,-1860),40),
-      "The dry neck does not reach the mainland.");
+    const levels=[-1420,-1480,-1540,-1600,-1660];
+    const local=worldFrame(world.spec).local;
+    const widths=levels.map(v=>dryWidth(home,local,v));
+    check(touchesFrame && areaQuery([home]).inside(pt(0,-1210),pt(0,-1920),10),
+      "The isthmus does not reach the mainland.");
+    check(widths.every(w=>w>=38 && w<=95),"The isthmus is too wide or pinched.");
     for (const sign of [-1,1]) {
-      check(waterway([sign*340,-1540],[sign*690,-1540],25),
-        "Both sides of the neck need water.");
+      check(waterway([sign*83,-1420],[sign*83,-1660],10),
+        "The isthmus needs water on both sides.");
+    }
+    return {ok:true,shape,touchesFrame,isthmus:{levels,widths}};
     }
   }
   return {ok:true,shape,touchesFrame};
