@@ -1,4 +1,5 @@
 // Test the finished land and water after applying the full shore width.
+import {NECK} from "./coast_shapes.js";
 import {containsPolygon} from "../../geom/polygon_ops.js";
 import {worldFrame} from "./world_water.js";
 import {areaQuery} from "./natural_clearance.js";
@@ -48,14 +49,14 @@ export function auditCoast(world,wet,dry,frame) {
   } else if (shape==="island") {
     check(!touchesFrame && dry.length===1,"The island must be surrounded by water.");
   } else if (shape==="tied_island") {
-    const levels=[-1420,-1480,-1540,-1600,-1660];
+    const levels=[0,60,120,180,240].map(d=>NECK-d);
     const local=worldFrame(world.spec).local;
     const widths=levels.map(v=>dryWidth(home,local,v));
-    check(touchesFrame && areaQuery([home]).inside(pt(0,-1210),pt(0,-1920),10),
+    check(touchesFrame && areaQuery([home]).inside(pt(0,NECK+115),pt(0,NECK-480),10),
       "The isthmus does not reach the mainland.");
     check(widths.every(w=>w>=38 && w<=95),"The isthmus is too wide or pinched.");
     for (const sign of [-1,1]) {
-      check(waterway([sign*83,-1420],[sign*83,-1660],10),
+      check(waterway([sign*83,NECK],[sign*83,NECK-240],10),
         "The isthmus needs water on both sides.");
     }
        return {
