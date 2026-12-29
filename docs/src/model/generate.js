@@ -6,11 +6,12 @@ import { withBridgeLinks } from "./mesh/city_mesh/bridge_links.js";
 import {withRoadLinks} from "./mesh/city_mesh/road_links.js";
 import { buildNaturalMap, applyRuralBiome } from "./natural_map.js";
 import { runNaturalPipeline } from "./pipeline/natural_pipeline.js";
-import {coastShapeFor} from "./terrain/coast_shapes.js";
+import {coastShapeFor,islandShape} from "./terrain/coast_shapes.js";
 import { requireNaturalCity, auditNaturalGrowth } from "./terrain/natural_growth.js";
 import {cityProfile} from "./wards/city_profile.js";
 import {chooseMarket} from "./wards/market.js";
 import {withMouthLand} from "./wards/mouth_land.js";
+import {finalTown} from "./wards/final_town.js";
 import {auditWardUses} from "./wards/ward_audit.js";
 import { withWardFacts } from "./wards/ward_facts.js";
 import {buildWardMasks, measureWardLand} from "./wards/ward_land.js";
@@ -106,11 +107,21 @@ export function generate(seed, bastionDensity, bastionTargetN, gateCount, gateDe
   const chosen = selectNaturalCity(
     seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site
   );
+  return withBiome(chosen,choice);
+}
+
+function finishWards(chosen,selection,requireComplete) {
   const measured=withWardFacts(withBridgeLinks(chosen));
   const wardSizes=measureWardSizes(measured);
-  const city=withCityProfile({...measured,wardSizes,
-    activeMap:{...measured.activeMap,wardSizes}},site?.profile);
-  return withBiome(city,choice);
+  const sized={...measured,wardSizes,activeMap:{...measured.activeMap,wardSizes}};
+  const masks=buildWardMasks(sized);
+  const model=withMouthLand(sized,masks.blocked);
+  const market=chooseMarket(model);
+  const land=measureWardLand(model,market,masks);
+  const ready=finalTown({...model,market},land);
+  if (requireComplete && !ready.activeMap.audit.complete)
+    throw Error("No usable connected New Town after exclusions");
+  return withCityProfile(ready,selection);
 }
 
 function selectNaturalCity(seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site = {}) {
@@ -174,34 +185,40 @@ function selectNaturalCity(seed, bastionDensity, bastionTargetN, gateCount, gate
     }
   }
 
-  // Each attempt changes water orientation. First try new ward sites
-  // on the same geography. Never publish a failed full layout.
-  const attempts = [];
-  for (let attempt = 0; attempt < 9; attempt++) {
-    reuse={};
-    // Dry maps have no second water orientation. Only try extra site
-    // variants after all ten original choices have failed.
-    const limit=water==="none" && mode==="full" ? 20 : 10;
-    for (let siteVariant = 0; siteVariant < limit; siteVariant++) {
+  // Give each island orientation four sites before the deeper search.
+  // Retain its water and gate history across both passes.
+  const attempts=[],states=Array.from({length:9},()=>({}));
+  const limit=water==="none" && mode==="full" ? 20 : 10;
+  const ranges=islandShape(coastShape) ? [[0,4],[4,limit]] : [[0,limit]];
+  for (const [first,end] of ranges) for (const [attempt,state] of states.entries()) {
+    if (state.invalid) continue;
+    reuse=state;
+    for (let siteVariant=first;siteVariant<end;siteVariant++) {
       const compact = {attempt,siteVariant};
       try {
         const city = generateCity(compact);
         if (city.growth?.status === "fallback") throw Error(city.growth.reason);
         const result = publish(city,seed,compact,mode==="full");
         if (mode !== "full" || result.activeMap.audit.complete) {
-          return {...result,siteSearch:{selected:siteVariant,attempts}};
+          return finishWards({...result,siteSearch:{selected:siteVariant,attempts}},
+            site?.profile,mode==="full");
         }
         const a = result.activeMap;
+        reuse.lastError=null;
         attempts.push(a.newTown.status !== "classified" ? "No valid New Town group" :
           "Incomplete countryside at gates "+[...a.countryside.blocked,...a.countryside.short]);
       } catch (error) {
         if (error.constructor !== Error) throw error;
         attempts.push(error.message);
         // A new ward layout cannot repair a fixed sea or channel shape.
-        if (/^\[(coast|worldWater)\]/.test(error.message) && coastShape!=="open") break;
+        if (/^\[(coast|worldWater)\]/.test(error.message) && coastShape!=="open") {
+          reuse.invalid=true;
+          break;
+        }
         // A different site cannot always free the same blocked gate.
         if (/^No clear boundary passage for gate /.test(error.message) &&
-            siteVariant>0 && attempts.at(-2)===error.message) reuse.gateRank=1;
+            siteVariant>0 && reuse.lastError===error.message) reuse.gateRank=1;
+        reuse.lastError=error.message;
         if (/citadel entrance|plaza ward entrance|Insufficient separated ward/.test(error.message)) {
           throw error;
         }
@@ -230,13 +247,8 @@ export function withCityProfile(model, selection={}) {
   if (!model?.wardFacts || !model?.roadGraph?.audit.ok) {
     throw new TypeError("Generate a city with approved roads and ward facts first.");
   }
-  let {market,wardLand}=model;
-  if (!wardLand) {
-    const masks=buildWardMasks(model);
-    model=withMouthLand(model,masks.blocked);
-    market=chooseMarket(model);
-    wardLand=measureWardLand(model,market,masks);
-  }
+  const {market,wardLand}=model;
+  if (!wardLand) throw new TypeError("Measure land and finish New Town first.");
   const waterfront=Boolean(model.activeMap.dock) || wardLand.records.some(w=>
     w.eligibleArea>0 && w.waterFrontage>0);
   const profile=cityProfile(selection,waterfront);
