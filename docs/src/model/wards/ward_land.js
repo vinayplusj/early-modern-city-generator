@@ -5,8 +5,8 @@ import { pointSegmentDistance } from "../../geom/poly.js";
 import { addReserveOutworks } from "./reserve_outworks.js";
 import { distance, mix } from "../terrain/natural_clearance.js";
 import { waterCapsule } from "../terrain/wet_mask.js";
+import { PRIMARY_HALF as HALF } from "../roads/street_widths.js";
 
-const HALF = 1.5;
 const total = parts => polygonArea(parts);
 
 export function buildWardMasks(m) {
