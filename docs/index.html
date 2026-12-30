@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Early Modern Fantasy City Generator (Milestone 6.10)</title>
+  <title>Early Modern Fantasy City Generator (Milestone 7.1)</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -118,6 +118,19 @@
       .purposes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .purposes output { grid-column: 1 / -1; font-size: 12px; }
     }
+    #c { touch-action: none; cursor: grab; }
+    #c.dragging { cursor: grabbing; }
+    #c:focus-visible { outline-offset: -3px; }
+    #mapTools {
+      position: fixed; right: 10px; z-index: 1;
+      display: flex; align-items: center; gap: 4px;
+      padding: 4px; border-radius: 9px; color: #fff4cf;
+      background: #081720ef; font-variant-numeric: tabular-nums;
+    }
+    #mapTools[hidden] { display: none; }
+    #mapTools button { width: auto; min-width: 36px; height: 36px; }
+    #mapTools button:disabled { cursor: default; opacity: .5; }
+    #zoomLevel { min-width: 5ch; text-align: center; }
   </style>
   <link rel="icon" href="./favicon.ico">
 </head>
