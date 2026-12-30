@@ -1,6 +1,8 @@
 // The road graph is a layer of the CityMesh. Only dry boundaries own faces.
 // All road edge and node IDs below belong to mesh.roadGraph.
 import {planSecondaryBoundaries} from "./secondary_boundaries.js";
+import {mainlandLink} from "../../roads/mainland.js";
+import {buildStreetGraph} from "./street_graph.js";
 
 function check(ok,detail) {
   if (!ok) throw Error("[roadLinks] "+detail);
@@ -9,7 +11,7 @@ const near=(a,b)=>a && b && Math.hypot(a.x-b.x,a.y-b.y)<=1e-5;
 
 export function withRoadLinks(model) {
   const {mesh,activeMap:map,roadGraph:g}=model;
-  if (mesh.roadGraph===g && mesh.roadLinks?.audit.ok) return model;
+  if (mesh.roadGraph===g && mesh.roadLinks?.audit.ok && mesh.streetGraph?.audit.ok) return model;
   check(g===map.roadGraph && g.audit.ok && map.audit.network.ok,"Unapproved graph");
   const byBoundary={},byFace=mesh.faces.map(()=>[]),byBridge={};
   const covered=new Set(),rim=new Set();
@@ -71,9 +73,11 @@ export function withRoadLinks(model) {
   check(covered.size===g.edges.length && g.edges.every(e=>e.boundary ||
     e.kinds.includes("country") || Object.hasOwn(byBridge,e.id)),"Unlinked road");
   const secondary=planSecondaryBoundaries(mesh,g,byBoundary);
-  const roadLinks={byBoundary,byFace,byBridge,primary,country,secondary,
+  const mainland = mainlandLink(map, g, primary, country);
+  const streetGraph = buildStreetGraph(mesh, g, secondary, mainland);
+  const roadLinks={byBoundary,byFace,byBridge,primary,country,secondary,mainland,
     audit:{ok:true,edgeCount:covered.size,offBoundaryLength:g.audit.offBoundaryLength}};
-  const shared={...mesh,roadGraph:g,roadLinks};
+  const shared={...mesh,roadGraph:g,roadLinks,streetGraph};
   return {...model,mesh:shared,activeMap:{...map,mesh:shared},
     split:{...model.split,naturalMesh:shared}};
 }
