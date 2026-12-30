@@ -63,7 +63,7 @@ export function assignWardUses(land,market,profile) {
   function give(w,row) {
     placed.set(w.id,row.use);
     why.set(w.id,"The remaining target was "+Math.round(row.target-row.assigned)+
-      " square units. The ward qualified on access, area and location.");
+      " square units. The ward qualified on available land and location.");
     row.assigned+=w.eligibleArea;
   }
   // Give scarce choices a first pass when a whole ward improves the fit.
