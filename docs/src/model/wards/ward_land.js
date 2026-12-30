@@ -82,7 +82,7 @@ function travel(m, market) {
   }));
 }
 
-// A usable fragment needs an edge beside an ordinary urban street.
+// Measure current access separately from land available for allocation.
 // Exclude point contacts, bridge tips, gate passages and land behind defences.
 function servingEdges(piece, streets, graph) {
   return streets.filter(e=>{
