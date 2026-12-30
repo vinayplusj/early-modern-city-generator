@@ -62,7 +62,7 @@ const WARP_FORT = {
 // ---------------- Build / version stamp ----------------
 // Update this string when you make meaningful changes.
 export const GENERATOR_BUILD = {
-  version: "7.1",
+  version: "7.2",
   buildDate: "2026-12-29",
   commit: "manual",
 };
@@ -121,7 +121,7 @@ function finishWards(chosen,selection,requireComplete) {
   const ready=finalTown({...model,market},land);
   if (requireComplete && !ready.activeMap.audit.complete)
     throw Error("No usable connected New Town after exclusions");
-  return withCityProfile(ready,selection);
+  return withRoadLinks(withCityProfile(ready,selection));
 }
 
 function selectNaturalCity(seed, bastionDensity, bastionTargetN, gateCount, gateDensity, site = {}) {
@@ -235,7 +235,7 @@ export function withBiome(city, selection) {
     throw new TypeError("Generate a Natural city before changing its biome.");
   }
   const activeMap = applyRuralBiome(city, selection);
-  if (activeMap===city.activeMap && city.mesh.roadLinks) return city;
+  if (activeMap===city.activeMap && city.mesh.roadLinks && city.mesh.streetGraph?.audit.ok) return city;
   return withRoadLinks({
     ...city, activeMap, roadGraph:activeMap.roadGraph,
     site:{...city.site,agriculture:true,biome:activeMap.biomes.selection}
