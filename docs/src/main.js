@@ -5,7 +5,7 @@ import {COAST_SHAPES} from "./model/terrain/coast_shapes.js";
 import { CITY_PURPOSES } from "./model/wards/city_profile.js";
 import {createMapView} from "./view/map_view.js";
 import { BIOME_COLOURS } from "./render/stages/biomes.js";
-import { FIELD_COLOURS, WARD_KEY, wardKey } from "./render/stages/natural_map.js";
+import { STREET_COLOURS, FIELD_COLOURS, WARD_KEY, wardKey } from "./render/stages/natural_map.js";
 
 if (window.__EMCG_BOOTED__) {
   console.warn("main.js loaded twice");
@@ -238,11 +238,14 @@ function inspectWard() {
   const text=document.getElementById("wardStatus");
   if (!w) { text.textContent=""; return; }
   const size=model.wardSizes.byId[w.id];
-  const plan=model.mesh.roadLinks.secondary;
-  const ids=new Set(w.faceIds.flatMap(face=>plan.byFace[face]));
-  const length=[...ids].reduce((n,i)=>n+plan.intervals[i].length,0);
-  const access={primary:"Current street access",mixed:"Some pieces await secondary roads",
-    planned:"Access planned for Milestone 7"};
+  const graph = model.mesh.streetGraph;
+  const ids = new Set(w.faceIds.flatMap(face => graph.byFace[face]));
+  const length = [...ids].reduce((s, id) => {
+    const e = graph.edges[id];
+    return s + (e.role === "secondary" ? e.length : 0);
+  }, 0);
+  const access = {primary:"Primary access", mixed:"Partial primary access",
+    planned:"Secondary access requires a frontage check"};
   const detail=size ? [WARD_KEY[size.band][0],"Distance to wall "+units(size.distance),
     ...(size.fragment ? ["Split fragment"] : [])] : [];
   text.textContent=[w.id,WARD_KEY[w.role][0],WARD_KEY[w.wallClass][0],...detail,
@@ -252,9 +255,9 @@ function inspectWard() {
     "Excluded "+units(w.excludedArea),"Open reserve "+units(w.openArea),
     ...(w.reserved ? ["New works "+units(w.outworkArea),
       ...w.outworkIds.map(id=>WARD_KEY[model.wardLand.outworks.items[id].kind][0])] : []),
-    "Selected road frontage "+units(w.streetFrontage),
-    "Planned secondary boundary "+units(length),
-    ...(w.accessKind ? [access[w.accessKind],"Area awaiting access "+units(w.pendingArea)] : []),
+    "Primary road frontage "+units(w.streetFrontage),
+    "Secondary road length along this ward "+units(length),
+    ...(w.accessKind ? [access[w.accessKind],"Area without verified primary access "+units(w.pendingArea)] : []),
     "Water frontage "+units(w.waterFrontage),
                     w.useReason].join(" · ");
 }
@@ -304,7 +307,12 @@ function updateBiomeLegend(layer, counts) {
     item.className="district "+k;
     return item;
   });
-  legend.replaceChildren(...districts, ...biomes, ...farms);
+  const roads = [
+    swatch("Primary road", STREET_COLOURS.primary),
+    swatch("Secondary road", STREET_COLOURS.secondary),
+    swatch("Country road", STREET_COLOURS.country)
+  ];
+  legend.replaceChildren(...roads, ...districts, ...biomes, ...farms);
 }
 
 function regenerate() {
