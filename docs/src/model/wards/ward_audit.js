@@ -20,6 +20,7 @@ function auditTown(model,wards) {
   check(ids.size>=t.min && ids.size<=t.max && group.every(w=>
     w.kind==="outer" && w.wallClass==="extramural" && !w.rimVertex &&
     !w.specialTerrain && !w.reserved && !w.reservationReason && w.eligibleArea>0 &&
+    w.transportAccess && Number.isFinite(w.travel.plaza) &&
     w.usablePolygons.length && w.streetFrontage>=2 && w.urbanUse),"New Town eligibility");
   const adj=new Map(group.map(w=>[w.id,Object.keys(w.neighbours)
     .filter(id=>ids.has(id) && w.neighbours[id]>0)]));
@@ -71,15 +72,24 @@ export function auditWardUses(model,wards,allocation,profile,market) {
     if (crosses || w.specialTerrain || ["plaza","citadel"].includes(w.role)) {
       check(!a && use===null,w.id+" protected land");
     }
-    if (!a) check(use===null && w.reservationReason,w.id+" unexplained exclusion");
+    const pending=new Set(w.pendingPieces),count=w.usablePolygons.length;
+    check(pending.size===w.pendingPieces.length && [...pending].every(i=>
+      Number.isInteger(i) && i>=0 && i<count) &&
+      close(w.pendingArea,polygonArea(w.pendingPieces.map(i=>w.usablePolygons[i]))) &&
+      w.pendingPieces===old.pendingPieces && w.accessKind===old.accessKind,
+      w.id+" pending area");
+    if (!a) check(use===null && w.reservationReason && !count && w.accessKind===null,
+      w.id+" unexplained exclusion");
     else {
-      check(w.transportAccess && w.streetFrontage>0 && Number.isFinite(w.travel.plaza) &&
-        !w.reservationReason,w.id+" access");
+      const direct=pending.size<count;
+      const kind=!direct ? "planned" : pending.size ? "mixed" : "primary";
+      check(!w.reservationReason && w.accessKind===kind && count>0 &&
+        (direct ? w.streetFrontage>0 && Number.isFinite(w.travel.plaza)
+          : w.travel.plaza===null),w.id+" access status");
       if (use==="market") {
-        check(w.id===market.wardId && market.point && containsPolygon(w.usablePolygons,market.point),
+        check(w.id===market.wardId && market.point && w.transportAccess && direct &&
+          w.usablePolygons.some((p,i)=>!pending.has(i) && containsPolygon([p],market.point)),
           w.id+" market");
-        markets++;
-        marketArea+=a;
       } else {
         check(Object.hasOwn(totals,use) && permitted(w,use),w.id+" invalid use");
         totals[use]+=a;
