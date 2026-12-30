@@ -4,25 +4,7 @@ Link to [WIP generator](https://vinayplusj.github.io/early-modern-city-generator
 
 Procedural generator with deterministic geometry, fortifications, ward generation, and a live browser run. Created in javascript as I am familiar with it through my career in digital analytics. 
 
-Future Plans by Milestone Number
----
-
-### 6 Ward partition and extramural classification (in progress)
-
-* Introduce City commercial profile as a generation parameter. Provide user Choice of Primary and secondary purpose of City
-* * Military headquarters, Government, Manufacture, Education, Religion, Inland trade, Maritime trade, Perishable trade, Non perishable trade, Finance, Mixed
-* Classify wards (intra-mural vs extra-mural, water-adjacent, market-adjacent etc.)
-* Allocate, Classify and style ward as per demand for different urban functions
-* * Commercial, Wealthy residential, Ordinary residential, Poor residential, Crafts and workshops, Industrial, Educational, Religious, Administrative, Military, Market etc
-* If River mouth vertex has >180 degree angle opposite to the river ray, the 2 wards next to confluence vertex become a Delta with Farmlands
-* * If any angle of River mouth vertex with the river ray is less than 30 degrees, the respective ward becomes a beach
-* Add choices for coast relationship: Bay, Lagoon, Island and Tied Island
-* Explicitly enforce “new town = adjacent wards not on Outer Boundary of city”
-* Wards to get larger the farther they are from the Fortress
-* Bridges to be a part of the city Mesh
-* Change Biome selector to provide user choice of up to 3 Biomes to combine
-* More outworks(ravelins, demilunes, hornworks etc.) to fill vacant space between Fortress and Outer Hull
-
+Future Plans by Milestone Series Number
 ---
 
 ### 7 Block carve and Secondary roads per Ward

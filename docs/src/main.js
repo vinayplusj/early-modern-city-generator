@@ -253,6 +253,11 @@ function inspectWard() {
   const text=document.getElementById("wardStatus");
   if (!w) { text.textContent=""; return; }
   const size=model.wardSizes.byId[w.id];
+  const plan=model.mesh.roadLinks.secondary;
+  const ids=new Set(w.faceIds.flatMap(face=>plan.byFace[face]));
+  const length=[...ids].reduce((n,i)=>n+plan.intervals[i].length,0);
+  const access={primary:"Current street access",mixed:"Some pieces await secondary roads",
+    planned:"Access planned for Milestone 7"};
   const detail=size ? [WARD_KEY[size.band][0],"Distance to wall "+units(size.distance),
     ...(size.fragment ? ["Split fragment"] : [])] : [];
   text.textContent=[w.id,WARD_KEY[w.role][0],WARD_KEY[w.wallClass][0],...detail,
@@ -262,8 +267,11 @@ function inspectWard() {
     "Excluded "+units(w.excludedArea),"Open reserve "+units(w.openArea),
     ...(w.reserved ? ["New works "+units(w.outworkArea),
       ...w.outworkIds.map(id=>WARD_KEY[model.wardLand.outworks.items[id].kind][0])] : []),
-    "Street frontage "+units(w.streetFrontage),"Water frontage "+units(w.waterFrontage),
-                  w.useReason].join(" · ");
+    "Selected road frontage "+units(w.streetFrontage),
+    "Planned secondary boundary "+units(length),
+    ...(w.accessKind ? [access[w.accessKind],"Area awaiting access "+units(w.pendingArea)] : []),
+    "Water frontage "+units(w.waterFrontage),
+                    w.useReason].join(" · ");
 }
 wardView.addEventListener("change",()=>{ if (model) displayModel(); });
 wardPick.addEventListener("change",()=>{
@@ -388,7 +396,9 @@ function updateBiomeLegend(layer, counts) {
     return item;
   });
   const keys=new Set(model.wards.map(w=>wardKey(w,wardView.value,model.wardSizes)));
-  if (wardView.value==="use") keys.add("excluded");
+  if (wardView.value==="use" && model.wards.some(w=>
+      (w.urbanUse && w.excludedArea>1e-5) ||
+      (w.specialTerrain && w.dryArea-w.terrainArea>1e-5))) keys.add("excluded");
   if (model.wards.some(w=>w.openArea>0)) keys.add("open");
   keys.add("works");
   for (const work of model.wardLand.outworks.items) keys.add(work.kind);

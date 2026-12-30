@@ -1,5 +1,7 @@
 // The road graph is a layer of the CityMesh. Only dry boundaries own faces.
 // All road edge and node IDs below belong to mesh.roadGraph.
+import {planSecondaryBoundaries} from "./secondary_boundaries.js";
+
 function check(ok,detail) {
   if (!ok) throw Error("[roadLinks] "+detail);
 }
@@ -68,7 +70,8 @@ export function withRoadLinks(model) {
   });
   check(covered.size===g.edges.length && g.edges.every(e=>e.boundary ||
     e.kinds.includes("country") || Object.hasOwn(byBridge,e.id)),"Unlinked road");
-  const roadLinks={byBoundary,byFace,byBridge,primary,country,
+  const secondary=planSecondaryBoundaries(mesh,g,byBoundary);
+  const roadLinks={byBoundary,byFace,byBridge,primary,country,secondary,
     audit:{ok:true,edgeCount:covered.size,offBoundaryLength:g.audit.offBoundaryLength}};
   const shared={...mesh,roadGraph:g,roadLinks};
   return {...model,mesh:shared,activeMap:{...map,mesh:shared},

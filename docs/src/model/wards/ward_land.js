@@ -82,7 +82,7 @@ function travel(m, market) {
   }));
 }
 
-// A usable fragment needs an edge beside an ordinary urban street.
+// Measure current access separately from land available for allocation.
 // Exclude point contacts, bridge tips, gate passages and land behind defences.
 function servingEdges(piece, streets, graph) {
   return streets.filter(e=>{
@@ -106,32 +106,29 @@ export function measureWardLand(model,market,masks=buildWardMasks(model)) {
       : ["plaza","citadel"].includes(w.role) ? "The original "+w.role+" site is protected."
       : w.specialTerrain==="delta" ? "This ward is reserved for delta farmland."
       : w.specialTerrain==="beach" ? "This ward is reserved for a beach."
-      : w.specialTerrain ? "Special terrain is protected."
-      : !w.transportAccess ? "This ward has no transport connection." : null;
+      : w.specialTerrain ? "Special terrain is protected." : null;
     const streets = w.streetIntervals.map(s=>graph.edges[s.edgeId])
       .filter(e=>e.kinds.length===1 && e.kinds[0]==="wardBoundary");
-    const usablePolygons=[], access=new Set();
-    if (!reason) {
-      const free=difference(w.polygons,blocked);
-      for (const piece of free) {
-        const serving=servingEdges(piece,streets,graph);
-        if (!serving.length) continue;
-        usablePolygons.push(piece);
-        serving.forEach(e=>access.add(e));
-      }
-      if (!usablePolygons.length) reason=free.length
-        ? "No usable piece has ordinary street access." : "No land remains after exclusions.";
+    const usablePolygons=reason ? [] : difference(w.polygons,blocked);
+    if (!reason && !usablePolygons.length) reason="No land remains after exclusions.";
+    const access=new Set(),pendingPieces=[];
+    for (const [i,piece] of usablePolygons.entries()) {
+      const direct=servingEdges(piece,streets,graph)
+        .filter(e=>Number.isFinite(travelFrom([e]).plaza));
+      if (!direct.length) pendingPieces.push(i);
+      for (const e of direct) access.add(e);
     }
     const travel=travelFrom([...access]);
-    if (!reason && travel.plaza==null) {
-      usablePolygons.length=0;
-      reason="No urban route reaches the plaza.";
-    }
-    if (w.id===market.wardId && !containsPolygon(usablePolygons,market.point)) {
-      throw Error("Market outside usable land in "+w.id);
+    const accessKind=!usablePolygons.length ? null : !access.size ? "planned"
+      : pendingPieces.length ? "mixed" : "primary";
+    const pendingArea=total(pendingPieces.map(i=>usablePolygons[i]));
+    if (w.id===market.wardId && !usablePolygons.some((p,i)=>
+        !pendingPieces.includes(i) && containsPolygon([p],market.point))) {
+      throw Error("Market outside served land in "+w.id);
     }
     const eligibleArea=total(usablePolygons);
     return {...w,urbanUse:null,usablePolygons,eligibleArea,excludedArea:w.dryArea-eligibleArea,
+      accessKind,pendingPieces,pendingArea,
       openPolygons,openArea:total(openPolygons),travel,reservationReason:reason,
       marketNeighbour:market.neighbourIds.includes(w.id) && travel.market!=null};
   });

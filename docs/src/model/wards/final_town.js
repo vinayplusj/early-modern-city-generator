@@ -6,7 +6,7 @@ export function finalTown(model,land) {
   const allowed=new Set(land.records.filter(w=>w.kind==="outer" &&
     w.wallClass==="extramural" && !w.rimVertex && !w.reserved &&
     !w.specialTerrain && !w.reservationReason && w.eligibleArea>0 &&
-    w.usablePolygons.length).map(w=>w.wardId));
+    w.transportAccess && Number.isFinite(w.travel.plaza) && w.usablePolygons.length).map(w=>w.wardId));
   const pop=newTownPopulation(mesh,split.naturalPartition,split.wardClasses,
     split.naturalPrimaryRoads,allowed);
   pop.otherExit=model.site.water==="none" && model.compact.siteVariant>=10;
