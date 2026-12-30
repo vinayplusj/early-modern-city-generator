@@ -32,21 +32,37 @@ function fits(poly,piece,test) {
     !piece.holes.some(h=>containsPolygon(poly,h[0],{boundary:true}));
 }
 
-export function fitGap(piece,centre,approaches=[],gates=[]) {
+// Project onto the closed curtain. The first segment wins an exact tie.
+function front(p,curtain,centre) {
+  let d=Infinity,point=centre,index=null;
+  for (const [i,a] of curtain.entries()) {
+    const b=curtain[(i+1)%curtain.length],x=b.x-a.x,y=b.y-a.y;
+    if (x*x+y*y<1e-12) continue;
+    const t=Math.max(0,Math.min(1,((p.x-a.x)*x+(p.y-a.y)*y)/(x*x+y*y)));
+    const q={x:a.x+t*x,y:a.y+t*y},gap=Math.hypot(p.x-q.x,p.y-q.y);
+    if (gap<d) { d=gap; point=q; index=i; }
+  }
+  return {angle:Math.atan2(p.y-point.y,p.x-point.x),index};
+}
+
+export function fitGap(piece,centre,approaches=[],gates=[],curtain=[]) {
   const available=polygonArea([piece]);
   if (available<MIN_GAP_AREA) return null;
   const {sites,test}=anchors(piece);
   // A secondary gate gets at most one preferred ravelin. It still
   // has to pass the same complete footprint and approach tests.
-  const arrow=OUTWORK_FORMS.find(([kind])=>kind==="ravelin");
-  const choices=[...gates.map(g=>[...arrow,g]),...OUTWORK_FORMS];
+  const ravelin=OUTWORK_FORMS.find(([kind])=>kind==="ravelin");
+  const choices=[...gates.map(g=>[...ravelin,g]),...OUTWORK_FORMS];
   for (const [kind,shape,width,depth,gate] of choices) {
     for (const p of sites) {
       if (gate) {
         const x=p.x-gate.x,y=p.y-gate.y;
         if (Math.hypot(x,y)>85 || x*gate.normal.x+y*gate.normal.y<=0) continue;
       }
-      const radial=Math.atan2(p.y-centre.y,p.x-centre.x);
+      const facesWall=!gate && (kind==="ravelin" || kind==="tenaille");
+      const nearest=facesWall ? (p.front ??= front(p,curtain,centre)) : null;
+      const radial=gate ? Math.atan2(gate.normal.y,gate.normal.x)
+        : nearest?.angle ?? Math.atan2(p.y-centre.y,p.x-centre.x);
       for (const turn of [0,.22,-.22,.44,-.44]) {
         const angle=radial+turn, c=Math.cos(angle),s=Math.sin(angle);
         const polygons=polygon(shape.map(([u,v])=>({
@@ -55,7 +71,8 @@ export function fitGap(piece,centre,approaches=[],gates=[]) {
         if (!fits(polygons,piece,test)) continue;
         const testWork=areaQuery(polygons);
         if (approaches.some(([a,b])=>!testWork.outside(a,b,CLEARANCE))) continue;
-        return {kind,gateId:gate?.gateId ?? null,width,depth,angle,polygons,area:polygonArea(polygons)};
+        return {kind,gateId:gate?.gateId ?? null,curtainIndex:nearest?.index ?? null,
+          width,depth,angle,polygons,area:polygonArea(polygons)};
       }
     }
   }
@@ -80,7 +97,7 @@ export function addReserveOutworks(model,land) {
     const job=queue.shift();
     if (job.area<MIN_GAP_AREA) break;
     const {w,i}=job,piece=w.openPolygons[i];
-    const work=fitGap(piece,map.centre,model.split.fort.approaches,gates);
+    const work=fitGap(piece,map.centre,model.split.fort.approaches,gates,model.wallCurtain);
     if (!work) continue;
     if (work.gateId!=null) gates=gates.filter(g=>g.gateId!==work.gateId);
     const id=items.length;
