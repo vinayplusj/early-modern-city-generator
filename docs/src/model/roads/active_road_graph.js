@@ -12,16 +12,14 @@ const fail=m=>{throw Error("[activeRoadGraph] "+m);};
 const parameter=(p,s)=>((p.x-s.a.x)*(s.b.x-s.a.x)+(p.y-s.a.y)*(s.b.y-s.a.y))/(s.L*s.L);
 const overlap=(a,b)=>a.x0<=b.x1+EPS&&b.x0<=a.x1+EPS&&a.y0<=b.y1+EPS&&b.y0<=a.y1+EPS;
 
-export function buildActiveRoadGraph(roads,country,openings,mesh){
+export function nodeRoadSegments(segments, openings = []) {
   const input=[];
   function segment(a,b,source,kind){
     const L=distance(a,b);if(L<EPS)return;
     input.push({a,b,L,source,kind,cuts:[{t:0,p:a},{t:1,p:b}],
       x0:Math.min(a.x,b.x),x1:Math.max(a.x,b.x),y0:Math.min(a.y,b.y),y1:Math.max(a.y,b.y)});
   }
-  for(const e of roads.edges)segment(roads.nodes[e.a],roads.nodes[e.b],"plan:"+e.id,e.kind);
-  for(const r of country)for(let i=1;i<r.points.length;i++)
-    segment(r.points[i-1],r.points[i],"country:"+r.id+":"+(i-1),"country");
+  for (const {a, b, source, kind} of segments) segment(a, b, source, kind);
   function cut(s,p){const t=parameter(p,s);if(t>=-EPS/s.L&&t<=1+EPS/s.L)
     s.cuts.push({t:Math.max(0,Math.min(1,t)),p});}
   for(let i=0;i<input.length;i++)for(let j=i+1;j<input.length;j++){
@@ -82,11 +80,24 @@ export function buildActiveRoadGraph(roads,country,openings,mesh){
     const n=nodes.find(n=>distance(n,o.point)<=EPS);if(!n)fail("missing gate opening node");
     return {gateId:o.gateId,nodeId:n.id};
   });
+  return {nodes, edges, adj, sourcePieces, gateNodes};
+}
+
+export function buildActiveRoadGraph(roads, country, openings, mesh) {
+  const segments = roads.edges.map(e => ({
+    a: roads.nodes[e.a], b: roads.nodes[e.b], source: "plan:" + e.id, kind: e.kind
+  }));
+  for (const r of country) for (let i = 1; i < r.points.length; i++) {
+    segments.push({a: r.points[i-1], b: r.points[i],
+      source: "country:" + r.id + ":" + (i-1), kind: "country"});
+  }
+  const graph = nodeRoadSegments(segments, openings);
   const countryLinks=country.map(r=>({
     id:r.id,exitNodeId:r.exitNodeId,gateIds:r.gateIds,bridgeIds:r.bridgeIds,
     segmentCount:r.points.length-1,end:r.points.at(-1)
   }));
-  return traceBoundaryPieces({nodes,edges,adj,sourcePieces,gateNodes,countryLinks},roads,mesh);}
+  return traceBoundaryPieces({...graph, countryLinks}, roads, mesh);
+}
 
 // Confirm that the actual, split roads still carry every planned crossing.
 // A deck drawn as a dead end cannot pass this check.
