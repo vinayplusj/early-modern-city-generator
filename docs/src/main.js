@@ -5,7 +5,7 @@ import {COAST_SHAPES} from "./model/terrain/coast_shapes.js";
 import { CITY_PURPOSES } from "./model/wards/city_profile.js";
 import {createMapView} from "./view/map_view.js";
 import { BIOME_COLOURS } from "./render/stages/biomes.js";
-import { STREET_COLOURS, FIELD_COLOURS, WARD_KEY, wardKey } from "./render/stages/natural_map.js";
+import { STREET_COLOURS, FIELD_COLOURS, WARD_KEY, wardKey, pieceKey } from "./render/stages/natural_map.js";
 
 if (window.__EMCG_BOOTED__) {
   console.warn("main.js loaded twice");
@@ -191,6 +191,15 @@ const wardView=document.getElementById("wardView");
 const wardPick=document.getElementById("wardPick");
 function showSizes() {
   const output=document.getElementById("sizeStatus");
+  if (wardView.value==="buildable") {
+    const {totals:t,audit:a}=model.buildable;
+    output.textContent="Net interior "+units(t.netArea)+" square units. "+
+      units(t.servedArea)+" served and "+units(t.pendingArea)+" needing access. "+
+      a.servedCount+" of "+a.pieceCount+" pieces have frontage. "+
+      (a.clearedWardIds.length ? "No interior remains in "+a.clearedWardIds.join(", ")+". " : "")+
+      "Select a ward to highlight its measured frontage.";
+    return;
+  }
   if (wardView.value!=="size") { output.textContent=""; return; }
   const s=model.wardSizes;
   const text=s.bandSize
@@ -244,8 +253,17 @@ function inspectWard() {
     const e = graph.edges[id];
     return s + (e.role === "secondary" ? e.length : 0);
   }, 0);
-  const access = {primary:"Primary access", mixed:"Partial primary access",
-    planned:"Secondary access requires a frontage check"};
+  const r = model.buildable.byWard[w.id];
+  const interior = w.eligibleArea>0 ? [
+    ...(!r.pieces.length ? ["No interior remains after clearance."] : []),
+    "Secondary street area "+units(r.streetArea),
+    "Extra bank setback area "+units(r.bankArea),
+    "Net interior "+units(r.netArea),
+    "Served area "+units(r.servedArea),
+    "Area needing access "+units(r.pendingArea),
+    "Primary frontage "+units(r.primaryFrontage),
+    "Secondary frontage "+units(r.secondaryFrontage)
+  ] : [];
   const detail=size ? [WARD_KEY[size.band][0],"Distance to wall "+units(size.distance),
     ...(size.fragment ? ["Split fragment"] : [])] : [];
   text.textContent=[w.id,WARD_KEY[w.role][0],WARD_KEY[w.wallClass][0],...detail,
@@ -255,15 +273,18 @@ function inspectWard() {
     "Excluded "+units(w.excludedArea),"Open reserve "+units(w.openArea),
     ...(w.reserved ? ["New works "+units(w.outworkArea),
       ...w.outworkIds.map(id=>WARD_KEY[model.wardLand.outworks.items[id].kind][0])] : []),
-    "Primary road frontage "+units(w.streetFrontage),
-    "Secondary road length along this ward "+units(length),
-    ...(w.accessKind ? [access[w.accessKind],"Area without verified primary access "+units(w.pendingArea)] : []),
+    "Primary boundary length "+units(w.streetFrontage),
+    "Secondary boundary length "+units(length),
+    ...interior,
     "Water frontage "+units(w.waterFrontage),
                     w.useReason].join(" · ");
 }
+
 wardView.addEventListener("change",()=>{ if (model) displayModel(); });
 wardPick.addEventListener("change",()=>{
-  if (model) { inspectWard(); renderCurrentModel(); }
+  if (!model) return;
+  if (wardView.value==="buildable") displayModel();
+  else { inspectWard(); renderCurrentModel(); }
 });
 
 primaryPurpose.addEventListener("change",changeProfile);
@@ -294,7 +315,12 @@ function updateBiomeLegend(layer, counts) {
     return item;
   });
   const keys=new Set(model.wards.map(w=>wardKey(w,wardView.value,model.wardSizes)));
-  if (wardView.value==="use" && model.wards.some(w=>
+  if (wardView.value==="buildable") {
+    for (const r of Object.values(model.buildable.byWard))
+      for (const p of r.pieces) keys.add(pieceKey(p));
+    if (model.buildable.byWard[wardPick.value]?.servedArea>0) keys.add("kerb");
+  }
+  if (["use","buildable"].includes(wardView.value) && model.wards.some(w=>
       (w.urbanUse && w.excludedArea>1e-5) ||
       (w.specialTerrain && w.dryArea-w.terrainArea>1e-5))) keys.add("excluded");
   if (model.wards.some(w=>w.openArea>0)) keys.add("open");
