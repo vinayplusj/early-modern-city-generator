@@ -2,9 +2,8 @@ import { BIOME_NAMES } from "./model/biomes/regions.js";
 import {createCitySession} from "./model/city_session.js";
 import { MODEL_SPACE } from "./model/generate.js";
 import {COAST_SHAPES} from "./model/terrain/coast_shapes.js";
-import {worldFrame} from "./model/terrain/world_water.js";
 import { CITY_PURPOSES } from "./model/wards/city_profile.js";
-import { render } from "./render/render.js";
+import {createMapView} from "./view/map_view.js";
 import { BIOME_COLOURS } from "./render/stages/biomes.js";
 import { FIELD_COLOURS, WARD_KEY, wardKey } from "./render/stages/natural_map.js";
 
@@ -17,23 +16,10 @@ window.__EMCG_BOOTED__ = 1;
 
 console.log("BOOT COUNT", window.__EMCG_BOOTED__);
 const canvas = document.getElementById("c");
-const ctx = canvas.getContext("2d");
 const controls = document.getElementById("controls");
 const legend = document.getElementById("biomeLegend");
 
-function resizeCanvasToDevicePixels() {
-  const rect = canvas.getBoundingClientRect();
-  const dpr = window.devicePixelRatio || 1;
-
-  const w = Math.max(1, Math.round(rect.width * dpr));
-  const h = Math.max(1, Math.round(rect.height * dpr));
-
-  if (canvas.width !== w || canvas.height !== h) {
-    canvas.width = w;
-    canvas.height = h;
-  }
-  return { w, h };
-}
+const mapView = createMapView(canvas, controls, legend, MODEL_SPACE);
 
 function computeBastionTargetN({ density }) {
   const w = MODEL_SPACE.width;
@@ -136,7 +122,6 @@ function syncWaterControls() {
   coastView.hidden=!coastal;
   if (!coastal) {
     coastShape.value="open";
-    setOverview(false);
   }
 }
 
@@ -281,99 +266,9 @@ wardPick.addEventListener("change",()=>{
 primaryPurpose.addEventListener("change",changeProfile);
 secondaryPurpose.addEventListener("change",changeProfile);
 
-function computeViewTransform(
-  canvasW,
-    canvasH,
-    boundary
-  ) {
-    const pad = 48;
-  
-    let left = 0;
-    let top = 0;
-  
-    let right = MODEL_SPACE.width;
-    let bottom = MODEL_SPACE.height;
-  
-    for (const p of boundary) {
-      left = Math.min(left, p.x - pad);
-      top = Math.min(top, p.y - pad);
-  
-      right = Math.max(right, p.x + pad);
-      bottom = Math.max(bottom, p.y + pad);
-    }
-  
-    const scale = Math.min(
-      canvasW / (right - left),
-      canvasH / (bottom - top)
-    );
-  
-    return {
-      scale,
-      tx: (canvasW - (left + right) * scale) / 2,
-      ty: (canvasH - (top + bottom) * scale) / 2,
-  };
-}
-
 function renderCurrentModel() {
   if (!model) return;
-
-  const { w, h } = resizeCanvasToDevicePixels();
-  // Fit the city and fields in the clear space. Terrain fills the entire canvas.
-  const ratio = h / Math.max(1, canvas.getBoundingClientRect().height);
-  const above = Math.ceil(controls.getBoundingClientRect().height * ratio);
-  const below = Math.ceil(legend.getBoundingClientRect().height * ratio);
-  const geography = model.activeMap;
-  const extent = geography.outerBoundary.concat(geography.agriculture.envelope);
-  if (overview) {
-    const world=geography.worldWater, frame=worldFrame(world.spec);
-    const shore=world.features.find(f=>f.id==="shoreline");
-    if (shore) {
-      // Fit the coast near the city, not the remote edges of the sea.
-      for (const p of shore.points) {
-        if (Math.abs(frame.local(p).u)<(geography.agriculture.island ? 540 : 1150)) extent.push(p);
-      }
-      extent.push(frame.point(0,geography.agriculture.island ? 310 : 910));
-      if (world.spec.coastShape==="tied_island") extent.push(frame.point(0,-1080));
-    }
-  }
-  const view = computeViewTransform(w, Math.max(1, h - above - below), extent);
-  view.ty += above;
-  ctx.save();
-
-  ctx.setTransform(
-    view.scale,
-    0,
-    0,
-    view.scale,
-    view.tx,
-    view.ty
-  );
-
-  render(ctx, {...model,wardView:wardView.value,focusWardId:wardPick.value});
-
-  ctx.restore();
-
-  if (overview) {
-    // Outside the finite landscape frame, leave a neutral margin.
-    const [a,,b]=geography.frame;
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0,0,w,h);
-    ctx.rect(view.tx+a.x*view.scale,view.ty+a.y*view.scale,
-      (b.x-a.x)*view.scale,(b.y-a.y)*view.scale);
-    ctx.fillStyle="#152932";
-    ctx.fill("evenodd");
-    ctx.restore();
-  }
-
-  // Debug only. This is render state, not model state.
-    window.__EMCG_VIEW__ = {
-    ...view,
-    canvasWidth: w,
-    canvasHeight: h,
-    modelWidth: MODEL_SPACE.width,
-    modelHeight: MODEL_SPACE.height,
-  };
+  mapView.show({...model, wardView: wardView.value, focusWardId: wardPick.value}, overview);
 }
 
 function updateBiomeLegend(layer, counts) {
@@ -440,6 +335,7 @@ function regenerate() {
       return;
     }
     model=next;
+    if (coastView.hidden) setOverview(false);
   } catch (error) {
     console.error(error);
     if (model) {
@@ -514,18 +410,6 @@ for (const box of biomeBoxes) box.addEventListener("change",()=>{
   }
   displayModel();
 });
-
-// A warning, a wrapped legend or a font change can resize just one panel.
-let resizeTimer;
-function scheduleRender() {
-  clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(renderCurrentModel, 80);
-}
-window.addEventListener("resize", scheduleRender);
-if (typeof ResizeObserver === "function") {
-  const observer = new ResizeObserver(scheduleRender);
-  for (const element of [canvas, controls, legend]) observer.observe(element);
-}
 
 // Initial render
 regenerate();
