@@ -7,7 +7,6 @@
 // - generateFootprint
 // - generateBastionedWall
 // - pickGates
-// - makeRavelin
 // - minDistPointToPoly
 // - bastionAngularOffset
 
