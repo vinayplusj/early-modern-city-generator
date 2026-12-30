@@ -2,10 +2,11 @@
 // no mapProjection, independent shoreline, or radial river extension.
 import {drawBackground} from "./background.js";
 import {drawNaturalBiomeSymbols} from "./biomes.js";
-import {drawMoatworks} from "./moatworks.js";
-import {drawGatesAndPrimaryGate} from "./gates.js";
 import {drawCitadel} from "./citadel.js";
+import {drawGatesAndPrimaryGate} from "./gates.js";
 import {drawLandmarksAndCentre} from "./landmarks.js";
+import {drawMoatworks} from "./moatworks.js";
+import {PRIMARY_HALF, SECONDARY_HALF} from "../../model/roads/street_widths.js";
 import {drawWardLandmarks} from "./wards_debug.js";
 
 export const STREET_COLOURS = {
@@ -43,14 +44,23 @@ export const WARD_KEY = {
   administrative:["Administrative","#e7d590"], military:["Military","#ac6269"],
   near:["Nearest third","#e59349"], middle:["Middle group","#f0de99"],
   far:["Farthest third","#42998b"], detached:["Other landmasses","#a59abd"],
+  clearance:["Street and bank clearance","#d8c39d"],
+  onPrimary:["Primary frontage","#8acbb2"],
+  onSecondary:["Secondary frontage only","#b0b9e8"],
+  pending:["Needs access","#f1ae52"],
+  kerb:["Selected ward frontage","#024b51"],
   outline:["New Town outline","#143e70"]
 };
-
+export function pieceKey(piece) {
+  if (!piece.served) return "pending";
+  return piece.frontage.some(f=>f.role==="primary") ? "onPrimary" : "onSecondary";
+}
 export function wardKey(w,view,sizes) {
   if (w.reserved) return "bastions_outworks";
   if (view==="wall") return w.wallClass;
   if (view==="size") return sizes.byId[w.id]?.band ?? w.role;
   if (view==="role" || w.role==="plaza" || w.role==="citadel") return w.role;
+  if (view==="buildable" && w.urbanUse) return "clearance";
   return w.specialTerrain ?? w.urbanUse ?? "excluded";
 }
 
@@ -97,7 +107,12 @@ function drawWards(ctx,model) {
   const view=model.wardView ?? "use";
   for (const w of model.wards) {
     const colour=WARD_KEY[wardKey(w,view,model.wardSizes)][1];
-    if (view==="use" && (w.urbanUse || w.specialTerrain)) {
+    if (view==="buildable" && w.urbanUse) {
+      fill(ctx,w.polygons,WARD_KEY.excluded[1]);
+      fill(ctx,w.usablePolygons,WARD_KEY.clearance[1]);
+      for (const p of model.buildable.byWard[w.id].pieces)
+        fill(ctx,[p.polygon],WARD_KEY[pieceKey(p)][1]);
+    } else if ((view==="use" || view==="buildable") && (w.urbanUse || w.specialTerrain)) {
       fill(ctx,w.polygons,WARD_KEY.excluded[1]);
       if (w.specialTerrain) fill(ctx,w.terrainPolygons,mouthFill(ctx,w.specialTerrain));
       else fill(ctx,w.usablePolygons,colour);
@@ -117,22 +132,45 @@ function drawWards(ctx,model) {
   }
 }
 
+// Reconstruct the selected kerbs from street parameters in model units.
+function drawFrontage(ctx,model) {
+  const r = model.buildable.byWard[model.focusWardId];
+  if (!r) return;
+  const g = model.mesh.streetGraph;
+  ctx.save();
+  ctx.beginPath();
+  for (const p of r.pieces) for (const f of p.frontage) {
+    const e = g.edges[f.edgeId], a = g.nodes[e.a], b = g.nodes[e.b];
+    const dx = b.x-a.x, dy = b.y-a.y, k = f.side*f.offset/e.length;
+    const x = a.x-dy*k, y = a.y+dx*k;
+    ctx.moveTo(x+dx*f.u0,y+dy*f.u0);
+    ctx.lineTo(x+dx*f.u1,y+dy*f.u1);
+  }
+  ctx.lineCap = "butt";
+  ctx.lineWidth = 0.8;
+  ctx.strokeStyle = WARD_KEY.kerb[1];
+  ctx.stroke();
+  ctx.restore();
+}
 function drawWardOutlines(ctx,model) {
   ctx.save();
   for (const w of model.wards) {
     if (w.newTown) {
       rings(ctx,w.polygons);
       ctx.strokeStyle=WARD_KEY.outline[1];
-      ctx.lineWidth=5;
+      ctx.lineWidth=model.wardView==="buildable" ? 2.5 : 5;
       ctx.stroke();
     }
   }
   const selected=model.wardFacts[model.focusWardId];
   if (selected) {
-    rings(ctx,selected.polygons);
+    const detail = model.wardView==="buildable";
+    const pieces = detail ? model.buildable.byWard[selected.id].pieces : [];
+    rings(ctx,pieces.length ? pieces.map(p=>p.polygon) : selected.polygons);
+    if (detail) ctx.lineCap="butt";
     ctx.setLineDash([6,4]);
-    ctx.strokeStyle="#161e27";ctx.lineWidth=7;ctx.stroke();
-    ctx.strokeStyle="#ffffff";ctx.lineWidth=4;ctx.stroke();
+    ctx.strokeStyle="#161e27";ctx.lineWidth=detail ? 1.8 : 7;ctx.stroke();
+    ctx.strokeStyle="#ffffff";ctx.lineWidth=detail ? 1 : 4;ctx.stroke();
   }
   ctx.restore();
 }
@@ -203,8 +241,9 @@ export function renderNaturalMap(ctx,model){
     if (e.role === "secondary") trace(ctx, [streets.nodes[e.a], streets.nodes[e.b]], false);
   }
   ctx.strokeStyle = STREET_COLOURS.secondary;
-  ctx.lineWidth = 1.6;
+  ctx.lineWidth = 2 * SECONDARY_HALF;
   ctx.stroke();
+  if (model.wardView==="buildable") drawFrontage(ctx,model);
   // Country roads use their audited width, not a new wider display stroke.
   const {roadGraph:graph,roadLinks}=map.mesh;
   for (const path of roadLinks.country) {
@@ -224,12 +263,13 @@ export function renderNaturalMap(ctx,model){
   ctx.lineWidth=model.warp?.wall?.drawComposite?.width??3;ctx.stroke();
   for (const e of graph.edges) {
     if (!e.boundary || e.kinds.includes("bankApproach")) continue;
-    line(ctx,[graph.nodes[e.a],graph.nodes[e.b]],STREET_COLOURS.primary,3);
+    line(ctx,[graph.nodes[e.a],graph.nodes[e.b]],STREET_COLOURS.primary,2*PRIMARY_HALF);
   }
   // Render each audited taper once, from its bank tip to its full width.
   for (const e of map.roads.edges) if (e.kind==="bankApproach") {
     const a=map.roads.nodes[e.a], b=map.roads.nodes[e.b];
-    const L=Math.hypot(b.x-a.x,b.y-a.y),dx=-(b.y-a.y)/L*1.5,dy=(b.x-a.x)/L*1.5;
+    const L=Math.hypot(b.x-a.x,b.y-a.y);
+    const dx=-(b.y-a.y)/L*PRIMARY_HALF,dy=(b.x-a.x)/L*PRIMARY_HALF;
     fill(ctx,[{outer:[a,{x:b.x+dx,y:b.y+dy},{x:b.x-dx,y:b.y-dy}],holes:[]}],STREET_COLOURS.primary);
   }
   // Exact accepted wet decks. No older bridge symbols or road paths.
