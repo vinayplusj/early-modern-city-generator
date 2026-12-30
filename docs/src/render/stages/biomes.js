@@ -172,14 +172,17 @@ export function drawNaturalBiomeSymbols(ctx,map) {
   const [lo,,hi]=map.frame;
   const left=Math.max(lo.x,Math.min(...xs)),right=Math.min(hi.x,Math.max(...xs));
   const top=Math.max(lo.y,Math.min(...ys)),bottom=Math.min(hi.y,Math.max(...ys));
-  const detail=Math.max(1,(right-left)/2300,(bottom-top)/2300);
+  // Estimate visible span before clipping to the sides of the frame.
+  const span = Math.max(width / Math.hypot(a, b), height / Math.hypot(c, d));
+  const detail = Math.max(1, Math.min(span, hi.x - lo.x) / 2300);
   const ink=sheet(width,height).getContext("2d");
   ink.setTransform(a,b,c,d,e,f);
   ink.lineCap="round";ink.lineJoin="round";ink.lineWidth=1.3;
   for (const [i,kind] of kinds.entries()) {
     const [spacing,chance,symbol]=symbols[kind], step=spacing*detail;
-    for (let y=Math.floor(top/step)-1;y<=Math.ceil(bottom/step)+1;y++) {
-      for (let x=Math.floor(left/step)-1;x<=Math.ceil(right/step)+1;x++) {
+    const [step, baseChance, symbol] = symbols[kind];
+    const chance = baseChance / (detail * detail);
+    for (let x=Math.floor(left/step)-1;x<=Math.ceil(right/step)+1;x++) {
         const rand=rngFork(map.seed,"biomes:"+kind+":"+x+":"+y);
         const roll=rand();
         if (roll>chance) continue;
