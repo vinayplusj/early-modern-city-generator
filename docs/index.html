@@ -122,7 +122,16 @@
   <link rel="icon" href="./favicon.ico">
 </head>
 <body>
-  <canvas id="c" aria-label="City and surrounding countryside"></canvas>
+  <canvas id="c" tabindex="0" aria-label="City and surrounding countryside"
+    aria-describedby="mapHelp"></canvas>
+  <span id="mapHelp" hidden>Drag or use arrow keys to pan. Use the wheel,
+    pinch or press plus or minus to zoom. Press Home to fit the map.</span>
+  <div id="mapTools" role="group" aria-label="Map navigation" hidden>
+    <button type="button" id="zoomOut" aria-label="Zoom out">−</button>
+    <span id="zoomLevel">100%</span>
+    <button type="button" id="zoomIn" aria-label="Zoom in">+</button>
+    <button type="button" id="fitMap" title="Fit the current view">Fit</button>
+  </div>
   <header id="controls">
     <div class="inputs">
       <label>Seed
