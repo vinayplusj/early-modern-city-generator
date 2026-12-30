@@ -90,6 +90,8 @@ export function auditWardUses(model,wards,allocation,profile,market) {
         check(w.id===market.wardId && market.point && w.transportAccess && direct &&
           w.usablePolygons.some((p,i)=>!pending.has(i) && containsPolygon([p],market.point)),
           w.id+" market");
+        markets++;
+        marketArea+=a;
       } else {
         check(Object.hasOwn(totals,use) && permitted(w,use),w.id+" invalid use");
         totals[use]+=a;
