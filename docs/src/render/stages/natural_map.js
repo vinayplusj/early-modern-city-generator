@@ -8,6 +8,9 @@ import {drawCitadel} from "./citadel.js";
 import {drawLandmarksAndCentre} from "./landmarks.js";
 import {drawWardLandmarks} from "./wards_debug.js";
 
+export const STREET_COLOURS = {
+  primary: "#91431f", secondary: "#976944", country: "#a4794c"
+};
 export const FIELD_COLOURS = Object.freeze({
   cropland: "#dfce91",
   pasture: "#b0c38c",
@@ -193,20 +196,22 @@ export function renderNaturalMap(ctx,model){
   ctx.save();
   rings(ctx,map.dryLandscape);ctx.clip("evenodd");
   drawWards(ctx,model);
-  // Draw a shared edge once. Straight protected edges have not been warped.
-  const {edges,vertices}=map.mesh;
-  for(const kind of ["shared","protectedInterface","outerBoundary"]){
-    ctx.beginPath();
-    for(const e of edges)if(e.kind===kind)trace(ctx,[vertices[e.a],vertices[e.b]],false);
-    ctx.strokeStyle=kind==="outerBoundary"?"#ac906d":"#b4a387";
-    ctx.lineWidth=kind==="outerBoundary"?1.15:.7;ctx.stroke();
-  }
   drawWardOutlines(ctx,model);
+  const streets = map.mesh.streetGraph;
+  ctx.beginPath();
+  for (const e of streets.edges) {
+    if (e.role === "secondary") trace(ctx, [streets.nodes[e.a], streets.nodes[e.b]], false);
+  }
+  ctx.strokeStyle = STREET_COLOURS.secondary;
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
   // Country roads use their audited width, not a new wider display stroke.
   const {roadGraph:graph,roadLinks}=map.mesh;
   for (const path of roadLinks.country) {
     const road=map.countryside.roads[path.id];
-    line(ctx,path.nodeIds.map(id=>graph.nodes[id]),"#a4794c",2*road.halfWidth);
+    const colour = path.id === roadLinks.mainland?.countryId
+      ? STREET_COLOURS.primary : STREET_COLOURS.country;
+    line(ctx, path.nodeIds.map(id => graph.nodes[id]), colour, 2 * road.halfWidth);
   }
   ctx.restore();
   // Keep the same fort geometry that was audited against natural water.
@@ -219,13 +224,13 @@ export function renderNaturalMap(ctx,model){
   ctx.lineWidth=model.warp?.wall?.drawComposite?.width??3;ctx.stroke();
   for (const e of graph.edges) {
     if (!e.boundary || e.kinds.includes("bankApproach")) continue;
-    line(ctx,[graph.nodes[e.a],graph.nodes[e.b]],"#91431f",3);
+    line(ctx,[graph.nodes[e.a],graph.nodes[e.b]],STREET_COLOURS.primary,3);
   }
   // Render each audited taper once, from its bank tip to its full width.
   for (const e of map.roads.edges) if (e.kind==="bankApproach") {
     const a=map.roads.nodes[e.a], b=map.roads.nodes[e.b];
     const L=Math.hypot(b.x-a.x,b.y-a.y),dx=-(b.y-a.y)/L*1.5,dy=(b.x-a.x)/L*1.5;
-    fill(ctx,[{outer:[a,{x:b.x+dx,y:b.y+dy},{x:b.x-dx,y:b.y-dy}],holes:[]}],"#91431f");
+    fill(ctx,[{outer:[a,{x:b.x+dx,y:b.y+dy},{x:b.x-dx,y:b.y-dy}],holes:[]}],STREET_COLOURS.primary);
   }
   // Exact accepted wet decks. No older bridge symbols or road paths.
   for(const b of map.bridges)line(ctx,b.deck,"#c7955d",b.width);
