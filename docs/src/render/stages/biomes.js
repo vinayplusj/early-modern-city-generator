@@ -179,10 +179,10 @@ export function drawNaturalBiomeSymbols(ctx,map) {
   ink.setTransform(a,b,c,d,e,f);
   ink.lineCap="round";ink.lineJoin="round";ink.lineWidth=1.3;
   for (const [i,kind] of kinds.entries()) {
-    const [spacing,chance,symbol]=symbols[kind], step=spacing*detail;
     const [step, baseChance, symbol] = symbols[kind];
     const chance = baseChance / (detail * detail);
-    for (let x=Math.floor(left/step)-1;x<=Math.ceil(right/step)+1;x++) {
+    for (let y=Math.floor(top/step)-1;y<=Math.ceil(bottom/step)+1;y++) {
+      for (let x=Math.floor(left/step)-1;x<=Math.ceil(right/step)+1;x++) {
         const rand=rngFork(map.seed,"biomes:"+kind+":"+x+":"+y);
         const roll=rand();
         if (roll>chance) continue;

@@ -8,6 +8,7 @@ import {polygon,polygonArea,containsPolygon,difference,intersection,unionAll} fr
 import {pointSegmentDistance} from "../geom/poly.js";
 import {buildActiveRoadGraph,auditSelectedRoads} from "./roads/active_road_graph.js";
 import {auditBoundaryPlan} from "./roads/boundary_audit.js";
+import {mainlandRoad} from "./roads/mainland.js";
 import {bridgeExitChoices,naturalRouteAlternatives,replaceNaturalRoutes} from "./roads/natural_route_alternatives.js";
 import {
   ruralGeometryFor,
@@ -137,6 +138,8 @@ function countryRoads({plan,partition,wet,frame,centre,seed,bridgeOptions,
     }
     return null;
   }
+  const trunk = mainlandRoad(plan, partition, land, city, water, extent, RURAL_HALF);
+  if (trunk) commit(trunk);
   for(const exit of exits){
     const route=plan.roads.find(r=>r.intentId==="gate_"+exit.gateId+"_exit");
     const road=continuation(exit,route,exit.gateId);
@@ -166,7 +169,7 @@ function unfinishedRoads(fields,roads) {
   // Test the dry remainder before subtracting the road itself.
   if (fields.island) {
     const access=areaQuery(fields.accessLand);
-    return roads.filter(r=>!access.has(r.points.at(-1)));
+    return roads.filter(r=>r.primaryGateId == null && !access.has(r.points.at(-1)));
   }
   const limit=areaQuery(polygon(fields.envelope));
   return roads.filter(r=>limit.has(r.points.at(-1),true));
