@@ -5,6 +5,7 @@ import {streetAccess,wardFrontage} from "../wards/street_frontage.js";
 import {PRIMARY_HALF,SECONDARY_HALF} from "./street_widths.js";
 import {landing,patternFor,proposals} from "./street_patterns.js";
 import {planGraph} from "./plan_graph.js";
+import {withBlocks} from "../wards/blocks.js";
 
 const PAD=SECONDARY_HALF*STROKE_SCALE;
 const midpoint=(g,f)=>landing(g,f,(f.u0+f.u1)/2);
@@ -144,5 +145,5 @@ export function withStreetPlan(model) {
     }
   }
   const streetPlan=planGraph(mesh,byWard,routes);
-  return {...model,streetPlan,activeMap:{...model.activeMap,streetPlan}};
+  return withBlocks({...model,streetPlan,activeMap:{...model.activeMap,streetPlan}});
 }
