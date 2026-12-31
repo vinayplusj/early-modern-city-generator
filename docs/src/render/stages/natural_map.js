@@ -52,6 +52,9 @@ export const WARD_KEY = {
   clearance:["Street and bank clearance","#d8c39d"],
   onPrimary:["Primary frontage","#8acbb2"],
   onSecondary:["Secondary frontage only","#b0b9e8"],
+  block:["Block candidate","#a7d3b6"],
+  review:["Needs a closer fit check","#e8927d"],
+  carved:["Accepted interior street","#355372"],
   pending:["Needs access","#f1ae52"],
   kerb:["Selected ward frontage","#024b51"],
   outline:["New Town outline","#143e70"]
@@ -60,7 +63,7 @@ export function pieceKey(piece) {
   if (!piece.served) return "pending";
   return piece.frontage.some(f=>f.role==="primary") ? "onPrimary" : "onSecondary";
 }
-export const interiorView=view=>view==="buildable" || view==="streets";
+export const interiorView=view=>view==="buildable" || view==="streets" || view==="blocks";
 
 export function wardSwatch(key,layer) {
   if (key!=="open") return WARD_KEY[key];
@@ -126,8 +129,14 @@ function drawWards(ctx,model) {
     if (interiorView(view) && w.urbanUse) {
       fill(ctx,w.polygons,WARD_KEY.excluded[1]);
       fill(ctx,w.usablePolygons,WARD_KEY.clearance[1]);
-      for (const p of model.buildable.byWard[w.id].pieces)
-        fill(ctx,[p.polygon],WARD_KEY[pieceKey(p)][1]);
+      const source=model.buildable.byWard[w.id].pieces;
+      if (view==="blocks") {
+        for (const p of source) fill(ctx,[p.polygon],WARD_KEY.carved[1]);
+        for (const c of model.blockPlan.byWard[w.id].cells)
+          fill(ctx,[c.polygon],WARD_KEY[c.status][1]);
+      } else {
+        for (const p of source) fill(ctx,[p.polygon],WARD_KEY[pieceKey(p)][1]);
+      }
     } else if ((view==="use" || interiorView(view)) && (w.urbanUse || w.specialTerrain)) {
       fill(ctx,w.polygons,WARD_KEY.excluded[1]);
       if (w.specialTerrain) fill(ctx,w.terrainPolygons,mouthFill(ctx,w.specialTerrain));
@@ -166,13 +175,15 @@ function drawStreetPlan(ctx,model) {
 }
 // Reconstruct the selected kerbs from street parameters in model units.
 function drawFrontage(ctx,model) {
-  const r = model.buildable.byWard[model.focusWardId];
+  const blocks=model.wardView==="blocks";
+  const layer=blocks ? model.blockPlan : model.buildable;
+  const r=layer.byWard[model.focusWardId];
   if (!r) return;
-  const g = model.mesh.streetGraph;
   ctx.save();
   ctx.beginPath();
-  for (const p of r.pieces) for (const f of p.frontage) {
-    const e = g.edges[f.edgeId], a = g.nodes[e.a], b = g.nodes[e.b];
+  for (const p of (blocks ? r.cells : r.pieces)) for (const f of p.frontage) {
+    const g=f.planEdgeId==null ? model.mesh.streetGraph : model.streetPlan;
+    const e=g.edges[f.planEdgeId ?? f.edgeId], a=g.nodes[e.a], b=g.nodes[e.b];
     const dx = b.x-a.x, dy = b.y-a.y, k = f.side*f.offset/e.length;
     const x = a.x-dy*k, y = a.y+dx*k;
     ctx.moveTo(x+dx*f.u0,y+dy*f.u0);
@@ -184,6 +195,7 @@ function drawFrontage(ctx,model) {
   ctx.stroke();
   ctx.restore();
 }
+
 function drawWardOutlines(ctx,model) {
   ctx.save();
   for (const w of model.wards) {
@@ -265,8 +277,15 @@ export function renderNaturalMap(ctx,model){
   drawTerrain(ctx,map);
   ctx.save();
   rings(ctx,map.dryLandscape);ctx.clip("evenodd");
-  drawWards(ctx,model);
+  if (model.wardView==="buildable" || model.wardView==="blocks") drawFrontage(ctx,model);
   drawWardOutlines(ctx,model);
+    if (model.wardView==="blocks") {
+    const plan=model.streetPlan;
+    for (const id of model.blockPlan.pathIds) {
+      const points=plan.paths[id].nodeIds.map(n=>plan.nodes[n]);
+      line(ctx,points,WARD_KEY.carved[1],2*SECONDARY_HALF);
+    }
+  }
   const streets = map.mesh.streetGraph;
   ctx.beginPath();
   for (const e of streets.edges) {
