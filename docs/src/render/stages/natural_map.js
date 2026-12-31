@@ -8,6 +8,7 @@ import {drawLandmarksAndCentre} from "./landmarks.js";
 import {drawMoatworks} from "./moatworks.js";
 import {PRIMARY_HALF, SECONDARY_HALF} from "../../model/roads/street_widths.js";
 import {drawWardLandmarks} from "./wards_debug.js";
+import {drawWardIds} from "./ward_ids.js";
 
 export const STREET_COLOURS = {
   primary: "#91431f", secondary: "#976944", country: "#a4794c",
@@ -75,9 +76,8 @@ export function wardSwatch(key,layer) {
 
 export function wardKey(w,view,sizes) {
   if (w.reserved) return "fortworks";
-  if (view==="wall") return w.wallClass;
   if (view==="size") return sizes.byId[w.id]?.band ?? w.role;
-  if (view==="role" || w.role==="plaza" || w.role==="citadel") return w.role;
+  if (w.role==="plaza" || w.role==="citadel") return w.role;
   if (interiorView(view) && w.urbanUse) return "clearance";
   return w.specialTerrain ?? w.urbanUse ?? "excluded";
 }
@@ -277,9 +277,9 @@ export function renderNaturalMap(ctx,model){
   drawTerrain(ctx,map);
   ctx.save();
   rings(ctx,map.dryLandscape);ctx.clip("evenodd");
-  if (model.wardView==="buildable" || model.wardView==="blocks") drawFrontage(ctx,model);
+  drawWards(ctx,model);
   drawWardOutlines(ctx,model);
-    if (model.wardView==="blocks") {
+  if (model.wardView==="blocks") {
     const plan=model.streetPlan;
     for (const id of model.blockPlan.pathIds) {
       const points=plan.paths[id].nodeIds.map(n=>plan.nodes[n]);
@@ -294,7 +294,8 @@ export function renderNaturalMap(ctx,model){
   ctx.strokeStyle = STREET_COLOURS.secondary;
   ctx.lineWidth = 2 * SECONDARY_HALF;
   ctx.stroke();
-  if (model.wardView==="buildable") drawFrontage(ctx,model);
+  if (model.wardView==="buildable" || model.wardView==="blocks") drawFrontage(ctx,model);
+  
   // Country roads use their audited width, not a new wider display stroke.
   const {roadGraph:graph,roadLinks}=map.mesh;
   for (const path of roadLinks.country) {
@@ -330,7 +331,7 @@ export function renderNaturalMap(ctx,model){
   drawGatesAndPrimaryGate(ctx,{...model,gates:map.gates,primaryGate:map.primaryGate});
   const anchors={...model.anchors,docks:map.dock};
   drawLandmarksAndCentre(ctx,{anchors,squareR:model.squareR},WARD_KEY.dock[1]);
-  drawWardLandmarks(ctx,{wards:[],anchors});
+  if (model.wardView!=="buildable") drawWardLandmarks(ctx,{wards:[],anchors});
   if (anchors.market) {
     const {x,y}=anchors.market;
     ctx.beginPath();
@@ -339,5 +340,6 @@ export function renderNaturalMap(ctx,model){
     ctx.fillStyle="#892453";ctx.fill();
     ctx.strokeStyle="#ffffff";ctx.lineWidth=1.4;ctx.stroke();
   }
+  if (model.wardView==="buildable") drawWardIds(ctx,model);  
   ctx.restore();
 }
