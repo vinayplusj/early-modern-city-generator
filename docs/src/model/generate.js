@@ -238,9 +238,9 @@ export function withBiome(city, selection) {
   }
   const activeMap = applyRuralBiome(city, selection);
   if (activeMap===city.activeMap && city.mesh.roadLinks && city.mesh.streetGraph?.audit.ok) {
-    if (city.streetPlan?.audit.ok && city.buildable?.audit.ok) return city;
     if (city.streetPlan?.audit.ok && city.buildable?.audit.ok &&
         city.blockPlan?.audit.ok && city.activeMap.blockPlan===city.blockPlan) return city;
+    return withStreetPlan(city.buildable?.audit.ok ? city : withBuildableLand(city));
   }
   const linked = withRoadLinks({
     ...city, activeMap, roadGraph:activeMap.roadGraph,
