@@ -190,12 +190,21 @@ const wardView=document.getElementById("wardView");
 const wardPick=document.getElementById("wardPick");
 function showSizes() {
   const output=document.getElementById("sizeStatus");
+  if (wardView.value==="blocks") {
+    const {totals:t,pathIds,rejected}=model.blockPlan;
+    output.textContent=pathIds.length+" accepted paths and "+rejected.length+" declined. "+
+      "Added streets use "+units(t.addedArea)+" square units. "+
+      t.blockCount+" block candidates, "+t.reviewCount+" for review and "+
+      t.pendingCount+" needing access. Newly connected pieces "+t.connectedPieces+". "+
+      "Select a ward to inspect its frontage.";
+    return;
+  }
   if (wardView.value==="streets") {
     const {pathCount,junctionCount,linkedCount}=model.streetPlan.audit;
     const pending=model.buildable.audit.pieceCount-model.buildable.audit.servedCount;
     output.textContent=pathCount+" proposed paths with "+junctionCount+" junctions. "+
       linkedCount+" of "+pending+" pieces needing access have a proposed link. "+
-      "Select a ward to inspect its junctions. Access colours show current service.";
+      "Select a ward to inspect its junctions. Colours show access before the cuts.";
     return;
   }
   if (wardView.value==="buildable") {
@@ -249,6 +258,25 @@ function showMouth() {
   output.textContent=[parts.join(" · ")+".",...notes].join(" ");
 }
 
+function blockDetails(w,source) {
+  if (!source.pieces.length)
+    return w.eligibleArea>0 ? ["No interior remains after clearance."] : [];
+  const b=model.blockPlan, r=b.byWard[w.id], plan=model.streetPlan;
+  const rejected=b.rejected.filter(item=>plan.paths[item.pathId].wardId===w.id);
+  const length=r.cells.reduce((n,c)=>n+c.frontage.reduce((s,f)=>s+f.length,0),0);
+  const links=plan.byWard[w.id].filter(p=>p.linkId!=null && b.pathIds.includes(p.linkId));
+  return ["Starting interior "+units(source.netArea),
+    r.pathIds.length+" accepted paths",rejected.length+" declined paths",
+    "Added street area "+units(r.addedArea),
+    "Block candidates "+r.blockCount+" ("+units(r.blockArea)+" square units)",
+    "For review "+r.reviewCount+" ("+units(r.reviewArea)+" square units)",
+    "Area needing access "+units(r.pendingArea),
+    "Measured frontage "+units(length),
+    ...links.map(p=>"Access link through "+plan.paths[p.linkId].wardId+
+      (p.via ? " and existing streets" : "")),
+    "Newly connected pieces "+r.connectedPieces];
+}
+
 function inspectWard() {
   const w=model.wardFacts[wardPick.value];
   const text=document.getElementById("wardStatus");
@@ -292,14 +320,15 @@ function inspectWard() {
       "Open defence reserve "+units(w.openArea)] : []),
     "Primary boundary length "+units(w.streetFrontage),
     "Secondary boundary length "+units(length),
-    ...interior,...lines,"Water frontage "+units(w.waterFrontage),
+    ...(wardView.value==="blocks" ? blockDetails(w,r) : interior),
+    ...lines,"Water frontage "+units(w.waterFrontage),
     ...(w.reserved ? [] : [w.useReason])].join(" · ");
 }
 
 wardView.addEventListener("change",()=>{ if (model) displayModel(); });
 wardPick.addEventListener("change",()=>{
   if (!model) return;
-  if (wardView.value==="buildable") displayModel();
+  if (wardView.value==="buildable" || wardView.value==="blocks") displayModel();
   else { inspectWard(); renderCurrentModel(); }
 });
 
@@ -331,7 +360,13 @@ function updateBiomeLegend(layer, counts) {
     return item;
   });
   const keys=new Set(model.wards.map(w=>wardKey(w,wardView.value,model.wardSizes)));
-  if (interiorView(wardView.value)) {
+  if (wardView.value==="blocks") {
+    for (const r of Object.values(model.blockPlan.byWard))
+      for (const c of r.cells) keys.add(c.status);
+    if (model.blockPlan.pathIds.length) keys.add("carved");
+    if (model.blockPlan.byWard[wardPick.value]?.cells.some(c=>c.frontage.length))
+      keys.add("kerb");
+  } else if (interiorView(wardView.value)) {
     for (const r of Object.values(model.buildable.byWard))
       for (const p of r.pieces) keys.add(pieceKey(p));
     if (wardView.value==="buildable" && model.buildable.byWard[wardPick.value]?.servedArea>0)
