@@ -1,9 +1,8 @@
-import {containsPolygon, difference, polygonArea, unionAll} from "../../geom/polygon_ops.js";
+import {containsPolygon,difference,intersection,polygonArea,unionAll} from "../../geom/polygon_ops.js";
 import {BANK_SETBACK, SECONDARY_HALF} from "../roads/street_widths.js";
 import {areaQuery} from "../terrain/natural_clearance.js";
 import {waterCapsule} from "../terrain/wet_mask.js";
 import {streetAccess, wardFrontage} from "./street_frontage.js";
-import {containsPolygon,difference,intersection,polygonArea,unionAll} from "../../geom/polygon_ops.js";
 
 const AREA_EPS = 0.001;
 const fail = reason => { throw Error("[buildable] " + reason); };
