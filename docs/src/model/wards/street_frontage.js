@@ -35,7 +35,8 @@ export function streetAccess(model) {
     const {kinds} = mesh.roadGraph.edges[e.activeEdgeId];
     return kinds.length === 1 && kinds[0] === "wardBoundary";
   }
-  return {serves, clear, reachedCount:reached.size};
+  const isolated = e => e.role==="secondary" && allowed[e.id] && !reached.has(e.a);
+  return {serves, isolated, clear, reachedCount:reached.size};
 }
 
 // The straight edge of a circumscribed capsule depends on its direction.

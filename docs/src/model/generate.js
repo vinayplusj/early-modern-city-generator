@@ -6,6 +6,7 @@ import { withBridgeLinks } from "./mesh/city_mesh/bridge_links.js";
 import {withRoadLinks} from "./mesh/city_mesh/road_links.js";
 import { buildNaturalMap, applyRuralBiome } from "./natural_map.js";
 import { runNaturalPipeline } from "./pipeline/natural_pipeline.js";
+import {withStreetPlan} from "./roads/ward_streets.js";
 import {coastShapeFor,islandShape} from "./terrain/coast_shapes.js";
 import { requireNaturalCity, auditNaturalGrowth } from "./terrain/natural_growth.js";
 import {withBuildableLand} from "./wards/buildable_land.js";
@@ -63,7 +64,7 @@ const WARP_FORT = {
 // ---------------- Build / version stamp ----------------
 // Update this string when you make meaningful changes.
 export const GENERATOR_BUILD = {
-  version: "7.5",
+  version: "7.4",
   buildDate: "2026-12-30",
   commit: "manual",
 };
@@ -237,13 +238,14 @@ export function withBiome(city, selection) {
   }
   const activeMap = applyRuralBiome(city, selection);
   if (activeMap===city.activeMap && city.mesh.roadLinks && city.mesh.streetGraph?.audit.ok) {
-    return city.buildable?.audit.ok ? city : withBuildableLand(city);
+    if (city.streetPlan?.audit.ok && city.buildable?.audit.ok) return city;
+    return withStreetPlan(city.buildable?.audit.ok ? city : withBuildableLand(city));
   }
   const linked = withRoadLinks({
     ...city, activeMap, roadGraph:activeMap.roadGraph,
     site:{...city.site,agriculture:true,biome:activeMap.biomes.selection}
   });
-  return withBuildableLand(linked);
+  return withStreetPlan(withBuildableLand(linked));
 }
 
 // Keep the accepted geometry and cached land measurements for every purpose.
@@ -262,8 +264,9 @@ export function withCityProfile(model, selection={}) {
   const shared={wards,wardFacts,cityProfile:profile,market,
     wardAllocation:allocation,wardUseAudit};
   const {primary,secondary}=profile;
-  return {...model,...shared,wardLand,
+  const updated={...model,...shared,wardLand,
     site:{...model.site,profile:{primary,secondary}},
     anchors:{...model.anchors,market:market.point},
     activeMap:{...model.activeMap,...shared}};
+  return model.buildable ? withStreetPlan(updated) : updated;
 }
