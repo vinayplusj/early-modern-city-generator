@@ -8,6 +8,7 @@ import { buildNaturalMap, applyRuralBiome } from "./natural_map.js";
 import { runNaturalPipeline } from "./pipeline/natural_pipeline.js";
 import {coastShapeFor,islandShape} from "./terrain/coast_shapes.js";
 import { requireNaturalCity, auditNaturalGrowth } from "./terrain/natural_growth.js";
+import {withBuildableLand} from "./wards/buildable_land.js";
 import {cityProfile} from "./wards/city_profile.js";
 import {chooseMarket} from "./wards/market.js";
 import {withMouthLand} from "./wards/mouth_land.js";
@@ -62,8 +63,8 @@ const WARP_FORT = {
 // ---------------- Build / version stamp ----------------
 // Update this string when you make meaningful changes.
 export const GENERATOR_BUILD = {
-  version: "7.2",
-  buildDate: "2026-12-29",
+  version: "7.5",
+  buildDate: "2026-12-30",
   commit: "manual",
 };
 
@@ -235,11 +236,14 @@ export function withBiome(city, selection) {
     throw new TypeError("Generate a Natural city before changing its biome.");
   }
   const activeMap = applyRuralBiome(city, selection);
-  if (activeMap===city.activeMap && city.mesh.roadLinks && city.mesh.streetGraph?.audit.ok) return city;
-  return withRoadLinks({
+  if (activeMap===city.activeMap && city.mesh.roadLinks && city.mesh.streetGraph?.audit.ok) {
+    return city.buildable?.audit.ok ? city : withBuildableLand(city);
+  }
+  const linked = withRoadLinks({
     ...city, activeMap, roadGraph:activeMap.roadGraph,
     site:{...city.site,agriculture:true,biome:activeMap.biomes.selection}
   });
+  return withBuildableLand(linked);
 }
 
 // Keep the accepted geometry and cached land measurements for every purpose.

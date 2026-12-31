@@ -2,8 +2,9 @@ import { polygon } from "../../geom/polygon_ops.js";
 import { pointSegmentDistance } from "../../geom/poly.js";
 import { segmentIntersection } from "../../geom/intersections.js";
 import { areaQuery, distance, mix } from "../terrain/natural_clearance.js";
+import { PRIMARY_HALF as HALF_STREET } from "../roads/street_widths.js";
 
-const RADIUS = 3, HALF_STREET = 1.5;
+const RADIUS = 3;
 const unavailable = reason => ({
   wardId:null, point:null, neighbourIds:[], reason
 });
