@@ -5,9 +5,7 @@ import {COAST_SHAPES} from "./model/terrain/coast_shapes.js";
 import { CITY_PURPOSES } from "./model/wards/city_profile.js";
 import {createMapView} from "./view/map_view.js";
 import { BIOME_COLOURS } from "./render/stages/biomes.js";
-import { STREET_COLOURS, FIELD_COLOURS, WARD_KEY, wardKey, pieceKey } from "./render/stages/natural_map.js";
-import {STREET_COLOURS,FIELD_COLOURS,WARD_KEY,wardKey,pieceKey,interiorView,wardSwatch}
-  from "./render/stages/natural_map.js";
+import {STREET_COLOURS,FIELD_COLOURS,WARD_KEY,wardKey,pieceKey,interiorView,wardSwatch} from "./render/stages/natural_map.js";
 
 if (window.__EMCG_BOOTED__) {
   console.warn("main.js loaded twice");
@@ -332,6 +330,7 @@ function updateBiomeLegend(layer, counts) {
     item.className = "farm";
     return item;
   });
+  const keys=new Set(model.wards.map(w=>wardKey(w,wardView.value,model.wardSizes)));
   if (interiorView(wardView.value)) {
     for (const r of Object.values(model.buildable.byWard))
       for (const p of r.pieces) keys.add(pieceKey(p));
