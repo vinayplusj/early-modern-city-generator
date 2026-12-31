@@ -1,7 +1,7 @@
 // Natural geography renderer. Every filled ring comes from the model;
 // no mapProjection, independent shoreline, or radial river extension.
 import {drawBackground} from "./background.js";
-import {drawNaturalBiomeSymbols} from "./biomes.js";
+import {BIOME_COLOURS,drawNaturalBiomeSymbols} from "./biomes.js";
 import {drawCitadel} from "./citadel.js";
 import {drawGatesAndPrimaryGate} from "./gates.js";
 import {drawLandmarksAndCentre} from "./landmarks.js";
@@ -10,7 +10,8 @@ import {PRIMARY_HALF, SECONDARY_HALF} from "../../model/roads/street_widths.js";
 import {drawWardLandmarks} from "./wards_debug.js";
 
 export const STREET_COLOURS = {
-  primary: "#91431f", secondary: "#976944", country: "#a4794c"
+  primary: "#91431f", secondary: "#976944", country: "#a4794c",
+  proposal: "#205471", link: "#ae2056"
 };
 export const FIELD_COLOURS = Object.freeze({
   cropland: "#dfce91",
@@ -21,14 +22,8 @@ export const FIELD_COLOURS = Object.freeze({
 export const WARD_KEY = {
   intramural:["Inside the fortress","#ebce90"],
   extramural:["Outside the fortress","#bbd2dd"],
-  bastions_outworks:["Bastions / Outworks","#c4909f"],
-  open:["Open defence reserve","#edd0d9"],
-  works:["Existing works","#72566b"],
-  hornwork:["Hornwork","#97452f"],
-  lunette:["Lunette","#337570"],
-  ravelin:["Ravelin","#bd772e"],
-  tenaille:["Tenaille","#674b96"],
-  crownwork:["Crownwork","#365b89"],
+  fortworks:["Fortworks","#72566b"],
+  open:["Open defence reserve",BIOME_COLOURS.grassland],
   dock:["Dock","#173e57"],
   plaza:["Plaza","#e9bd65"], citadel:["Citadel","#ead1b9"],
   inner:["Inner ward","#f3e7cb"], fortress_ring:["Fortress ring","#c89e91"],
@@ -55,12 +50,22 @@ export function pieceKey(piece) {
   if (!piece.served) return "pending";
   return piece.frontage.some(f=>f.role==="primary") ? "onPrimary" : "onSecondary";
 }
+export const interiorView=view=>view==="buildable" || view==="streets";
+
+export function wardSwatch(key,layer) {
+  if (key!=="open") return WARD_KEY[key];
+  const choices=layer.selection==="auto" ? layer.kinds : [layer.selection].flat();
+  const biome=choices.includes("tundra") ? "tundra" :
+    choices.includes("desert") ? "desert" : "grassland";
+  return [WARD_KEY.open[0],BIOME_COLOURS[biome]];
+}
+
 export function wardKey(w,view,sizes) {
-  if (w.reserved) return "bastions_outworks";
+  if (w.reserved) return "fortworks";
   if (view==="wall") return w.wallClass;
   if (view==="size") return sizes.byId[w.id]?.band ?? w.role;
   if (view==="role" || w.role==="plaza" || w.role==="citadel") return w.role;
-  if (view==="buildable" && w.urbanUse) return "clearance";
+  if (interiorView(view) && w.urbanUse) return "clearance";
   return w.specialTerrain ?? w.urbanUse ?? "excluded";
 }
 
@@ -105,33 +110,50 @@ function mouthFill(ctx,key) {
 
 function drawWards(ctx,model) {
   const view=model.wardView ?? "use";
+  const open=wardSwatch("open",model.activeMap.biomes)[1];
   for (const w of model.wards) {
     const colour=WARD_KEY[wardKey(w,view,model.wardSizes)][1];
-    if (view==="buildable" && w.urbanUse) {
+    if (interiorView(view) && w.urbanUse) {
       fill(ctx,w.polygons,WARD_KEY.excluded[1]);
       fill(ctx,w.usablePolygons,WARD_KEY.clearance[1]);
       for (const p of model.buildable.byWard[w.id].pieces)
         fill(ctx,[p.polygon],WARD_KEY[pieceKey(p)][1]);
-    } else if ((view==="use" || view==="buildable") && (w.urbanUse || w.specialTerrain)) {
+    } else if ((view==="use" || interiorView(view)) && (w.urbanUse || w.specialTerrain)) {
       fill(ctx,w.polygons,WARD_KEY.excluded[1]);
       if (w.specialTerrain) fill(ctx,w.terrainPolygons,mouthFill(ctx,w.specialTerrain));
       else fill(ctx,w.usablePolygons,colour);
     } else fill(ctx,w.polygons,colour);
-    if (w.reserved && w.openPolygons.length) fill(ctx,w.openPolygons,WARD_KEY.open[1]);
+    if (w.reserved && w.openPolygons.length) fill(ctx,w.openPolygons,open);
   }
-  fill(ctx,model.wardLand.works,WARD_KEY.works[1]);
-  for (const work of model.wardLand.outworks.items) {
-    ctx.save();
-    fill(ctx,work.polygons,WARD_KEY[work.kind][1]);
-    ctx.clip("evenodd");
-    ctx.lineJoin="round";
-    // Draw the rim inwards, so the full symbol stays in the checked area.
-    ctx.strokeStyle="#49373a"; ctx.lineWidth=3; ctx.stroke();
-    ctx.strokeStyle="#ffe4ac"; ctx.lineWidth=1.3; ctx.stroke();
-    ctx.restore();
-  }
+  const colour=WARD_KEY.fortworks[1];
+  fill(ctx,model.wardLand.works,colour);
+  for (const work of model.wardLand.outworks.items) fill(ctx,work.polygons,colour);
 }
 
+function drawStreetPlan(ctx,model) {
+  const {streetPlan:plan,focusWardId:focus}=model;
+  const selected=new Set();
+  const links=new Set((plan.byWard[focus] ?? []).map(r=>r.linkId));
+  ctx.save();
+  for (const p of plan.paths) {
+    const highlight=focus && (p.wardId===focus || links.has(p.id));
+    if (highlight) for (const id of p.nodeIds) selected.add(id);
+    ctx.globalAlpha=focus && !highlight ? .38 : 1;
+    const points=p.nodeIds.map(id=>plan.nodes[id]);
+    const colour=p.kind==="access" ? STREET_COLOURS.link : STREET_COLOURS.proposal;
+    line(ctx,points,"#fff9e6",2*SECONDARY_HALF+.8);
+    line(ctx,points,colour,2*SECONDARY_HALF);
+  }
+  ctx.globalAlpha=1;
+  for (const j of plan.junctions) if (selected.has(j.nodeId)) {
+    const n=plan.nodes[j.nodeId];
+    ctx.beginPath();
+    ctx.arc(n.x,n.y,1.6,0,Math.PI*2);
+    ctx.fillStyle="#fff9e6";ctx.fill();
+    ctx.strokeStyle="#14384b";ctx.lineWidth=.65;ctx.stroke();
+  }
+  ctx.restore();
+}
 // Reconstruct the selected kerbs from street parameters in model units.
 function drawFrontage(ctx,model) {
   const r = model.buildable.byWard[model.focusWardId];
@@ -158,13 +180,13 @@ function drawWardOutlines(ctx,model) {
     if (w.newTown) {
       rings(ctx,w.polygons);
       ctx.strokeStyle=WARD_KEY.outline[1];
-      ctx.lineWidth=model.wardView==="buildable" ? 2.5 : 5;
+      ctx.lineWidth=interiorView(model.wardView) ? 2.5 : 5;
       ctx.stroke();
     }
   }
   const selected=model.wardFacts[model.focusWardId];
   if (selected) {
-    const detail = model.wardView==="buildable";
+    const detail=interiorView(model.wardView);
     const pieces = detail ? model.buildable.byWard[selected.id].pieces : [];
     rings(ctx,pieces.length ? pieces.map(p=>p.polygon) : selected.polygons);
     if (detail) ctx.lineCap="butt";
@@ -274,6 +296,7 @@ export function renderNaturalMap(ctx,model){
   }
   // Exact accepted wet decks. No older bridge symbols or road paths.
   for(const b of map.bridges)line(ctx,b.deck,"#c7955d",b.width);
+  if (model.wardView==="streets") drawStreetPlan(ctx,model);
   drawCitadel(ctx,model);
   drawGatesAndPrimaryGate(ctx,{...model,gates:map.gates,primaryGate:map.primaryGate});
   const anchors={...model.anchors,docks:map.dock};
