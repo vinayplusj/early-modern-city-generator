@@ -36,7 +36,8 @@ export function streetAccess(model) {
     return kinds.length === 1 && kinds[0] === "wardBoundary";
   }
   const isolated = e => e.role==="secondary" && allowed[e.id] && !reached.has(e.a);
-  return {serves, isolated, clear, reachedCount:reached.size};
+  return {serves,isolated,clear,start,canTravel:e=>allowed[e.id],
+    reachedCount:reached.size};
 }
 
 // The straight edge of a circumscribed capsule depends on its direction.
@@ -45,13 +46,17 @@ function curb(mesh, e, h) {
   const g = mesh.streetGraph, a = g.nodes[e.a], b = g.nodes[e.b];
   const ref = e.boundary, base = mesh.edges[ref.sourceEdgeId], L = e.length;
   const side = (h.origin === base.a ? 1 : -1) * Math.sign(ref.t1-ref.t0);
+  const width = e.role === "primary" ? PRIMARY_HALF : SECONDARY_HALF;
+  return {e,h,...support(a,b,L,side,width)};
+}
+
+function support(a,b,L,side,width) {
   const ux = (b.x-a.x)/L, uy = (b.y-a.y)/L;
   const nx = -uy*side, ny = ux*side;
   const project = p => (p.x-a.x)*ux + (p.y-a.y)*uy;
   const height = p => (p.x-a.x)*nx + (p.y-a.y)*ny;
-  const width = e.role === "primary" ? PRIMARY_HALF : SECONDARY_HALF;
   const offset = Math.max(...waterCapsule(a,b,width)[0].outer.map(height));
-  return {e, h, a, b, L, nx, ny, project, height, offset, side};
+  return {a,b,L,nx,ny,project,height,offset,side};
 }
 
 function spans(poly, road) {
@@ -105,5 +110,31 @@ export function wardFrontage(mesh, w, access) {
       }
     }
     return contacts;
+  };
+}
+
+
+// A new street can have land on either side. Each contact refers to
+// one atomic edge of streetPlan, including its own local parameters.
+export function interiorFrontage(plan,paths,access) {
+  const sides=[];
+  for (const path of paths) for (const id of path.edgeIds) {
+    const e=plan.edges[id], a=plan.nodes[e.a], b=plan.nodes[e.b];
+    for (const side of [-1,1])
+      sides.push({e,path,road:support(a,b,e.length,side,SECONDARY_HALF)});
+  }
+  return poly=>{
+    const result=[];
+    for (const {e,path,road} of sides) {
+      const {a,b,L,nx,ny,side,offset}=road;
+      for (const [lo,hi] of spans(poly,road)) {
+        const p=mix(a,b,(lo+hi)/(2*L));
+        const q={x:p.x+nx*offset,y:p.y+ny*offset};
+        if (!access.clear(p,q)) continue;
+        result.push({role:"secondary",pathId:path.id,planEdgeId:e.id,
+          u0:lo/L,u1:hi/L,length:hi-lo,offset,side});
+      }
+    }
+    return result;
   };
 }
