@@ -74,7 +74,7 @@ export function createMapView(canvas, controls, legend, space) {
       ctx.save();
       try {
         ctx.setTransform(scale, 0, 0, scale, tx, ty);
-        render(ctx, scene);
+        render(ctx,{...scene,viewport:v});
       } finally {
         ctx.restore();
       }

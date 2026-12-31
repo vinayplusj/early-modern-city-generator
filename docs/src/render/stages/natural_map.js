@@ -8,6 +8,7 @@ import {drawLandmarksAndCentre} from "./landmarks.js";
 import {drawMoatworks} from "./moatworks.js";
 import {PRIMARY_HALF, SECONDARY_HALF} from "../../model/roads/street_widths.js";
 import {drawWardLandmarks} from "./wards_debug.js";
+import {drawWardIds} from "./ward_ids.js";
 
 export const STREET_COLOURS = {
   primary: "#91431f", secondary: "#976944", country: "#a4794c",
@@ -22,26 +23,39 @@ export const FIELD_COLOURS = Object.freeze({
 export const WARD_KEY = {
   intramural:["Inside the fortress","#ebce90"],
   extramural:["Outside the fortress","#bbd2dd"],
-  fortworks:["Fortworks","#72566b"],
+  fortworks:["Fortworks","#cfd8e6"],
   open:["Open defence reserve",BIOME_COLOURS.grassland],
   dock:["Dock","#173e57"],
-  plaza:["Plaza","#e9bd65"], citadel:["Citadel","#ead1b9"],
-  inner:["Inner ward","#f3e7cb"], fortress_ring:["Fortress ring","#c89e91"],
-  new_town:["New Town","#dfb895"], unclassified:["Unclassified","#eee1c8"],
+  plaza:["Plaza","#e9bd65"],
+  citadel:["Citadel","#ead1b9"],
+  inner:["Inner ward","#f3e7cb"],
+  fortress_ring:["Fortress ring","#c89e91"],
+  new_town:["New Town","#dfb895"],
+  unclassified:["Unclassified","#eee1c8"],
   excluded:["Land outside the usable area","#e4e1da"],
-  delta:["Delta farmland","#81bc83"], beach:["Beach","#ffdc82"],
-  market:["Market","#e592b6"], commercial:["Commercial","#d8764c"],
+  delta:["Delta farmland","#81bc83"],
+  beach:["Beach","#ffdc82"],
+  market:["Market","#e592b6"],
+  commercial:["Commercial","#d8764c"],
   wealthyResidential:["Wealthy residential","#68b8b0"],
   ordinaryResidential:["Ordinary residential","#aacea0"],
   poorResidential:["Poor residential","#a6badd"],
-  crafts:["Crafts and workshops","#e8b961"], industrial:["Industrial","#87919c"],
-  educational:["Educational","#7b9ed0"], religious:["Religious","#b69ad8"],
-  administrative:["Administrative","#e7d590"], military:["Military","#ac6269"],
-  near:["Nearest third","#e59349"], middle:["Middle group","#f0de99"],
-  far:["Farthest third","#42998b"], detached:["Other landmasses","#a59abd"],
+  crafts:["Crafts and workshops","#e8b961"],
+  industrial:["Industrial","#87919c"],
+  educational:["Educational","#7b9ed0"],
+  religious:["Religious","#b69ad8"],
+  administrative:["Administrative","#e7d590"],
+  military:["Military","#ac6269"],
+  near:["Nearest third","#e59349"],
+  middle:["Middle group","#f0de99"],
+  far:["Farthest third","#42998b"],
+  detached:["Other landmasses","#a59abd"],
   clearance:["Street and bank clearance","#d8c39d"],
   onPrimary:["Primary frontage","#8acbb2"],
   onSecondary:["Secondary frontage only","#b0b9e8"],
+  block:["Block candidate","#a7d3b6"],
+  review:["Needs a closer fit check","#e8927d"],
+  carved:["Accepted interior street","#355372"],
   pending:["Needs access","#f1ae52"],
   kerb:["Selected ward frontage","#024b51"],
   outline:["New Town outline","#143e70"]
@@ -50,7 +64,7 @@ export function pieceKey(piece) {
   if (!piece.served) return "pending";
   return piece.frontage.some(f=>f.role==="primary") ? "onPrimary" : "onSecondary";
 }
-export const interiorView=view=>view==="buildable" || view==="streets";
+export const interiorView=view=>view==="buildable" || view==="streets" || view==="blocks";
 
 export function wardSwatch(key,layer) {
   if (key!=="open") return WARD_KEY[key];
@@ -62,9 +76,8 @@ export function wardSwatch(key,layer) {
 
 export function wardKey(w,view,sizes) {
   if (w.reserved) return "fortworks";
-  if (view==="wall") return w.wallClass;
   if (view==="size") return sizes.byId[w.id]?.band ?? w.role;
-  if (view==="role" || w.role==="plaza" || w.role==="citadel") return w.role;
+  if (w.role==="plaza" || w.role==="citadel") return w.role;
   if (interiorView(view) && w.urbanUse) return "clearance";
   return w.specialTerrain ?? w.urbanUse ?? "excluded";
 }
@@ -116,8 +129,14 @@ function drawWards(ctx,model) {
     if (interiorView(view) && w.urbanUse) {
       fill(ctx,w.polygons,WARD_KEY.excluded[1]);
       fill(ctx,w.usablePolygons,WARD_KEY.clearance[1]);
-      for (const p of model.buildable.byWard[w.id].pieces)
-        fill(ctx,[p.polygon],WARD_KEY[pieceKey(p)][1]);
+      const source=model.buildable.byWard[w.id].pieces;
+      if (view==="blocks") {
+        for (const p of source) fill(ctx,[p.polygon],WARD_KEY.carved[1]);
+        for (const c of model.blockPlan.byWard[w.id].cells)
+          fill(ctx,[c.polygon],WARD_KEY[c.status][1]);
+      } else {
+        for (const p of source) fill(ctx,[p.polygon],WARD_KEY[pieceKey(p)][1]);
+      }
     } else if ((view==="use" || interiorView(view)) && (w.urbanUse || w.specialTerrain)) {
       fill(ctx,w.polygons,WARD_KEY.excluded[1]);
       if (w.specialTerrain) fill(ctx,w.terrainPolygons,mouthFill(ctx,w.specialTerrain));
@@ -156,13 +175,15 @@ function drawStreetPlan(ctx,model) {
 }
 // Reconstruct the selected kerbs from street parameters in model units.
 function drawFrontage(ctx,model) {
-  const r = model.buildable.byWard[model.focusWardId];
+  const blocks=model.wardView==="blocks";
+  const layer=blocks ? model.blockPlan : model.buildable;
+  const r=layer.byWard[model.focusWardId];
   if (!r) return;
-  const g = model.mesh.streetGraph;
   ctx.save();
   ctx.beginPath();
-  for (const p of r.pieces) for (const f of p.frontage) {
-    const e = g.edges[f.edgeId], a = g.nodes[e.a], b = g.nodes[e.b];
+  for (const p of (blocks ? r.cells : r.pieces)) for (const f of p.frontage) {
+    const g=f.planEdgeId==null ? model.mesh.streetGraph : model.streetPlan;
+    const e=g.edges[f.planEdgeId ?? f.edgeId], a=g.nodes[e.a], b=g.nodes[e.b];
     const dx = b.x-a.x, dy = b.y-a.y, k = f.side*f.offset/e.length;
     const x = a.x-dy*k, y = a.y+dx*k;
     ctx.moveTo(x+dx*f.u0,y+dy*f.u0);
@@ -174,6 +195,7 @@ function drawFrontage(ctx,model) {
   ctx.stroke();
   ctx.restore();
 }
+
 function drawWardOutlines(ctx,model) {
   ctx.save();
   for (const w of model.wards) {
@@ -257,6 +279,13 @@ export function renderNaturalMap(ctx,model){
   rings(ctx,map.dryLandscape);ctx.clip("evenodd");
   drawWards(ctx,model);
   drawWardOutlines(ctx,model);
+  if (model.wardView==="blocks") {
+    const plan=model.streetPlan;
+    for (const id of model.blockPlan.pathIds) {
+      const points=plan.paths[id].nodeIds.map(n=>plan.nodes[n]);
+      line(ctx,points,WARD_KEY.carved[1],2*SECONDARY_HALF);
+    }
+  }
   const streets = map.mesh.streetGraph;
   ctx.beginPath();
   for (const e of streets.edges) {
@@ -265,7 +294,8 @@ export function renderNaturalMap(ctx,model){
   ctx.strokeStyle = STREET_COLOURS.secondary;
   ctx.lineWidth = 2 * SECONDARY_HALF;
   ctx.stroke();
-  if (model.wardView==="buildable") drawFrontage(ctx,model);
+  if (model.wardView==="buildable" || model.wardView==="blocks") drawFrontage(ctx,model);
+  
   // Country roads use their audited width, not a new wider display stroke.
   const {roadGraph:graph,roadLinks}=map.mesh;
   for (const path of roadLinks.country) {
@@ -301,7 +331,7 @@ export function renderNaturalMap(ctx,model){
   drawGatesAndPrimaryGate(ctx,{...model,gates:map.gates,primaryGate:map.primaryGate});
   const anchors={...model.anchors,docks:map.dock};
   drawLandmarksAndCentre(ctx,{anchors,squareR:model.squareR},WARD_KEY.dock[1]);
-  drawWardLandmarks(ctx,{wards:[],anchors});
+  if (model.wardView!=="buildable") drawWardLandmarks(ctx,{wards:[],anchors});
   if (anchors.market) {
     const {x,y}=anchors.market;
     ctx.beginPath();
@@ -310,5 +340,6 @@ export function renderNaturalMap(ctx,model){
     ctx.fillStyle="#892453";ctx.fill();
     ctx.strokeStyle="#ffffff";ctx.lineWidth=1.4;ctx.stroke();
   }
+  if (model.wardView==="buildable") drawWardIds(ctx,model);  
   ctx.restore();
 }

@@ -1,4 +1,4 @@
-import {containsPolygon, difference, polygonArea, unionAll} from "../../geom/polygon_ops.js";
+import {containsPolygon,difference,intersection,polygonArea,unionAll} from "../../geom/polygon_ops.js";
 import {BANK_SETBACK, SECONDARY_HALF} from "../roads/street_widths.js";
 import {areaQuery} from "../terrain/natural_clearance.js";
 import {waterCapsule} from "../terrain/wet_mask.js";
@@ -26,15 +26,18 @@ function masks(mesh) {
 }
 
 // A neighbouring road cap can reach the piece even across a face boundary.
-function carve(land, cuts) {
+export function carve(land,cuts,onRemoved=null) {
   if (!land.length || !cuts.length) return land;
   try {
-    return difference(land,unionAll(cuts));
+    const mask=unionAll(cuts);
+    const remain=difference(land,mask);
+    if (onRemoved) onRemoved(polygonArea(intersection(land,mask)));
+    return remain;
   } catch (err) {
     if (cuts.length<2 || err.message!=="[polygonOps] open overlay boundary") throw err;
-    // A minus (B union C) equals (A minus B) minus C.
-    const i = Math.floor(cuts.length/2);
-    return carve(carve(land,cuts.slice(0,i)),cuts.slice(i));
+    const i=Math.floor(cuts.length/2);
+    const first=carve(land,cuts.slice(0,i),onRemoved);
+    return carve(first,cuts.slice(i),onRemoved);
   }
 }
 
