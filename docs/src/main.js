@@ -6,6 +6,8 @@ import { CITY_PURPOSES } from "./model/wards/city_profile.js";
 import {createMapView} from "./view/map_view.js";
 import { BIOME_COLOURS } from "./render/stages/biomes.js";
 import { STREET_COLOURS, FIELD_COLOURS, WARD_KEY, wardKey, pieceKey } from "./render/stages/natural_map.js";
+import {STREET_COLOURS,FIELD_COLOURS,WARD_KEY,wardKey,pieceKey,interiorView,wardSwatch}
+  from "./render/stages/natural_map.js";
 
 if (window.__EMCG_BOOTED__) {
   console.warn("main.js loaded twice");
@@ -164,10 +166,9 @@ function showProfile() {
   const list=document.getElementById("demandShares");
   const summary=document.createElement("strong");
   summary.textContent="Square model units. Available for demand "+units(budget)+
-    ". Market "+units(marketArea)+". Bastions / Outworks "+units(reserveArea)+".";
-  const {items,audit}=model.wardLand.outworks;
-  summary.textContent+=" Within the reserve, existing works cover "+units(audit.existing)+
-    ", "+items.length+" new works cover "+units(audit.added)+
+    ". Market "+units(marketArea)+". Fortworks reserve "+units(reserveArea)+".";
+  const {audit}=model.wardLand.outworks;
+  summary.textContent+=" Within the reserve, works cover "+units(audit.existing+audit.added)+
     ", other exclusions cover "+units(audit.other)+
     " and "+units(audit.remaining)+" remains open.";
   const {island,totalArea}=model.activeMap.agriculture;
@@ -191,6 +192,14 @@ const wardView=document.getElementById("wardView");
 const wardPick=document.getElementById("wardPick");
 function showSizes() {
   const output=document.getElementById("sizeStatus");
+  if (wardView.value==="streets") {
+    const {pathCount,junctionCount,linkedCount}=model.streetPlan.audit;
+    const pending=model.buildable.audit.pieceCount-model.buildable.audit.servedCount;
+    output.textContent=pathCount+" proposed paths with "+junctionCount+" junctions. "+
+      linkedCount+" of "+pending+" pieces needing access have a proposed link. "+
+      "Select a ward to inspect its junctions. Access colours show current service.";
+    return;
+  }
   if (wardView.value==="buildable") {
     const {totals:t,audit:a}=model.buildable;
     output.textContent="Net interior "+units(t.netArea)+" square units. "+
@@ -266,18 +275,27 @@ function inspectWard() {
   ] : [];
   const detail=size ? [WARD_KEY[size.band][0],"Distance to wall "+units(size.distance),
     ...(size.fragment ? ["Split fragment"] : [])] : [];
-  text.textContent=[w.id,WARD_KEY[w.role][0],WARD_KEY[w.wallClass][0],...detail,
+  const lines=wardView.value==="streets" ? model.streetPlan.byWard[w.id].map(r=>{
+    if (!r.pattern) return r.linkId==null ? "No safe access link found" :
+      "Proposed access via "+model.streetPlan.paths[r.linkId].wardId+
+      (r.via ? " and existing secondary streets" : "");
+    const links=r.pathIds.map(i=>model.streetPlan.paths[i]).filter(p=>p.target);
+    const count=r.pathIds.length-links.length;
+    const pattern=r.pattern.kind+" · "+count+" proposed paths";
+    return [pattern,...links.map(p=>"Proposed link to "+p.target.wardId)].join(" · ");
+  }) : [];
+  const position=w.reserved ? "fortworks" : w.wallClass;
+  text.textContent=[w.id,WARD_KEY[w.role][0],WARD_KEY[position][0],...detail,
     w.specialTerrain ? WARD_KEY[w.specialTerrain][0]+" · Net area "+units(w.terrainArea)
       : w.urbanUse ? WARD_KEY[w.urbanUse][0] : "No urban use",
-                    "Dry "+units(w.dryArea),"Eligible "+units(w.eligibleArea),
-    "Excluded "+units(w.excludedArea),"Open reserve "+units(w.openArea),
-    ...(w.reserved ? ["New works "+units(w.outworkArea),
-      ...w.outworkIds.map(id=>WARD_KEY[model.wardLand.outworks.items[id].kind][0])] : []),
+    "Dry "+units(w.dryArea),"Eligible "+units(w.eligibleArea),
+    "Excluded "+units(w.excludedArea),
+    ...(w.reserved ? ["Works area "+units(w.existingWorkArea+w.outworkArea),
+      "Open defence reserve "+units(w.openArea)] : []),
     "Primary boundary length "+units(w.streetFrontage),
     "Secondary boundary length "+units(length),
-    ...interior,
-    "Water frontage "+units(w.waterFrontage),
-                    w.useReason].join(" · ");
+    ...interior,...lines,"Water frontage "+units(w.waterFrontage),
+    ...(w.reserved ? [] : [w.useReason])].join(" · ");
 }
 
 wardView.addEventListener("change",()=>{ if (model) displayModel(); });
@@ -314,22 +332,21 @@ function updateBiomeLegend(layer, counts) {
     item.className = "farm";
     return item;
   });
-  const keys=new Set(model.wards.map(w=>wardKey(w,wardView.value,model.wardSizes)));
-  if (wardView.value==="buildable") {
+  if (interiorView(wardView.value)) {
     for (const r of Object.values(model.buildable.byWard))
       for (const p of r.pieces) keys.add(pieceKey(p));
-    if (model.buildable.byWard[wardPick.value]?.servedArea>0) keys.add("kerb");
+    if (wardView.value==="buildable" && model.buildable.byWard[wardPick.value]?.servedArea>0)
+      keys.add("kerb");
   }
-  if (["use","buildable"].includes(wardView.value) && model.wards.some(w=>
+  if ((wardView.value==="use" || interiorView(wardView.value)) && model.wards.some(w=>
       (w.urbanUse && w.excludedArea>1e-5) ||
       (w.specialTerrain && w.dryArea-w.terrainArea>1e-5))) keys.add("excluded");
   if (model.wards.some(w=>w.openArea>0)) keys.add("open");
-  keys.add("works");
-  for (const work of model.wardLand.outworks.items) keys.add(work.kind);
+  keys.add("fortworks");
   if (model.activeMap.dock) keys.add("dock");
   if (model.wards.some(w=>w.newTown)) keys.add("outline");
   const districts=Object.keys(WARD_KEY).filter(k=>keys.has(k)).map(k=>{
-    const item=swatch(...WARD_KEY[k]);
+    const item=swatch(...wardSwatch(k,layer));
     item.className="district "+k;
     return item;
   });
@@ -338,6 +355,12 @@ function updateBiomeLegend(layer, counts) {
     swatch("Secondary road", STREET_COLOURS.secondary),
     swatch("Country road", STREET_COLOURS.country)
   ];
+  if (wardView.value==="streets") {
+    if (model.streetPlan.paths.some(p=>p.kind!=="access"))
+      roads.push(swatch("Proposed street",STREET_COLOURS.proposal));
+    if (model.streetPlan.audit.linkCount)
+      roads.push(swatch("Proposed access link",STREET_COLOURS.link));
+  }
   legend.replaceChildren(...roads, ...districts, ...biomes, ...farms);
 }
 
@@ -386,7 +409,7 @@ function regenerate() {
   const warnings = [];
   for (const { wardId, anchor } of model.wardAudit.conflicts) {
     warnings.push("Layout conflict. The " + anchor + " is in " + wardId +
-      ". This ward remains reserved for Bastions / Outworks.");
+      ". This ward remains reserved for Fortworks.");
   }  
   if (model.growth?.status==="fallback") warnings.push("Growth retained the original city: "+model.growth.reason+".");
   const { newTown, audit } = model.activeMap;
