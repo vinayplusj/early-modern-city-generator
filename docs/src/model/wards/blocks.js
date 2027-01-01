@@ -124,9 +124,9 @@ const measures=()=>({addedArea:0,blockArea:0,reviewArea:0,pendingArea:0,
 export function withBlocks(model) {
   const {market,buildable,streetPlan}=model;
   if (!streetPlan?.audit.ok || !buildable?.audit.ok) fail("Incomplete inputs");
-  const {cuts,accepted,rejected,access,junctionNodeIds}=prepare(model,streetAccess(model));
   const walk=market.point
     ? areaQuery(waterCapsule(market.point,market.entrance,PRIMARY_HALF)) : null;
+  const {cuts,accepted,rejected,access,junctionNodeIds}=prepare(model,streetAccess(model),walk);
   const byWard={}, totals=measures();
   for (const w of model.wards) {
     const source=buildable.byWard[w.id];
@@ -160,6 +160,9 @@ export function withBlocks(model) {
     fail("Lost market access");
   const pathIds=accepted.map(r=>r.path.id);
   const audit={ok:true,cellCount:all.length,marketCellId:site?.id ?? null};
-  const blockPlan={byWard,totals,pathIds,rejected,junctionNodeIds,audit};
+  const kept=new Set(pathIds), nodes=new Set(junctionNodeIds);
+  const sharedJunctions=streetPlan.sharedJunctions.filter(j=>
+    nodes.has(j.nodeId) && j.pathIds.every(id=>kept.has(id)));
+  const blockPlan={byWard,totals,pathIds,rejected,junctionNodeIds,sharedJunctions,audit};
   return {...model,blockPlan,activeMap:{...model.activeMap,blockPlan}};
 }
