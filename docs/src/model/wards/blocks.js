@@ -4,7 +4,7 @@ import {pointSegmentDistance} from "../../geom/poly.js";
 import {PRIMARY_HALF,SECONDARY_HALF} from "../roads/street_widths.js";
 import {areaQuery,distance,mix} from "../terrain/natural_clearance.js";
 import {waterCapsule} from "../terrain/wet_mask.js";
-
+import {blockLimits,blockSize} from "./block_rules.js";
 import {carve} from "./buildable_land.js";
 import {interiorFrontage,streetAccess,wardFrontage} from "./street_frontage.js";
 
@@ -87,10 +87,14 @@ function classify(model,w,p,{remain,paths},boundary,checks) {
   return remain.map((polygon,index)=>{
     const area=polygonArea([polygon]), frontage=[...boundary(polygon),...inner(polygon)];
     if (!(area>0)) fail("Zero area in "+w.id);
-    const fit=room(model,polygon,frontage,checks);
+    const size=blockSize(polygon,area,checks.limits);
+    const testFit=frontage.length>0 && !size.reasons.length;
+    const fit=testFit ? room(model,polygon,frontage,checks) : null;
+    if (testFit && !fit) size.reasons.push("noFit");
     const status=!frontage.length ? "pending" : fit ? "block" : "review";
     return {id:w.id+"/"+p.id+"/"+index,wardId:w.id,pieceId:p.id,
-      polygon,area,frontage,fit,status};
+      polygon,area,frontage,size,fit,status};
+
   });
 }
 
@@ -128,8 +132,10 @@ export function withBlocks(model) {
     const source=buildable.byWard[w.id];
     const boundary=source.pieces.length ? wardFrontage(model.mesh,w,access) : null;
     const local=accepted.filter(r=>r.path.wardId===w.id);
-    const r=byWard[w.id]={...measures(),cells:[],pathIds:local.map(a=>a.path.id)};
-    const checks={ward:areaQuery(w.polygons),access,walk};
+    const limits=source.pieces.length ? blockLimits(w.urbanUse) : null;
+    const r=byWard[w.id]={...measures(),limits,cells:[],pathIds:local.map(a=>a.path.id)};
+    const checks={ward:areaQuery(w.polygons),access,walk,limits};
+
     for (const p of source.pieces) {
       const cut=cuts.get(p), cells=classify(model,w,p,cut,boundary,checks);
       r.addedArea+=cut.addedArea;
