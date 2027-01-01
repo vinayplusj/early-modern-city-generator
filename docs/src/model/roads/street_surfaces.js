@@ -22,6 +22,18 @@ function runs(plan,p) {
     const b=plan.nodes[ids[j]];
     out.push({a,b,nodeIds:ids.slice(i,j+1),shape:waterCapsule(a,b,SECONDARY_HALF)});
   }
+  for (const j of plan.sharedJunctions) {
+    if (!j.pathIds.includes(p.id)) continue;
+    const first=ids[0]===j.nodeId;
+    const kerbId=first ? ids[1] : ids.at(-2);
+    const origin=plan.nodes[j.nodeId], kerb=plan.nodes[kerbId];
+    const dx=kerb.x-origin.x, dy=kerb.y-origin.y;
+    const ownSide=q=>(q.x-origin.x)*dx+(q.y-origin.y)*dy>=-1e-6;
+    for (const part of out) {
+      if (part.nodeIds.includes(kerbId) && ownSide(part.a) && ownSide(part.b))
+        part.portals=[...(part.portals ?? []),j.nodeId];
+    }
+  }
   return out;
 }
 
@@ -85,6 +97,7 @@ function apart(a,b,c,d,gap) {
 function conflict(parts,prior) {
   for (const r of parts) for (const s of prior) {
     if (apart(r.a,r.b,s.a,s.b,2*PAD) || r.nodeIds.some(id=>s.nodeIds.includes(id))) continue;
+    if (r.portals?.some(id=>s.portals?.includes(id))) continue;
     if (Math.min(pointSegmentDistance(r.a,s.a,s.b),pointSegmentDistance(r.b,s.a,s.b),
         pointSegmentDistance(s.a,r.a,r.b),pointSegmentDistance(s.b,r.a,r.b))<=2*PAD)
       return true;
