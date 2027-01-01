@@ -21,6 +21,33 @@ const legend = document.getElementById("biomeLegend");
 
 const mapView = createMapView(canvas, controls, legend, MODEL_SPACE);
 
+// Both panels sit outside the measured height of the map controls.
+const switches=[...controls.querySelectorAll("button[aria-controls]")];
+function selectPanel(active) {
+  for (const button of switches) {
+    const open=button===active;
+    const panel=document.getElementById(button.getAttribute("aria-controls"));
+    button.setAttribute("aria-expanded",String(open));
+    panel.hidden=!open;
+  }
+}
+for (const button of switches) {
+  button.addEventListener("click",()=>{
+    selectPanel(button.getAttribute("aria-expanded")==="true" ? null : button);
+  });
+}
+controls.addEventListener("keydown",event=>{
+  if (event.key!=="Escape") return;
+  const active=switches.find(b=>b.getAttribute("aria-expanded")==="true");
+  if (active) {
+    selectPanel(null);
+    active.focus();
+  }
+});
+document.addEventListener("pointerdown",event=>{
+  if (!controls.contains(event.target)) selectPanel(null);
+});
+
 function computeBastionTargetN({ density }) {
   const w = MODEL_SPACE.width;
   const h = MODEL_SPACE.height;
@@ -63,8 +90,9 @@ function setOverview(on) {
 
 const biomeBoxes=["biome","biome2","biome3"].map(id=>document.getElementById(id));
 for (const [i,box] of biomeBoxes.entries()) {
-  const extra=i===0 ? ["auto","Automatic"] : ["","None"];
-  box.replaceChildren(...[extra,...Object.entries(BIOME_NAMES)].map(([value,label])=>{
+  const choices=Object.entries(BIOME_NAMES);
+  if (i>0) choices.unshift(["","None"]);
+  box.replaceChildren(...choices.map(([value,label])=>{
     const option=document.createElement("option");
     option.value=value;
     option.textContent=label;
@@ -75,15 +103,14 @@ function showBiomes(value) {
   const list=Array.isArray(value) ? value : [value];
   for (const [i,box] of biomeBoxes.entries()) {
     box.value=list[i] ?? "";
-    box.disabled=i>0 && (list[0]==="auto" || !list[i-1]);
+    box.disabled=i>0 && !list[i-1];
     for (const option of box.options) {
       option.disabled=option.value!==box.value && list.includes(option.value);
     }
   }
 }
 function readBiomes() {
-  if (biomeBoxes[0].value==="auto") return "auto";
-  const list=biomeBoxes.map(b=>b.value).filter(Boolean);
+  const list=biomeBoxes.map(box=>box.value).filter(Boolean);
   return list.length===1 ? list[0] : list;
 }
 showBiomes("broadleaf_forest");
@@ -193,6 +220,8 @@ function showSizes() {
   if (wardView.value==="blocks") {
     const {totals:t,pathIds,rejected}=model.blockPlan;
     output.textContent=pathIds.length+" accepted paths and "+rejected.length+" declined. "+
+      "Accepted waterfront cuts "+pathIds.filter(id=>model.streetPlan.paths[id].kind==="cross").length+
+      ". Shared ward junctions "+model.blockPlan.sharedJunctions.length+". "+
       "Added streets use "+units(t.addedArea)+" square units. "+
       t.blockCount+" block candidates, "+t.reviewCount+" for review and "+
       t.pendingCount+" needing access. Newly connected pieces "+t.connectedPieces+". "+
@@ -203,6 +232,7 @@ function showSizes() {
     const {pathCount,junctionCount,linkedCount}=model.streetPlan.audit;
     const pending=model.buildable.audit.pieceCount-model.buildable.audit.servedCount;
     output.textContent=pathCount+" proposed paths with "+junctionCount+" junctions. "+
+      "Proposed junctions shared by wards "+model.streetPlan.sharedJunctions.length+". "+
       linkedCount+" of "+pending+" pieces needing access have a proposed link. "+
       "Select a ward to inspect its junctions. Colours show access before the cuts.";
     return;
@@ -288,7 +318,9 @@ function blockDetails(w,source) {
   const length=r.cells.reduce((n,c)=>n+c.frontage.reduce((s,f)=>s+f.length,0),0);
   const links=plan.byWard[w.id].filter(p=>p.linkId!=null && b.pathIds.includes(p.linkId));
   return ["Starting interior "+units(source.netArea),
-    r.pathIds.length+" accepted paths",rejected.length+" declined paths",
+    "Accepted paths "+r.pathIds.length,"Declined paths "+rejected.length,
+    ...b.sharedJunctions.filter(j=>j.wardIds.includes(w.id)).map(j=>
+      "Shared junction "+j.nodeId+" with "+j.wardIds.find(id=>id!==w.id)),
     "Added street area "+units(r.addedArea),
     "Block candidates "+r.blockCount+" ("+units(r.blockArea)+" square units)",
     "For review "+r.reviewCount+" ("+units(r.reviewArea)+" square units)",
