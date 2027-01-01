@@ -196,7 +196,7 @@ function showSizes() {
       "Added streets use "+units(t.addedArea)+" square units. "+
       t.blockCount+" block candidates, "+t.reviewCount+" for review and "+
       t.pendingCount+" needing access. Newly connected pieces "+t.connectedPieces+". "+
-      "Select a ward to inspect its frontage.";
+      "Select a ward to inspect its frontage and block limits.";
     return;
   }
   if (wardView.value==="streets") {
@@ -258,6 +258,28 @@ function showMouth() {
   output.textContent=[parts.join(" · ")+".",...notes].join(" ");
 }
 
+function blockChecks(r) {
+  const {minWidth,maxSpan,minArea,maxArea}=r.limits;
+  // Keep a borderline measurement distinct from its limit.
+  const show=(n,limit)=>Math.abs(n-limit)<.05
+    ? n.toLocaleString("en-CA",{maximumFractionDigits:5}) : units(n);
+  const lines=["Minimum width "+units(minWidth),"Maximum span "+units(maxSpan),
+    "Area range "+units(minArea)+" to "+units(maxArea)+" square units"];
+  for (const c of r.cells) {
+    if (c.status!=="review") continue;
+    const {width,span,reasons}=c.size;
+    const text={
+      narrow:"width "+show(width,minWidth)+" below minimum",
+      long:"span "+show(span,maxSpan)+" above maximum",
+      small:"area "+show(c.area,minArea)+" below minimum",
+      large:"area "+show(c.area,maxArea)+" above maximum",
+      noFit:"no clear fit at the sampled points"
+    };
+    lines.push(c.id+" ("+reasons.map(key=>text[key]).join(", ")+")");
+  }
+  return lines;
+}
+
 function blockDetails(w,source) {
   if (!source.pieces.length)
     return w.eligibleArea>0 ? ["No interior remains after clearance."] : [];
@@ -272,6 +294,7 @@ function blockDetails(w,source) {
     "For review "+r.reviewCount+" ("+units(r.reviewArea)+" square units)",
     "Area needing access "+units(r.pendingArea),
     "Measured frontage "+units(length),
+    ...blockChecks(r),
     ...links.map(p=>"Access link through "+plan.paths[p.linkId].wardId+
       (p.via ? " and existing streets" : "")),
     "Newly connected pieces "+r.connectedPieces];

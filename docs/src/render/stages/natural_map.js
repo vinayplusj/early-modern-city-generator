@@ -54,7 +54,7 @@ export const WARD_KEY = {
   onPrimary:["Primary frontage","#8acbb2"],
   onSecondary:["Secondary frontage only","#b0b9e8"],
   block:["Block candidate","#a7d3b6"],
-  review:["Needs a closer fit check","#e8927d"],
+  review:["Needs size or fit review","#e8927d"],
   carved:["Accepted interior street","#355372"],
   pending:["Needs access","#f1ae52"],
   kerb:["Selected ward frontage","#024b51"],

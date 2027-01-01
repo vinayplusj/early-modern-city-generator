@@ -1,27 +1,39 @@
 import {containsPolygon,polygonArea} from "../../geom/polygon_ops.js";
 import {connectStreets,selectStreets} from "../roads/street_surfaces.js";
-import {SECONDARY_HALF} from "../roads/street_widths.js";
-import {areaQuery,mix} from "../terrain/natural_clearance.js";
+import {pointSegmentDistance} from "../../geom/poly.js";
+import {PRIMARY_HALF,SECONDARY_HALF} from "../roads/street_widths.js";
+import {areaQuery,distance,mix} from "../terrain/natural_clearance.js";
+import {waterCapsule} from "../terrain/wet_mask.js";
+import {blockLimits,blockSize} from "./block_rules.js";
 import {carve} from "./buildable_land.js";
 import {interiorFrontage,streetAccess,wardFrontage} from "./street_frontage.js";
 
 const fail=msg=>{ throw Error("[blocks] "+msg); };
 const AREA_EPS=.001, RADIUS=3;
 
-// Probe inwards from a measured kerb. Return a witness, never an
-// inference that a missed polygon cannot accommodate any building.
-function room(model,polygon,frontage) {
-  const land=areaQuery([polygon]);
-  for (const f of frontage) {
-    const base=f.planEdgeId==null;
-    const g=base ? model.mesh.streetGraph : model.streetPlan;
-    const e=g.edges[base ? f.edgeId : f.planEdgeId], a=g.nodes[e.a], b=g.nodes[e.b];
-    const p=mix(a,b,(f.u0+f.u1)/2);
-    const at=d=>({x:p.x-(b.y-a.y)*f.side*(f.offset+d)/e.length,
-      y:p.y+(b.x-a.x)*f.side*(f.offset+d)/e.length});
-    const centre=at(RADIUS+.01);
-    if (land.inside(centre,centre,RADIUS) && land.inside(at(.0001),centre))
-      return {centre,radius:RADIUS};
+// Try every midpoint before trying the two quarter points.
+// The index and u refer to the unchanged frontage array and its source edge.
+function room(model,polygon,frontage,{ward,access,walk}) {
+  if (!frontage.length) return null;
+  const land=areaQuery([polygon]), {market}=model;
+  for (const fraction of [.5,.25,.75]) {
+    for (const [frontageIndex,f] of frontage.entries()) {
+      const g=f.planEdgeId==null ? model.mesh.streetGraph : model.streetPlan;
+      const e=g.edges[f.planEdgeId ?? f.edgeId], a=g.nodes[e.a], b=g.nodes[e.b];
+      const u=f.u0+(f.u1-f.u0)*fraction;
+      const road=mix(a,b,u);
+      const at=d=>({x:road.x-(b.y-a.y)*f.side*(f.offset+d)/e.length,
+        y:road.y+(b.x-a.x)*f.side*(f.offset+d)/e.length});
+      const entry=at(.0001), centre=at(RADIUS+.01);
+      if (!land.inside(centre,centre,RADIUS) || !land.inside(entry,centre)) continue;
+
+      // The original frontage check certified only the midpoint crossing.
+      if (!ward.inside(mix(road,entry,1e-5),entry) || !access.clear(road,centre)) continue;
+      if (walk && (distance(centre,market.point)<=RADIUS+market.radius ||
+          pointSegmentDistance(market.point,road,centre)<=market.radius ||
+          !walk.outside(centre,centre,RADIUS) || !walk.outside(road,centre))) continue;
+      return {centre,radius:RADIUS,frontageIndex,u};
+    }
   }
   return null;
 }
@@ -70,16 +82,19 @@ function prepare(model,initial) {
     fail("Missing path decision");
   return {cuts,accepted,rejected,...connectStreets(model,initial,accepted)};
 }
-
-function classify(model,w,p,{remain,paths},boundary,access) {
-  const inner=interiorFrontage(model.streetPlan,paths,access);
+function classify(model,w,p,{remain,paths},boundary,checks) {
+  const inner=interiorFrontage(model.streetPlan,paths,checks.access);
   return remain.map((polygon,index)=>{
     const area=polygonArea([polygon]), frontage=[...boundary(polygon),...inner(polygon)];
     if (!(area>0)) fail("Zero area in "+w.id);
-    const fit=room(model,polygon,frontage);
+    const size=blockSize(polygon,area,checks.limits);
+    const testFit=frontage.length>0 && !size.reasons.length;
+    const fit=testFit ? room(model,polygon,frontage,checks) : null;
+    if (testFit && !fit) size.reasons.push("noFit");
     const status=!frontage.length ? "pending" : fit ? "block" : "review";
     return {id:w.id+"/"+p.id+"/"+index,wardId:w.id,pieceId:p.id,
-      polygon,area,frontage,fit,status};
+      polygon,area,frontage,size,fit,status};
+
   });
 }
 
@@ -110,14 +125,19 @@ export function withBlocks(model) {
   const {market,buildable,streetPlan}=model;
   if (!streetPlan?.audit.ok || !buildable?.audit.ok) fail("Incomplete inputs");
   const {cuts,accepted,rejected,access,junctionNodeIds}=prepare(model,streetAccess(model));
+  const walk=market.point
+    ? areaQuery(waterCapsule(market.point,market.entrance,PRIMARY_HALF)) : null;
   const byWard={}, totals=measures();
   for (const w of model.wards) {
     const source=buildable.byWard[w.id];
     const boundary=source.pieces.length ? wardFrontage(model.mesh,w,access) : null;
     const local=accepted.filter(r=>r.path.wardId===w.id);
-    const r=byWard[w.id]={...measures(),cells:[],pathIds:local.map(a=>a.path.id)};
+    const limits=source.pieces.length ? blockLimits(w.urbanUse) : null;
+    const r=byWard[w.id]={...measures(),limits,cells:[],pathIds:local.map(a=>a.path.id)};
+    const checks={ward:areaQuery(w.polygons),access,walk,limits};
+
     for (const p of source.pieces) {
-      const cut=cuts.get(p), cells=classify(model,w,p,cut,boundary,access);
+      const cut=cuts.get(p), cells=classify(model,w,p,cut,boundary,checks);
       r.addedArea+=cut.addedArea;
       r.cells.push(...cells);
       if (!p.served && cells.length && cells.every(c=>c.frontage.length))
