@@ -1,10 +1,13 @@
 import {pointSegmentDistance} from "../../geom/poly.js";
+import {segmentIntersection} from "../../geom/intersections.js";
 import {areaQuery,distance,mix} from "../terrain/natural_clearance.js";
 import {STROKE_SCALE,waterCapsule} from "../terrain/wet_mask.js";
 import {streetAccess,wardFrontage} from "../wards/street_frontage.js";
 import {PRIMARY_HALF,SECONDARY_HALF} from "./street_widths.js";
-import {landing,patternFor,proposals} from "./street_patterns.js";
+import {landing,patternFor,proposals,ribbonCrossings} from "./street_patterns.js";
+import {blockLimits,blockSize} from "../wards/block_rules.js";
 import {planGraph} from "./plan_graph.js";
+import {alignEnds,LANDING_GAP} from "./shared_junctions.js";
 import {withBlocks} from "../wards/blocks.js";
 
 const PAD=SECONDARY_HALF*STROKE_SCALE;
@@ -19,7 +22,7 @@ function feasible(job,route,env) {
   const ends=ports(route);
   for (const port of ends) {
     const {road,curb}=port;
-    if (env.busy.some(z=>distance(road,z)<4) ||
+    if (env.busy.some(z=>z!==port.occupied && distance(road,z)<LANDING_GAP) ||
         !job.land.inside(mix(road,curb,1e-5),curb)) return false;
   }
   for (let i=1;i<line.length;i++) {
@@ -97,6 +100,24 @@ function shareLink(linkId,first,jobs,{g,access}) {
   }
 }
 
+// Two collinear approaches may meet at a point, but cannot share length.
+function overlapsRoute(route,routes) {
+  const line=routePoints(route);
+  for (let i=1;i<line.length;i++) {
+    const a=line[i-1], b=line[i];
+    const axis=Math.abs(b.x-a.x)>=Math.abs(b.y-a.y) ? "x" : "y";
+    const lo=Math.min(a[axis],b[axis]), hi=Math.max(a[axis],b[axis]);
+    for (const {points} of routes) for (let j=1;j<points.length;j++) {
+      const c=points[j-1], d=points[j];
+      if (segmentIntersection(a,b,c,d).type!=="collinear") continue;
+      const left=Math.max(lo,Math.min(c[axis],d[axis]));
+      const right=Math.min(hi,Math.max(c[axis],d[axis]));
+      if (right-left>1e-7) return true;
+    }
+  }
+  return false;
+}
+
 export function withStreetPlan(model) {
   const {mesh,buildable,market}=model, g=mesh.streetGraph;
   if (!buildable?.audit.ok) throw Error("[streetPlan] Missing buildable land");
@@ -132,17 +153,42 @@ export function withStreetPlan(model) {
       {wardId:job.w.id,pieceId:job.p.id,landing:link.far});
     shareLink(job.record.linkId,link.far.edgeId,jobs,env);
   }
+  const waiting=[];
   for (const job of jobs) if (job.p.served) {
     const {pattern}=job.record;
     const start=routes.length, occupied=env.busy.length;
-    for (const route of proposals(g,job.p,pattern))
+    for (const route of proposals(g,job.p,pattern)) {
       if (feasible(job,route,env)) add(job,route,pattern.kind);
+      else if (route.b) waiting.push({job,route});
+    }
     // A radial proposal needs a junction, not an isolated stub.
     if (pattern.kind==="radial" && routes.length-start<3) {
       routes.length=start;
       env.busy.length=occupied;
       job.record.pathIds=job.record.pathIds.filter(id=>id<start);
     }
+  }
+  // Ordinary streets and access links reserve their landings first.
+  for (const job of jobs) {
+    const {pattern,pathIds}=job.record;
+    if (pattern?.kind!=="ribbon") continue;
+    const limits=blockLimits(job.w.urbanUse);
+    const size=blockSize(job.p.polygon,job.p.area,limits);
+    if (!size.reasons.some(k=>k==="large" || k==="long")) continue;
+    const {direct,returns}=ribbonCrossings(g,job.p,pattern);
+    const start=pathIds.length;
+    for (const route of direct)
+      if (feasible(job,route,env) && !overlapsRoute(route,routes)) add(job,route,"cross");
+    if (pathIds.length===start) {
+      const back=returns.find(route=>feasible(job,route,env) && !overlapsRoute(route,routes));
+      if (back) add(job,back,"cross");
+    }
+  }
+  // Retry two-ended routes only. Never attach a single radial spoke.
+  for (const {job,route} of waiting) {
+    const aligned=alignEnds(mesh,routes,job,route);
+    if (aligned && feasible(job,aligned,env) && !overlapsRoute(aligned,routes))
+      add(job,aligned,"join");
   }
   const streetPlan=planGraph(mesh,byWard,routes);
   return withBlocks({...model,streetPlan,activeMap:{...model.activeMap,streetPlan}});
