@@ -1,5 +1,6 @@
 import {distance,mix} from "../terrain/natural_clearance.js";
 import {nodeRoadSegments} from "./active_road_graph.js";
+import {sharedNodes} from "./shared_junctions.js";
 
 const check=(ok,msg)=>{ if (!ok) throw Error("[streetPlan] "+msg); };
 
@@ -65,5 +66,6 @@ export function planGraph(mesh,byWard,routes) {
   const audit={ok:true,pathCount:paths.length,junctionCount:junctions.length,
     linkedCount:Object.values(byWard).flat().filter(r=>r.linkId!=null).length,
     linkCount:paths.filter(p=>p.kind==="access").length};
-  return {nodes,edges,adj,basePaths,paths,junctions,byWard,audit};
+  const sharedJunctions=sharedNodes(mesh,paths,adj,edges);
+  return {nodes,edges,adj,basePaths,paths,junctions,sharedJunctions,byWard,audit};
 }
