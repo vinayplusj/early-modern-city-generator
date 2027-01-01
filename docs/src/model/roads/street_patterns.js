@@ -93,3 +93,43 @@ export function proposals(g,p,pattern) {
   }
   return routes;
 }
+
+// Try crossings at regular intervals along the bank. Every end is
+// a measured dry kerb. A water boundary cannot supply a landing.
+export function ribbonCrossings(g,p,{axis,spacing}) {
+  const {range,hits}=guides(g,p), across=normal(axis);
+  const [lo,hi]=range(axis);
+  const count=Math.max(2,Math.ceil((hi-lo)/(2*spacing)));
+  const direct=[], returns=[];
+  const slice=t=>hits(across,-(lo+(hi-lo)*t));
+  for (let i=1;i<count;i++) {
+    const stops=slice(i/count);
+    for (let j=1;j<stops.length;j++) {
+      const a=stops[j-1].port, b=stops[j].port;
+      if (distance(a.curb,b.curb)>=spacing*.65) direct.push({a,b,mids:[]});
+    }
+  }
+
+  // Try a return along the bank, then across it for a curved shore.
+  // Neither end may terminate in water or in the middle of a block.
+  for (const d of [across,axis]) {
+    const [left,right]=range(normal(d)), [near,far]=range(d);
+    const half=Math.min(.75*spacing,(right-left)/4);
+    if (half<spacing/2) continue;
+    for (const offset of [0,-spacing,spacing]) {
+      const centre=(left+right)/2+offset;
+      for (const a of hits(d,centre-half)) for (const b of hits(d,centre+half)) {
+        const mid=(near+far)/2;
+        if ((a.s-mid)*(b.s-mid)<=0) continue;
+        const sign=a.s<mid ? 1 : -1;
+        const level=(a.s+b.s)/2+sign*spacing;
+        const da=level-a.s, db=level-b.s;
+        if (Math.min(sign*da,sign*db)<spacing/2) continue;
+        returns.push({a:a.port,b:b.port,mids:[
+          move(a.port.curb,d,da),move(b.port.curb,d,db)
+        ]});
+      }
+    }
+  }
+  return {direct,returns};
+}

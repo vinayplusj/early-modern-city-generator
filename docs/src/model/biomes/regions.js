@@ -14,7 +14,7 @@ export function biomeSelection(value="broadleaf_forest") {
   const list=Array.isArray(value) ? [...value] : [value];
   if (list.length<1 || list.length>3 || new Set(list).size!==list.length ||
       list.some(k=>typeof k!=="string" || !Object.hasOwn(BIOME_NAMES,k))) {
-    throw new RangeError("Choose one to three different biomes or Automatic on its own.");
+    throw new RangeError("Choose one to three different biomes.");
   }
   return list.length===1 ? list[0] : Object.freeze(list);
 }

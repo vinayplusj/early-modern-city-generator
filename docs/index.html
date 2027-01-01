@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Early Modern Fantasy City Generator (Milestone 7.5)</title>
+  <title>Early Modern Fantasy City Generator (Milestone 7.7)</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -16,23 +16,35 @@
     }
     #controls, #biomeLegend {
       position: fixed; left: 0; right: 0; z-index: 1;
-      background: rgba(08, 23, 32, 0.69);
+      background: rgba(8,23,32,.84);
       -webkit-backdrop-filter: blur(3px);
       backdrop-filter: blur(3px);
-      overflow: auto; overscroll-behavior: contain;
     }
+    #biomeLegend { overflow: auto; overscroll-behavior: contain; }
     #controls {
-      top: 0; max-height: 38vh; max-height: 38dvh;
-      padding: 10px 16px 12px; border-bottom: 1px solid #f29191;
+      top: 0; left: 8px; right: auto; z-index: 2;
+      width: max-content; max-width: calc(100% - 16px);
+      padding: 6px; border-radius: 0 0 10px 10px;
+      color: #f1e9fa;
     }
-    .inputs {
-      display: grid; align-items: end; justify-content: center; gap: 12px;
-      grid-template-columns: minmax(86px, 118px) minmax(88px, 116px)
-        minmax(94px, 122px) minmax(155px, 195px) minmax(125px, 160px)
-        max-content minmax(105px, 130px);
+    #controls [hidden] { display: none; }
+    .toolbar {
+      display: flex; flex-wrap: wrap; align-items: center; margin: -3px;
+    }
+    .toolbar > * { margin: 3px; }
+    .toolbar label { display: flex; align-items: center; }
+    .toolbar #seed { width: 7.5em; margin-left: 6px; }
+    .toolbar button { width: auto; }
+    .toolbar button:not(#regen) {
+      background: #18394d; border-color: #638398;
+      color: #f4f0e9; font-weight: 600;
+    }
+    .toolbar button:not(#regen):hover,
+    .toolbar button[aria-expanded="true"]:not(#regen) {
+      background: #345b70; border-color: #efd5a0;
     }
     label { font-size: 13px; }
-    .inputs > label { display: grid; gap: 4px; min-width: 0; }
+
     button, select, input[type=number] {
       width: 100%; min-width: 0; height: 35px; border-radius: 6px;
       border: 1px solid #a3cccc75; padding: 0 8px;
@@ -45,9 +57,14 @@
     }
     button:hover { background: #efd7ad; }
     :focus-visible { outline: 2px solid #efd5a0; outline-offset: 2px; }
-    #bridgeStatus:not(:empty) {
-      display: block; margin-top: 8px; color: #efd6ad; text-align: center;
+    .alerts {
+      max-width: min(350px, calc(100vw - 28px));
+      max-height: 14vh; overflow: auto; color: #ffe3ae;
     }
+    .alerts output:not(:empty) {
+      display: block; margin: 5px; font-size: 13px; overflow-wrap: anywhere;
+    }
+
     #biomeLegend {
       bottom: 0; max-height: 22vh; max-height: 22dvh;
       display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
@@ -64,41 +81,38 @@
     #coastView { min-width: 100px; }
     #biomeLegend .dock::before { border-radius: 50%; border-color: white; }
     #coastShape:disabled, .biomes select:disabled { opacity: .6; }
-    .biomes {
-      display: grid; align-items: end; gap: 6px 12px;
-      grid-template-columns: repeat(3,minmax(0,1fr)) minmax(180px,1.5fr);
-      margin: 8px auto 0; max-width: 1040px;
+    .panel {
+      position: absolute; top: calc(100% + 5px); left: 0;
+      width: min(454px, calc(100vw - 16px));
+      max-height: 60vh; max-height: 60dvh;
+      overflow: auto; overscroll-behavior: contain;
+      padding: 12px; background: #0c2535f7; border-radius: 8px;
+      box-shadow: 0 5px 18px #08172040;
+      display: grid; gap: 10px; overflow-wrap: anywhere;
     }
-    .biomes label { display: grid; gap: 3px; min-width: 0; }
-    .biomes small { color: #fff4cf; align-self: center; }
-    @media (max-width: 760px) {
-      .biomes { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .inputs, .biomes, .purposes {
+      display: grid; gap: 8px 10px;
+      grid-template-columns: repeat(2, minmax(0,1fr));
     }
-    @media (max-width: 1060px) {
-      .inputs { grid-template-columns: 1fr 1fr 1fr 1.4fr; gap: 8px 12px; }
-      .inputs > label:last-of-type { grid-column: auto; }
+    .panel label { display: grid; gap: 3px; min-width: 0; }
+    .panel small, .panel output, .panel details {
+      grid-column: 1 / -1; color: #fff4cf; font-size: 13px;
     }
-    @media (max-width: 610px) {
-      #controls, #biomeLegend { padding: 8px 10px; }
-      .inputs { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
-      .inputs > label:last-of-type { grid-column: auto; }
-      button { grid-column: 1 / -1; }
-      label, #biomeLegend { font-size: 12px; }
+    .biomes, #settings .purposes {
+      border-top: 1px solid #ffffff38; padding-top: 10px;
+    }
+    .biomes small { color: #cfdfec; }
+    @media (max-width: 440px) {
+      .inputs, .biomes, .purposes { grid-template-columns: minmax(0,1fr); }
+      .toolbar button { padding-inline: 6px; }
+      #biomeLegend { font-size: 12px; }
       #biomeLegend > * { margin: 2px 6px; }
     }
-    @media (max-height: 640px) {
-      #controls, #biomeLegend { padding-block: 5px; }
-      .inputs { row-gap: 4px; }
-      .inputs > label { gap: 2px; }
-      button, select, input[type=number] { height: 30px; }
+    @media (max-height: 520px) {
+      .panel { max-height: 47vh; max-height: 47dvh; }
+      .toolbar button, .toolbar input[type=number] { height: 30px; }
     }
-    .purposes {
-      display: grid; align-items: end; gap: 8px 12px;
-      grid-template-columns: repeat(2, minmax(0, 208px)) minmax(200px, 1fr);
-      margin: 8px auto 0; max-width: 1040px;
-    }
-    .purposes label { display: grid; gap: 3px; }
-    .purposes output { color: #fff; align-self: center; }
+
     #marketStatus::before {
       content: ""; display: inline-block; width: 9px; height: 9px; margin: 0 7px 0 3px;
       background: #892453; border: 1px solid white; transform: rotate(45deg);
@@ -110,14 +124,8 @@
     #demandShares span { padding: 4px 8px; background: #002033a8; }
     #biomeLegend .district { color: #fff; }
     #biomeLegend .outline::before { border: 3px solid var(--swatch); background: transparent; }
-    .purposes { grid-template-columns: repeat(4,minmax(115px,1fr)) minmax(200px,1.8fr); }
-    .purposes label, .purposes details { min-width: 0; }
-    #wardStatus, #routeStatus, #sizeStatus, #mouthStatus { grid-column: 1 / -1; font-size: 13px; }
     #controls output:empty { display: none; }
-    @media (max-width: 760px) {
-      .purposes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .purposes output { grid-column: 1 / -1; font-size: 12px; }
-    }
+
     #c { touch-action: none; cursor: grab; }
     #c.dragging { cursor: grabbing; }
     #c:focus-visible { outline-offset: -3px; }
@@ -146,49 +154,61 @@
     <button type="button" id="fitMap" title="Fit the current view">Fit</button>
   </div>
   <header id="controls">
-    <div class="inputs">
+    <div class="toolbar" role="group" aria-label="City controls">
       <label>Seed
         <input id="seed" type="number" min="1" step="1" value="1331" />
       </label>
-      <label>Bastions
-        <select id="bastionDensity">
-          <option value="low">Low</option>
-          <option value="medium" selected>Medium</option>
-          <option value="high">High</option>
-        </select>
-      </label>
-      <label>Gate density
-        <select id="gateDensity">
-          <option value="low">Low</option>
-          <option value="medium" selected>Medium</option>
-          <option value="high">High</option>
-        </select>
-      </label>
-      <label>Water
-        <select id="water">
-          <option value="none">None</option>
-          <option value="river" selected>River</option>
-          <option value="coast">Coast</option>
-          <option value="river_mouth">River mouth</option>
-          <option value="confluence">Confluence of rivers</option>
-        </select>
-      </label>
-      <label>Coast shape
-        <select id="coastShape" disabled></select>
-      </label>
-      <button id="coastView" type="button" aria-pressed="false" hidden>Show coast</button>
       <button id="regen" type="button">Regenerate</button>
+      <button id="coastView" type="button" aria-pressed="false" hidden>Show coast</button>
+      <button type="button" aria-controls="settings" aria-expanded="false">Settings</button>
+      <button type="button" aria-controls="wards" aria-expanded="false">Wards</button>
     </div>
-    <div class="biomes" role="group" aria-label="Biomes" aria-describedby="biomeHelp">
-      <label>Biome 1<select id="biome"></select></label>
-      <label>Biome 2<select id="biome2" disabled></select></label>
-      <label>Biome 3<select id="biome3" disabled></select></label>
-      <small id="biomeHelp">Choose up to three different biomes in order or use Automatic.
-        Natural regions blend at their edges. The dominant biome at each exit shapes its road in a custom mix.</small>
+    <div class="alerts">
+      <output id="bridgeStatus" aria-live="polite"></output>
+      <output id="routeStatus" aria-live="polite"></output>
     </div>
-    <div class="purposes">
-      <label>Primary purpose<select id="primaryPurpose"></select></label>
-      <label>Secondary purpose<select id="secondaryPurpose"></select></label>
+    <section id="settings" class="panel" aria-label="City settings" hidden>
+      <div class="inputs">
+        <label>Bastions
+          <select id="bastionDensity">
+            <option value="low">Low</option>
+            <option value="medium" selected>Medium</option>
+            <option value="high">High</option>
+          </select>
+        </label>
+        <label>Gate density
+          <select id="gateDensity">
+            <option value="low">Low</option>
+            <option value="medium" selected>Medium</option>
+            <option value="high">High</option>
+          </select>
+        </label>
+        <label>Water
+          <select id="water">
+            <option value="none">None</option>
+            <option value="river" selected>River</option>
+            <option value="coast">Coast</option>
+            <option value="river_mouth">River mouth</option>
+            <option value="confluence">Confluence of rivers</option>
+          </select>
+        </label>
+        <label>Coast shape
+          <select id="coastShape" disabled></select>
+        </label>
+      </div>
+      <div class="biomes" role="group" aria-label="Biomes" aria-describedby="biomeHelp">
+        <label>Biome 1<select id="biome"></select></label>
+        <label>Biome 2<select id="biome2" disabled></select></label>
+        <label>Biome 3<select id="biome3" disabled></select></label>
+        <small id="biomeHelp">Choose one to three different biomes in order.
+          The biome at each exit shapes its country road.</small>
+      </div>
+      <div class="purposes">
+        <label>Primary purpose<select id="primaryPurpose"></select></label>
+        <label>Secondary purpose<select id="secondaryPurpose"></select></label>
+      </div>
+    </section>
+    <section id="wards" class="panel purposes" aria-label="Ward information" hidden>
       <label>Ward view
         <select id="wardView">
           <option value="use" selected>Urban use</option>
@@ -203,13 +223,11 @@
       <output id="sizeStatus" aria-live="polite"></output>
       <output id="mouthStatus" aria-live="polite" hidden></output>
       <output id="wardStatus" aria-live="polite"></output>
-      <output id="routeStatus" aria-live="polite"></output>
       <details>
         <summary>Urban uses and defence reserve</summary>
         <div id="demandShares"></div>
       </details>
-    </div>
-    <output id="bridgeStatus" aria-live="polite"></output>
+    </section>
   </header>
   <footer id="biomeLegend" aria-label="Wards, biomes and agricultural land uses" aria-live="polite"></footer>
   
