@@ -81,17 +81,6 @@ function spans(poly, road) {
     } else merged.push([part.lo,part.hi,[part]]);
   }
   return merged;
-}
-  }
-  raw.sort((x,y) => x[0]-y[0] || x[1]-y[1]);
-  const merged = [];
-  for (const [lo,hi] of raw) {
-    const prev = merged.at(-1);
-    if (prev && lo <= prev[1]+EPS) prev[1] = Math.max(prev[1],hi);
-    else merged.push([lo,hi]);
-  }
-  return merged;
-}
 
 export function wardFrontage(mesh, w, access) {
   const g = mesh.streetGraph, land = areaQuery(w.polygons), roads = [];
