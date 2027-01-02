@@ -38,8 +38,7 @@ export function patternFor(model,w,p) {
   return {kind,axis,spacing:base+Math.min(6,Math.floor(wall/40)),face};
 }
 
-export function proposals(g,p,pattern) {
-  const {kind,axis,spacing}=pattern;
+function guides(g,p) {
   const spans=p.frontage.map(f=>({f,a:landing(g,f,f.u0).curb,b:landing(g,f,f.u1).curb}));
   const range=d=>{
     const values=p.polygon.outer.map(v=>dot(v,d));
@@ -58,6 +57,12 @@ export function proposals(g,p,pattern) {
     }
     return out.sort((a,b)=>a.s-b.s || a.port.ref.edgeId-b.port.ref.edgeId);
   }
+  return {range,hits};
+}
+
+export function proposals(g,p,pattern) {
+  const {kind,axis,spacing}=pattern;
+  const {range,hits}=guides(g,p);
   const routes=[];
   function family(d,bend) {
     const [lo,hi]=range(normal(d));
