@@ -1,12 +1,14 @@
-import {containsPolygon,polygonArea} from "../../geom/polygon_ops.js";
-import {connectStreets,selectStreets} from "../roads/street_surfaces.js";
-import {pointSegmentDistance} from "../../geom/poly.js";
-import {PRIMARY_HALF,SECONDARY_HALF} from "../roads/street_widths.js";
-import {areaQuery,distance,mix} from "../terrain/natural_clearance.js";
-import {waterCapsule} from "../terrain/wet_mask.js";
+import {blockFaces} from "./block_faces.js";
 import {blockLimits,blockSize} from "./block_rules.js";
 import {carve} from "./buildable_land.js";
+import {containsPolygon,polygonArea} from "../../geom/polygon_ops.js";
+import {pointSegmentDistance} from "../../geom/poly.js";
+import {acceptedGraph} from "../roads/accepted_graph.js";
+import {connectStreets,selectStreets} from "../roads/street_surfaces.js";
+import {PRIMARY_HALF,SECONDARY_HALF} from "../roads/street_widths.js";
 import {interiorFrontage,streetAccess,wardFrontage} from "./street_frontage.js";
+import {areaQuery,distance,mix} from "../terrain/natural_clearance.js";
+import {waterCapsule} from "../terrain/wet_mask.js";
 
 const fail=msg=>{ throw Error("[blocks] "+msg); };
 const AREA_EPS=.001, RADIUS=3;
@@ -62,11 +64,51 @@ function partition(p,rows) {
   return {remain,addedArea};
 }
 
-function prepare(model,initial) {
+// A trial uses the same road widths, holes, fit and frontage rules as
+// the final cut. Leave the previous partition intact if the trial fails.
+function tryCross(model,row,cuts,accepted,access,walk) {
+  const {path}=row, w=model.wards.find(z=>z.id===path.wardId);
+  const p=model.buildable.byWard[w.id].pieces[path.pieceId];
+  const old=cuts.get(p), limits=blockLimits(w.urbanUse);
+  const checks={ward:areaQuery(w.polygons),access,walk,limits};
+  const boundary=wardFrontage(model.mesh,w,access);
+  const measure=cut=>{
+    const cells=classify(model,w,p,cut,boundary,checks);
+    const blocks=cells.filter(c=>c.status==="block");
+    const large=cells.filter(c=>c.status==="review" &&
+      c.size.reasons.every(k=>k==="large" || k==="long"));
+    return {count:blocks.length,area:blocks.reduce((s,c)=>s+c.area,0),
+      large:large.length,other:cells.length-blocks.length-large.length,
+      pending:cells.filter(c=>c.status==="pending").length};
+  };
+  const before=measure(old);
+  const joining=path.kind==="join";
+  if (joining) {
+    for (const end of path.ends)
+      if (end.peerId!=null && !accepted.some(r=>r.path.id===end.peerId)) return "peer";
+  } else if (!before.large) return "size";
+  const rows=accepted.filter(r=>r.path.wardId===w.id && r.path.pieceId===p.id);
+  const next=partition(p,[...rows,row]);
+  if (next.reason) return next.reason;
+  next.paths=[...old.paths,path];
+  const after=measure(next);
+  const lostArea=before.area+old.addedArea-after.area-next.addedArea;
+  if (after.large>before.large || after.pending>before.pending ||
+      after.other>before.other || after.count<=before.count) return "quality";
+  if (joining ? lostArea>AREA_EPS : after.area<=before.area+AREA_EPS) return "quality";
+  cuts.set(p,next);
+  accepted.push(row);
+  return null;
+}
+
+function prepare(model,initial,walk) {
   const {accepted:proposed,rejected}=selectStreets(model,initial);
   const cuts=new Map(), accepted=[];
+  const optional=r=>r.path.kind==="cross" || r.path.kind==="join";
+  const extra=proposed.filter(optional);
+  const core=proposed.filter(r=>!optional(r));
   for (const w of model.wards) for (const p of model.buildable.byWard[w.id].pieces) {
-    const rows=proposed.filter(r=>r.path.wardId===w.id && r.path.pieceId===p.id);
+    const rows=core.filter(r=>r.path.wardId===w.id && r.path.pieceId===p.id);
     const cut=rows.length ? partition(p,rows) : null;
     if (cut && !cut.reason) {
       accepted.push(...rows);
@@ -74,6 +116,13 @@ function prepare(model,initial) {
     } else {
       for (const {path} of rows) rejected.push({pathId:path.id,reason:cut.reason});
       cuts.set(p,{remain:[p.polygon],addedArea:0,paths:[]});
+    }
+  }
+  if (extra.length) {
+    const {access}=connectStreets(model,initial,accepted);
+    for (const row of extra) {
+      const reason=tryCross(model,row,cuts,accepted,access,walk);
+      if (reason) rejected.push({pathId:row.path.id,reason});
     }
   }
   accepted.sort((a,b)=>a.path.id-b.path.id);
@@ -126,7 +175,8 @@ export function withBlocks(model) {
   if (!streetPlan?.audit.ok || !buildable?.audit.ok) fail("Incomplete inputs");
   const walk=market.point
     ? areaQuery(waterCapsule(market.point,market.entrance,PRIMARY_HALF)) : null;
-  const {cuts,accepted,rejected,access,junctionNodeIds}=prepare(model,streetAccess(model),walk);
+  const {cuts,accepted,rejected,access,junctionNodeIds,network}=
+    prepare(model,streetAccess(model),walk);
   const byWard={}, totals=measures();
   for (const w of model.wards) {
     const source=buildable.byWard[w.id];
@@ -163,6 +213,11 @@ export function withBlocks(model) {
   const kept=new Set(pathIds), nodes=new Set(junctionNodeIds);
   const sharedJunctions=streetPlan.sharedJunctions.filter(j=>
     nodes.has(j.nodeId) && j.pathIds.every(id=>kept.has(id)));
-  const blockPlan={byWard,totals,pathIds,rejected,junctionNodeIds,sharedJunctions,audit};
-  return {...model,blockPlan,activeMap:{...model.activeMap,blockPlan}};
+  const decisions={pathIds,rejected,junctionNodeIds,sharedJunctions};
+  const graph=acceptedGraph(streetPlan,decisions,network);
+  const topology=blockFaces(model,graph,all,accepted);
+  const blockPlan={byWard,totals,...decisions,topology,audit};
+  return {...model,acceptedGraph:graph,blockPlan,
+    activeMap:{...model.activeMap,acceptedGraph:graph,blockPlan}};
+
 }
