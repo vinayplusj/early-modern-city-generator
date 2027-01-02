@@ -182,7 +182,7 @@ function drawFrontage(ctx,model) {
   ctx.save();
   ctx.beginPath();
   for (const p of (blocks ? r.cells : r.pieces)) for (const f of p.frontage) {
-    const g=f.planEdgeId==null ? model.mesh.streetGraph : model.streetPlan;
+    const g=f.planEdgeId==null ? model.mesh.streetGraph : model.acceptedGraph;
     const e=g.edges[f.planEdgeId ?? f.edgeId], a=g.nodes[e.a], b=g.nodes[e.b];
     const dx = b.x-a.x, dy = b.y-a.y, k = f.side*f.offset/e.length;
     const x = a.x-dy*k, y = a.y+dx*k;
@@ -280,8 +280,8 @@ export function renderNaturalMap(ctx,model){
   drawWards(ctx,model);
   drawWardOutlines(ctx,model);
   if (model.wardView==="blocks") {
-    const plan=model.streetPlan;
-    for (const id of model.blockPlan.pathIds) {
+    const plan=model.acceptedGraph;
+    for (const id of plan.pathIds) {
       const points=plan.paths[id].nodeIds.map(n=>plan.nodes[n]);
       line(ctx,points,WARD_KEY.carved[1],2*SECONDARY_HALF);
     }
