@@ -218,10 +218,14 @@ const wardPick=document.getElementById("wardPick");
 function showSizes() {
   const output=document.getElementById("sizeStatus");
   if (wardView.value==="blocks") {
-    const {totals:t,pathIds,rejected}=model.blockPlan;
+    const {totals:t,rejected,topology}=model.blockPlan;
+    const {pathIds,paths,sharedJunctions}=model.acceptedGraph;
+    const {boundedCount,cellCount,blockPairs}=topology.audit;
     output.textContent=pathIds.length+" accepted paths and "+rejected.length+" declined. "+
-      "Accepted waterfront cuts "+pathIds.filter(id=>model.streetPlan.paths[id].kind==="cross").length+
-      ". Shared ward junctions "+model.blockPlan.sharedJunctions.length+". "+
+      "Accepted waterfront cuts "+pathIds.filter(id=>paths[id].kind==="cross").length+
+      ". Shared ward junctions "+sharedJunctions.length+". "+
+      boundedCount+" bounded street faces, "+cellCount+" land cells and "+
+      blockPairs+" neighbouring block pairs. "+
       "Added streets use "+units(t.addedArea)+" square units. "+
       t.blockCount+" block candidates, "+t.reviewCount+" for review and "+
       t.pendingCount+" needing access. Newly connected pieces "+t.connectedPieces+". "+
@@ -326,6 +330,11 @@ function blockDetails(w,source) {
     "For review "+r.reviewCount+" ("+units(r.reviewArea)+" square units)",
     "Area needing access "+units(r.pendingArea),
     "Measured frontage "+units(length),
+    ...r.cells.filter(c=>c.status==="block").map(c=>{
+      const faces=b.topology.faces;
+      const ids=faces[c.id].neighbourIds.filter(id=>faces[id].status==="block");
+      return "Block "+c.id+" faces "+(ids.length ? ids.join(", ") : "no other block");
+    }),
     ...blockChecks(r),
     ...links.map(p=>"Access link through "+plan.paths[p.linkId].wardId+
       (p.via ? " and existing streets" : "")),
