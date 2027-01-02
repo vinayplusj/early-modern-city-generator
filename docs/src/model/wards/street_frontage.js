@@ -81,7 +81,7 @@ function spans(poly, road) {
     } else merged.push([part.lo,part.hi,[part]]);
   }
   return merged;
-
+}
 export function wardFrontage(mesh, w, access) {
   const g = mesh.streetGraph, land = areaQuery(w.polygons), roads = [];
   const ids = new Set(w.faceIds.flatMap(f => g.byFace[f]));
