@@ -64,7 +64,7 @@ const WARP_FORT = {
 // ---------------- Build / version stamp ----------------
 // Update this string when you make meaningful changes.
 export const GENERATOR_BUILD = {
-  version: "7.7",
+  version: "7.8",
   buildDate: "2027-01-01",
   commit: "manual",
 };
@@ -239,7 +239,9 @@ export function withBiome(city, selection) {
   const activeMap = applyRuralBiome(city, selection);
   if (activeMap===city.activeMap && city.mesh.roadLinks && city.mesh.streetGraph?.audit.ok) {
     if (city.streetPlan?.audit.ok && city.buildable?.audit.ok &&
-        city.blockPlan?.audit.ok && city.activeMap.blockPlan===city.blockPlan) return city;
+        city.acceptedGraph?.audit.ok && city.activeMap.acceptedGraph===city.acceptedGraph &&
+        city.blockPlan?.audit.ok && city.blockPlan.topology?.audit.ok &&
+        city.activeMap.blockPlan===city.blockPlan) return city;
     return withStreetPlan(city.buildable?.audit.ok ? city : withBuildableLand(city));
   }
   const linked = withRoadLinks({
