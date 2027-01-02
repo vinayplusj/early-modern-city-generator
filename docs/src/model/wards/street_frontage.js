@@ -61,15 +61,27 @@ function support(a,b,L,side,width) {
 
 function spans(poly, road) {
   const {L, project, height, offset, side} = road, raw = [];
-  for (const ring of [poly.outer, ...poly.holes]) {
+  for (const [ringIndex,ring] of [poly.outer,...poly.holes].entries()) {
     for (let i=0; i<ring.length; i++) {
-      const p = ring[i], q = ring[(i+1)%ring.length];
+      const p=ring[i], q=ring[(i+1)%ring.length];
       if (Math.abs(height(p)-offset)>EPS || Math.abs(height(q)-offset)>EPS) continue;
-      const x = project(p), y = project(q);
-      if ((y-x)*side <= EPS) continue; // Dry land must face away from the road.
-      const lo = Math.max(0,Math.min(x,y)), hi = Math.min(L,Math.max(x,y));
-      if (hi-lo > EPS) raw.push([lo,hi]);
+      const x=project(p), y=project(q);
+      if ((y-x)*side<=EPS) continue;
+      const lo=Math.max(0,Math.min(x,y)), hi=Math.min(L,Math.max(x,y));
+      if (hi-lo>EPS) raw.push({lo,hi,ringIndex,segmentIndex:i});
     }
+  }
+  raw.sort((a,b)=>a.lo-b.lo || a.hi-b.hi);
+  const merged=[];
+  for (const part of raw) {
+    const prev=merged.at(-1);
+    if (prev && part.lo<=prev[1]+EPS) {
+      prev[1]=Math.max(prev[1],part.hi);
+      prev[2].push(part);
+    } else merged.push([part.lo,part.hi,[part]]);
+  }
+  return merged;
+}
   }
   raw.sort((x,y) => x[0]-y[0] || x[1]-y[1]);
   const merged = [];
@@ -98,7 +110,7 @@ export function wardFrontage(mesh, w, access) {
     for (const road of roads) {
       const {e,h,a,b,L,nx,ny,offset} = road;
       const ref = e.boundary, t = u => ref.t0 + u*(ref.t1-ref.t0);
-      for (const [lo,hi] of spans(poly,road)) {
+      for (const [lo,hi,segments] of spans(poly,road)) {
         const u0 = lo/L, u1 = hi/L;
         const p = mix(a,b,(u0+u1)/2);
         const q = {x:p.x+nx*offset, y:p.y+ny*offset};
@@ -106,7 +118,7 @@ export function wardFrontage(mesh, w, access) {
         if (!land.inside(mix(p,q,EPS),q) || !access.clear(p,q)) continue;
         contacts.push({edgeId:e.id, role:e.role, halfEdgeId:h.id,
           sourceEdgeId:ref.sourceEdgeId, u0, u1, t0:t(u0), t1:t(u1),
-          length:hi-lo, offset, side:road.side});
+          length:hi-lo, offset, side:road.side, segments});
       }
     }
     return contacts;
@@ -127,12 +139,12 @@ export function interiorFrontage(plan,paths,access) {
     const result=[];
     for (const {e,path,road} of sides) {
       const {a,b,L,nx,ny,side,offset}=road;
-      for (const [lo,hi] of spans(poly,road)) {
+      for (const [lo,hi,segments] of spans(poly,road)) {
         const p=mix(a,b,(lo+hi)/(2*L));
         const q={x:p.x+nx*offset,y:p.y+ny*offset};
         if (!access.clear(p,q)) continue;
         result.push({role:"secondary",pathId:path.id,planEdgeId:e.id,
-          u0:lo/L,u1:hi/L,length:hi-lo,offset,side});
+          u0:lo/L,u1:hi/L,length:hi-lo,offset,side,segments});
       }
     }
     return result;
