@@ -131,7 +131,8 @@ export function connectStreets(model,access,accepted) {
     if (!path.nodeIds.every(id=>seen.has(id))) throw Error("[blocks] Detached path "+path.id);
   const serves=e=>access.serves(e) ||
     (access.isolated(e) && seen.has(plan.basePaths[e.id].nodeIds[0]));
-  return {access:{clear:access.clear,serves},junctionNodeIds};
+  return {access:{clear:access.clear,serves},junctionNodeIds,
+    network:{start,retained,travel,seen}};
 }
 
 export function selectStreets(model,access) {
